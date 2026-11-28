@@ -67,6 +67,8 @@
 | `parallel` | `kind: parallel` с `branches` и `join` | workflow |
 | `map` | `kind: map` с запечатанной коллекцией | workflow |
 | `wait` | `kind: wait` с корреляцией | workflow |
+| `epic_orchestration` | Явный граф `epic-plan/1` и совместимый хост `epic-host/1` | [Граф эпика](authoring/epic-plan-guide.md) |
+| `epic_resource_wait` | Ресурсы стадий в `extend.yaml` и работающий хост связанного Run | [Ожидание ресурса](authoring/epic-plan-guide.md#ожидание-ресурса) |
 | `schedule` | `schedule` у ожидания; отдельной публичной команды schedule в этой сборке нет | workflow |
 | `live_guards` | объявляется при создании Run, не в графе | — |
 | `reported_cost` | `reported_costs` в отчёте хоста | — |

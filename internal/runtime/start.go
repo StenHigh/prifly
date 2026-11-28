@@ -37,6 +37,7 @@ type StartOptions struct {
 
 	SchemaMigrationID string
 	QueueTask         *QueueTaskBinding
+	EpicTask          *EpicRunBinding
 	// Empty and "1" retain the mandatory RunBrief contract. Version 2 admits
 	// declared workflow inputs without manufacturing a separate task document.
 	SchemaVersion string
@@ -1322,6 +1323,17 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 	if claimBinding != nil {
 		ownershipCut = claimBinding.ReadCut
 	}
+	var epicWrites []local.AuthorityMutation
+	if binding := options.EpicTask; binding != nil {
+		if plan.Profile != flow.CoreProfile || options.QueueTask != nil || sourceID != "" {
+			return local.ApplyResult{}, fault("epic_launch_incompatible", "epic tasks require an independent reviewed Core launch")
+		}
+		if err := e.ValidateEpicLaunchWorkflow(ctx, *binding, plan.Workflow); err != nil {
+			return local.ApplyResult{}, err
+		}
+		startPayload = map[string]any{"start": startPayload, "epic_task": binding}
+		epicWrites = e.epicAdmissionWrites(*binding, options.CommandID, runID)
+	}
 	return e.applyWithReadCut(ctx, ownershipCut, pin, pins, sourcePin, controlMutation, queueGuards, e.owner, options.CommandID, runID, "run.created", startPayload, &zero, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		if blocked != nil {
 			return local.Change{}, blocked
@@ -1567,7 +1579,7 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 			return change, err
 		}
 		return change, nil
-	})
+	}, epicWrites...)
 }
 
 // startRunID derives a Run's identity from who asked and which command asked.

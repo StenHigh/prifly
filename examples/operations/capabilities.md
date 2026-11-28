@@ -65,6 +65,8 @@ Capability без public handler описывается как contract boundary
 | `execution_bindings` | [Процедура](authoring.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `assisted_session_timing` | [Процедура](hosting.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `exclusive_resources` | [Процедура](operations.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
+| `epic_orchestration` | [Процедура](epics.md) | [Граф эпика](../authoring/epic-plan-guide.md) |
+| `epic_resource_wait` | [Процедура](epics.md) | [Ожидание ресурса](../authoring/epic-plan-guide.md#ожидание-ресурса) |
 | `light_task_board` | [Процедура](observability.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `project_task_queue` | [Процедура](operations.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `program_live_output` | [Процедура](observability.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |

@@ -1,0 +1,4 @@
+resources:
+  heavy:
+    limit: 1
+    stages: [report]

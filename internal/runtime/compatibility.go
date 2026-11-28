@@ -226,6 +226,7 @@ func Capabilities() CapabilityManifest {
 	profile.StateVersions = append(profile.StateVersions, CoreSchemaMigrationStateVersion)
 	profile.ReadVersions = append(profile.ReadVersions, CoreSchemaMigrationReadVersion)
 	profile.Capabilities = append(profile.Capabilities, "shared_schema_migration", "project_launch_schema_migration")
+	profile.Capabilities = append(profile.Capabilities, "epic_orchestration", "epic_resource_wait")
 	return manifest
 }
 

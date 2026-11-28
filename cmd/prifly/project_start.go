@@ -67,6 +67,9 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 	allowDuplicateContinuation := f.Bool("allow-duplicate-continuation", false, "explicitly start another continuation while one from the same source Run is active")
 	fromStage := f.String("from-stage", "", "accepted root stage of the source Run to start again from, before the one it stopped at (resuming project continue, project recover)")
 	command := f.String("command-id", "", "stable command identity for an explicit retry")
+	epicID := f.String("epic-run", "", "orchestrator Run of an approved epic")
+	epicTask := f.String("epic-task", "", "task in the approved epic")
+	epicChat := f.String("epic-chat", "", "current chat recorded for the task")
 	inputs := bindings{}
 	namingFiles := projectNamingFiles{}
 	var namingFlags stringsFlag
@@ -101,8 +104,18 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 	if (continuation || recovering) && !prepare && *expectedLaunch == "" {
 		return usageError("project continuation or recovery requires --expected-launch-digest from --prepare")
 	}
-	if *workspaceCommit != "" && !continuation {
-		return usageError("--workspace-commit is only valid for project continue")
+	epicSelected := *epicID != "" || *epicTask != "" || *epicChat != ""
+	if epicSelected && (*epicID == "" || *epicTask == "" || *epicChat == "" || *host == "" || queueFlags.present() || continuation || recovering) {
+		return usageError("epic launches require --epic-run, --epic-task, --epic-chat and --host together")
+	}
+	if epicSelected && !prepare && (*expectedLaunch == "" || *command == "") {
+		return usageError("epic start requires the reviewed launch digest and an explicit --command-id")
+	}
+	if *workspaceCommit != "" && !continuation && !epicSelected {
+		return usageError("--workspace-commit is valid for project continue or a reviewed epic launch")
+	}
+	if epicSelected && *workspaceCommit != "" && !projectCommitID.MatchString(*workspaceCommit) {
+		return usageError("an epic workspace commit must be a full Git commit ID")
 	}
 	if *allowDuplicateContinuation && !continuation {
 		return usageError("--allow-duplicate-continuation is only valid for project continue")
@@ -125,6 +138,9 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		fingerprintFields["naming_inputs"] = namingFiles
 	}
 	f.VisitAll(func(option *flag.Flag) {
+		if !epicSelected && strings.HasPrefix(option.Name, "epic-") {
+			return
+		}
 		if option.Name == "schema-migration" && *schemaMigration == "" {
 			return
 		}
@@ -142,6 +158,9 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		return err
 	}
 	neutral := projectNeutralProfile(profile.SchemaVersion)
+	if epicSelected && !neutral {
+		return refusal("epic_launch_incompatible", "epic launches require Project profile /3 or later")
+	}
 	if !neutral && *schemaMigration != "" {
 		return refusal("project_questionnaire_prepare_requires_profile_3", "schema migration selection requires reviewed Project profile /3 or later; legacy start without selection remains supported")
 	}
@@ -166,6 +185,30 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 	queueCommandDigest, err := projectReviewDigest(fingerprintFields)
 	if err != nil {
 		return err
+	}
+	var epicBinding *prifly.EpicRunBinding
+	var epicInputs prifly.EpicLaunchInputs
+	if epicSelected {
+		epicBinding = &prifly.EpicRunBinding{OrchestratorID: *epicID, TaskID: *epicTask, ChatID: *epicChat, Launch: *launchID, Host: *host, ReviewDigest: *expectedLaunch, CommandDigest: queueCommandDigest}
+		reader, err := prifly.Open(c.project, true)
+		if err != nil {
+			return err
+		}
+		if !prepare {
+			previous, replayErr := projectEpicLaunchReplay(ctx, reader, *command, *epicBinding)
+			if replayErr != nil || previous != nil {
+				reader.Close()
+				if replayErr != nil {
+					return replayErr
+				}
+				return c.emit(previous)
+			}
+		}
+		epicInputs, err = reader.EpicLaunchInputs(ctx, *epicBinding)
+		reader.Close()
+		if err != nil {
+			return err
+		}
 	}
 	var queueSelection *prifly.QueueTaskSelection
 	var queueRequest []byte
@@ -256,7 +299,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 	}
 	// The project's preflight runs before the tree is read for compilation
 	// and before anything is taken; the read-only review does not run it.
-	if !prepare && queueSelection == nil && profile.SchemaVersion != projectOwnedNamingProfileVersion {
+	if !prepare && queueSelection == nil && !epicSelected && profile.SchemaVersion != projectOwnedNamingProfileVersion {
 		if err := runProjectLaunchPreflight(ctx, root, *launchID, launch.Preflight); err != nil {
 			return err
 		}
@@ -378,6 +421,18 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		}
 		inputValues[port] = data
 		inputPaths[port] = resolved
+	}
+	for port, value := range epicInputs.Values {
+		if len(inputValues[port]) != 0 || refs[port].ArtifactID != "" {
+			return refusal("epic_input_override", "the approved task already supplies input "+port)
+		}
+		inputValues[port] = value
+	}
+	for port, ref := range epicInputs.Refs {
+		if len(inputValues[port]) != 0 || refs[port].ArtifactID != "" {
+			return refusal("epic_input_override", "the approved dependency already supplies input "+port)
+		}
+		refs[port] = ref
 	}
 	var continuationReview *projectContinuationReview
 	var recoveryRequest *prifly.RecoveryRequest
@@ -710,6 +765,21 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 			summary.SchemaMigrationID = *schemaMigration
 			summary.SchemaMigrationChoice = migrationReview
 		}
+		if epicBinding != nil {
+			if err := prifly.CheckEpicWorkflow(epicInputs.Definition, requirements.plan.Workflow); err != nil {
+				return err
+			}
+			if *workspaceCommit != "" && (!requirements.GitWorkspace || *workspace != "worktree") {
+				return refusal("epic_launch_incompatible", "an explicit epic commit requires a worktree launch")
+			}
+			if *workspaceCommit != "" {
+				if _, err := projectContinuationHead(ctx, root, *workspaceCommit); err != nil {
+					return refusal("epic_workspace_conflict", "the selected epic commit is unavailable")
+				}
+			}
+			summary.SchemaVersion = "project-launch-summary/11"
+			summary.EpicTask = &projectwire.EpicLaunchReview{OrchestratorID: *epicID, TaskID: *epicTask, ChatID: *epicChat, WorkspaceCommit: *workspaceCommit}
+		}
 
 		summary.ReviewDigest, err = projectCallExtensionReview(summary, compiled.CallExtensions, stageResources, resourceLimits)
 		if err != nil {
@@ -821,12 +891,21 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		return err
 	}
 	defer func() { _ = engine.Close() }()
-	if naming != nil || handedNaming != nil {
+	if naming != nil || handedNaming != nil || epicSelected {
 		commandLock, err := engine.LockNamedProjectLaunch(*command)
 		if err != nil {
 			return err
 		}
 		defer commandLock.Close()
+		if epicBinding != nil {
+			previous, err := projectEpicLaunchReplay(ctx, engine, *command, *epicBinding)
+			if err != nil {
+				return err
+			}
+			if previous != nil {
+				return c.emit(previous)
+			}
+		}
 		previous, err := engine.NamedProjectLaunchResult(ctx, *command, queueCommandDigest)
 		if err != nil {
 			return err
@@ -843,7 +922,15 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 			return err
 		}
 	}
-	if !prepare && queueSelection == nil && profile.SchemaVersion == projectOwnedNamingProfileVersion {
+	if epicBinding != nil {
+		if err := engine.ReserveEpicLaunch(ctx, *command, *epicBinding); err != nil {
+			return err
+		}
+		if err := runProjectLaunchPreflight(ctx, root, *launchID, launch.Preflight); err != nil {
+			return err
+		}
+	}
+	if !prepare && queueSelection == nil && !epicSelected && profile.SchemaVersion == projectOwnedNamingProfileVersion {
 		if err := runProjectLaunchPreflight(ctx, root, *launchID, launch.Preflight); err != nil {
 			return err
 		}
@@ -1005,6 +1092,9 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		if continuation {
 			claimRequest.BaseRef = continuationReview.WorkspaceCommit
 		}
+		if epicSelected && *workspaceCommit != "" {
+			claimRequest.BaseRef = *workspaceCommit
+		}
 		selected, created, err := engine.ClaimWorktreeWithOutcome(ctx, claimRequest)
 		claim, createdClaim = &selected, created
 		if err != nil {
@@ -1015,6 +1105,9 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		}
 		if continuation && continuationReview.WorkspaceCommit != "" && selected.BaseCommit != continuationReview.WorkspaceCommit {
 			return cleanupStart(refusal("project_continue_stale_head", "claimed workspace HEAD differs from the reviewed commit"))
+		}
+		if epicSelected && *workspaceCommit != "" && selected.BaseCommit != *workspaceCommit {
+			return cleanupStart(refusal("epic_workspace_conflict", "claimed workspace differs from the reviewed epic commit"))
 		}
 	}
 	// A launch without a reviewed summary decides what gives way here, with
@@ -1058,6 +1151,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 	startOptions := prifly.StartOptions{LaunchSchemaMigration: savedMigration, SchemaMigrationID: *schemaMigration, CommandID: *command, ProjectTitle: profile.Title, WorkflowFile: workflowPath, Brief: briefBytes, Inputs: inputPaths, InputRefs: refs, WorkspaceMode: *workspace}
 	startOptions.WorkspaceClaim = claim
 	startOptions.QueueTask = queueBinding
+	startOptions.EpicTask = epicBinding
 	if neutral {
 		startOptions.SchemaVersion, startOptions.ExecutionBindings = "2", execution
 		startOptions.Inputs, startOptions.InputValues = nil, inputValues
@@ -1148,6 +1242,10 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		result.SchemaVersion = "project-start/10"
 		result.SchemaMigrationID = *schemaMigration
 		result.SchemaMigrationChoice = summary.SchemaMigrationChoice
+		result.LaunchSummary = &summary
+	}
+	if epicSelected {
+		result.SchemaVersion = "project-start/11"
 		result.LaunchSummary = &summary
 	}
 	if savedMigration != nil {
@@ -1276,6 +1374,18 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		}
 	}
 	return c.emit(result)
+}
+
+func projectEpicLaunchReplay(ctx context.Context, engine *prifly.Engine, command string, binding prifly.EpicRunBinding) (*projectwire.EpicLaunchReplay, error) {
+	runID := engine.IntendedRunID(command)
+	previous, err := engine.EpicRunBinding(ctx, runID)
+	if err != nil || previous == nil {
+		return nil, err
+	}
+	if *previous != binding {
+		return nil, refusal("command_conflict", "the reviewed epic launch differs from the accepted command")
+	}
+	return &projectwire.EpicLaunchReplay{SchemaVersion: "epic-launch-replay/1", RunID: runID, EpicTask: previous}, nil
 }
 
 func projectRequestFile(repository, name string) string {

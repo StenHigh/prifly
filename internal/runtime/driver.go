@@ -47,6 +47,13 @@ func (e *Engine) Drive(ctx context.Context, runID string, options ...DriveOption
 	for _, option := range options {
 		option(&bounds)
 	}
+	epicBinding, err := e.EpicRunBinding(ctx, runID)
+	if err != nil {
+		return err
+	}
+	if epicBinding != nil {
+		ctx = context.WithValue(ctx, epicDriveKey{}, *epicBinding)
+	}
 	lock, err := e.driverLock(runID)
 	if err != nil {
 		return err
@@ -128,7 +135,13 @@ func (e *Engine) Drive(ctx context.Context, runID string, options ...DriveOption
 				return err
 			}
 		case "session_resume":
-			if err := e.resumeTimedSession(ctx, r, v, r.Attempts[work]); err != nil {
+			var err error
+			if epicBinding != nil {
+				err = e.resumeEpicSession(ctx, *epicBinding, r, v, r.Attempts[work])
+			} else {
+				err = e.resumeTimedSession(ctx, r, v, r.Attempts[work])
+			}
+			if err != nil {
 				return err
 			}
 		case "check":
@@ -259,6 +272,13 @@ func (e *Engine) Drive(ctx context.Context, runID string, options ...DriveOption
 				}
 			case "step":
 				if err := e.admit(ctx, r, v, p, a); err != nil {
+					var rejection *local.Rejection
+					if epicBinding != nil && errors.As(err, &rejection) && rejection.Code == "resource_busy" {
+						if recordErr := e.recordEpicResourceWait(ctx, r, v.Snapshot.Version, a.ID); recordErr != nil {
+							return errors.Join(err, recordErr)
+						}
+						return nil
+					}
 					return err
 				}
 			case "call":

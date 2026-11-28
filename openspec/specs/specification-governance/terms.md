@@ -321,6 +321,31 @@ intent identity конкретного Run. Продолжения сохран�
 связывает этот selection с intent после reviewed start. Current queue не нужна
 для чтения исторического binding и не переинтерпретирует его.
 
+<a id="epic"></a>
+### Epic — Эпик
+
+Сохраняемая связь одного Run оркестратора с утверждённым графом задач в одной Authority. Эпик хранит текущие связи, их историю и подтверждения результатов. Граф закрепляет зависимости, допустимые Project launches и правила передачи входов.
+
+<a id="epic-task"></a>
+### Epic task — Задача эпика
+
+Узел графа с устойчивым ID. У задачи одновременно может быть один текущий чат и один текущий Run. Новый Run после явного повтора оставляет прежнюю связь в истории.
+
+<a id="epic-host"></a>
+### Epic host — Хост эпика
+
+Компонент, который сверяет сохраняемые операции чата и доставляет ответы участников в Authority. Authority проверяет готовность, принадлежность ответа и допустимость перехода. Хост сообщает исход внешнего действия по `epic-host/1`.
+
+<a id="epic-confirmation"></a>
+### Epic confirmation — Подтверждение результата задачи
+
+Запись текущего успешного Run, точной ссылки на его выходной артефакт и evidence от указанного проверяющего. Подтверждение открывает зависимые задачи вместе с подтверждениями остальных предшественников.
+
+<a id="epic-resource-wait"></a>
+### Epic resource wait — Ожидание ресурса задачи эпика
+
+Сохраняемое состояние StageActivation до допуска Attempt. После освобождения ресурса хост проверяет допуск и продолжает текущий Run.
+
 <a id="project-execution-profile"></a>
 ### Project execution profile — Версионируемый профиль исполнения проекта
 
@@ -1702,6 +1727,13 @@ P2-04 вводит state/read/next/preview v3 для нового Run, если 
 <!-- glossary-bindings:start -->
 | Термин | Исходник от корня | Go | JSON |
 |---|---|---|---|
+| [Epic](#epic) | `internal/runtime/epic_graph.go` | `runtime.Epic.Plan` | `plan` |
+| [Epic](#epic) | `internal/runtime/epic_graph.go` | `runtime.EpicPlan.OrchestratorRunID` | `orchestrator_run_id` |
+| [Epic task](#epic-task) | `internal/runtime/epic_graph.go` | `runtime.EpicTaskState.RunID` | `run_id` |
+| [Epic task](#epic-task) | `internal/runtime/epic_launch.go` | `runtime.EpicRunBinding.TaskID` | `task_id` |
+| [Epic host](#epic-host) | `internal/runtime/epic_host.go` | `runtime.EpicHostRequest.Action` | `action` |
+| [Epic confirmation](#epic-confirmation) | `internal/runtime/epic_graph.go` | `runtime.EpicConfirmation.Result` | `result` |
+| [Epic resource wait](#epic-resource-wait) | `internal/runtime/epic.go` | `runtime.EpicTaskView.ResourceWait` | `resource_wait` |
 | [Workflow composition](#workflow-composition) | `internal/projectwire/composition.go` | `projectwire.CompositionReview` | — |
 | [Workflow composition](#workflow-composition) | `internal/projectwire/composition.go` | `projectwire.CompositionReview.Sources` | `sources` |
 | [Workflow composition](#workflow-composition) | `internal/projectwire/composition.go` | `projectwire.CompositionReview.Groups` | `groups` |

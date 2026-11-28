@@ -386,6 +386,7 @@ var documentContracts = []struct {
 	{"light", "generate read-only Light contracts", lightSchema},
 	{"schema-migration", "generate explicit shared schema migration contracts", schemaMigrationSchema},
 	{"launch-schema-migration", "generate saved launch migration choice contracts", launchSchemaMigrationSchema},
+	{"epic-orchestration", "generate epic orchestration and launch contracts", epicOrchestrationSchema},
 	{"project-schema-migration", "generate Project selected migration contracts", projectSchemaMigrationSchema},
 	{"project-owned-naming", "generate project-owned naming inputs contracts", projectOwnedNamingSchema},
 	{"worktree-naming", "generate opt-in Project worktree naming contracts", worktreeNamingSchema},
@@ -1384,6 +1385,8 @@ func main() {
 			g.property("projectwire_LaunchSummary", "schema_version", map[string]any{"const": "project-launch-summary/4"})
 			g.property("projectwire_LaunchSummary", "queue_task", map[string]any{"$ref": "#/$defs/QueueTaskSelection"})
 			summaryDef := g.defs["projectwire_LaunchSummary"].(map[string]any)
+			delete(summaryDef["properties"].(map[string]any), "epic_task")
+			delete(g.defs, "projectwire_EpicLaunchReview")
 			summaryDef["required"] = append(summaryDef["required"].([]string), "review_digest")
 			g.property("projectwire_StartResult", "schema_version", map[string]any{"const": "project-start/4"})
 			g.property("projectwire_StartResult", "queue_task", map[string]any{"$ref": "#/$defs/QueueTaskBinding"})
