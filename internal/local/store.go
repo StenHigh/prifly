@@ -213,6 +213,9 @@ type Command struct {
 	// it must be pure just like the Run transform. Receipt-only retries never
 	// invoke it, so a consumed decision cannot be spent twice.
 	ControlMutation func(AuthoritySnapshot) (json.RawMessage, error)
+	// AuthorityMutations lets a Run command publish related authority facts in
+	// the same transaction, even when ControlMutation already binds a claim.
+	AuthorityMutations []AuthorityMutation
 	// AuthorityGuards check current scoped authority facts before commit.
 	// They are pure, never write, and are skipped on receipt-only retries.
 	AuthorityGuards []AuthorityGuard
@@ -1100,6 +1103,13 @@ func (s *Store) Apply(ctx context.Context, cmd Command, transform func(Snapshot)
 			return out, errors.New("control mutation requires bounded valid authority state")
 		}
 	}
+	var authorityWrites []authorityWrite
+	if rejection == nil && !change.ReceiptOnly && len(cmd.AuthorityMutations) != 0 {
+		authorityWrites, err = prepareAuthorityWrites(ctx, conn, cmd.AuthorityMutations)
+		if err != nil && !errors.As(err, &rejection) {
+			return out, err
+		}
+	}
 	// A conflicting reserved identity must roll back even when a stale CAS or
 	// control pin already refused the wrong request; recording that refusal
 	// would consume the identity reserved for its actual caller.
@@ -1182,6 +1192,14 @@ func (s *Store) Apply(ctx context.Context, cmd Command, transform func(Snapshot)
 			limited = false
 		} else if _, err := conn.ExecContext(ctx, "SAVEPOINT storage_budget"); err != nil {
 			return out, err
+		}
+	}
+	if rejection == nil && !change.ReceiptOnly {
+		for _, write := range authorityWrites {
+			cut++
+			if err := write.apply(ctx, conn, cut); err != nil {
+				return out, err
+			}
 		}
 	}
 	cut++
@@ -1785,6 +1803,9 @@ func commandDigest(cmd Command) (string, error) {
 		return "", err
 	}
 	if _, err := orderedAuthorityGuards(cmd.AuthorityGuards); err != nil {
+		return "", err
+	}
+	if err := validateAuthorityMutations(cmd); err != nil {
 		return "", err
 	}
 	// Hash all protected request fields, not merely the business payload. Extra

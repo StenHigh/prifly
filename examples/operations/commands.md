@@ -277,6 +277,21 @@ project queue reconcile QUEUE_SELECTION --intent-id ID --resolution not_started|
 Все queue forms принимают `--repository DIR`. QUEUE_SELECTION состоит из четырёх flags из раздела ниже.
 Точная процедура, phases и условия resolution: [queue](operations.md#локальная-очередь-задач).
 
+## Эпик
+
+```text
+  project epic open --file PLAN.json --command-id ID [--repository DIR]
+  project epic show --run RUN_ID [--repository DIR]
+  project epic command --file COMMAND.json [--repository DIR]
+  project epic answer --file ANSWER.json [--repository DIR]
+  project epic host --run RUN_ID [--watch] [--adapter ABSOLUTE_PATH --allow-execution] [--repository DIR]
+```
+
+`project questionnaire --prepare` и `project start` принимают связку `--epic-run RUN_ID --epic-task TASK --epic-chat CHAT --host HOST`.
+Для Git-запуска в worktree обе команды принимают `--workspace-commit COMMIT` с полным ID коммита.
+У связанного запуска обязательны стабильный `--command-id ID` и `--expected-launch-digest DIGEST`.
+Формы и восстановление показаны в [справочнике эпика](epics.md).
+
 ## Значения и ограничения
 
 `ID`, `DIGEST`, `N`, `FILE` берутся из текущего task/view/review либо явно выбранного input.
@@ -513,6 +528,9 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `--repository` | строка | `"."` | directory that owns the shared Pri-Fly profile |
 | `--launch` | строка | `""` | declared launch ID from project.yaml |
 | `--host` | строка | `""` | host entry point that selects project skills |
+| `--epic-run` | строка | `""` | Run оркестратора для reviewed launch задачи эпика |
+| `--epic-task` | строка | `""` | ID задачи в утверждённом графе эпика |
+| `--epic-chat` | строка | `""` | ID текущего чата задачи эпика |
 | `--brief` | строка | `""` | confirmed RunBrief JSON file |
 | `--workspace` | строка | `""` | explicit worktree or checkout for assisted repository writes |
 | `--allow-execution` | boolean | `false` | approve the selected workflow programs, arguments and supporting files |
@@ -888,6 +906,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `project schema-migration` |
 | `project questionnaire` |
 | `project queue` |
+| `project epic` |
 | `project recover` |
 | `project runners` |
 | `project start` |

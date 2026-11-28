@@ -1,0 +1,34 @@
+authoring: prifly-project-workflow/1
+schema_version: "4"
+package:
+  id: example:package/epic-mr-checkout
+  version: 1.0.0
+  description: Read the confirmed Git tree and predecessor results.
+  requires_core_protocol: "1"
+  references:
+    assisted: core:adapter/assisted-session@1.0.0
+    policy: core:policy/local@3.0.0
+    result: core:schema/step-result@1.0.0
+id: example:workflow/epic-mr-checkout
+version: 1.0.0
+refs:
+  report: "{{schema_epic-report}}"
+inputs:
+  task: {schema_ref: report, required: true}
+outputs:
+  report: {schema_ref: report, required_for: [succeeded]}
+limits: {max_step_instances: 1, max_control_transitions: 12, max_parallelism: 1, max_child_depth: 1}
+policy_ref: "{{policy}}"
+entry: read
+stages:
+  read:
+    kind: step
+    step_ref: "{{step_epic-mr-checkout}}"
+    input_bindings: {task: $inputs.task}
+    on: {pass: done, fail: rejected, needs_revision: rejected, no_work: rejected}
+    on_error: rejected
+  done:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {report: $stages.read.report}
+  rejected: {kind: finish, outcome: rejected}

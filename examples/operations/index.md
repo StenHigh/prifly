@@ -22,6 +22,7 @@
 | Pause/cancel/stops, approvals/grants, lost response, action admission | [Управление](control.md) |
 | Monitor/Light, events/timing, stdout/stderr, progress, telemetry | [Наблюдение](observability.md) |
 | Queue, capacity, exclusive resource, storage budget, cleanup | [Обслуживание](operations.md) |
+| Граф эпика, чаты, сохранённые ожидания и запуск зависимых задач | [Эпик](epics.md) |
 | Отказ или неизвестный следующий шаг | [Диагностика](troubleshooting.md) |
 | Точная форма команды, все flags и defaults | [Команды](commands.md) |
 | Имя из `prifly capabilities` | [Индекс возможностей](capabilities.md) |

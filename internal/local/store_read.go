@@ -12,6 +12,16 @@ func (s *Store) Read(ctx context.Context, runID string, after int64, limit int) 
 	return s.ReadAt(ctx, runID, -1, after, limit)
 }
 
+// ReadCut returns the current boundary of durable authority observations.
+func (s *Store) ReadCut(ctx context.Context) (int64, error) {
+	conn, err := s.begin(ctx, false)
+	if err != nil {
+		return 0, err
+	}
+	defer rollbackClose(conn)
+	return currentCut(ctx, conn)
+}
+
 // ReadAt uses one SQLite read transaction. cut=-1 selects the current cut;
 // cut=0 is the actual empty authority, not an alias for the latest state.
 // Reading history never refreshes meters, runs a checkpoint or changes state.

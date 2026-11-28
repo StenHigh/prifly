@@ -198,8 +198,11 @@ var projectSchemaMigrationPublicContracts []byte
 //go:embed launch-schema-migration.schema.json
 var launchSchemaMigrationPublicContracts []byte
 
+//go:embed epic-orchestration.schema.json
+var epicOrchestrationPublicContracts []byte
+
 func publicBundles() [][]byte {
-	return append(historicalPublicBundles(), workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts)
+	return append(historicalPublicBundles(), workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts)
 }
 
 func historicalPublicBundles() [][]byte {

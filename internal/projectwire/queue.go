@@ -17,6 +17,7 @@ type DecisionState struct {
 }
 
 type LaunchSummary struct {
+	EpicTask              *EpicLaunchReview                   `json:"epic_task,omitempty"`
 	SchemaMigrationChoice *prifly.LaunchSchemaMigrationReview `json:"schema_migration_choice,omitempty"`
 	SchemaMigrationID     string                              `json:"schema_migration,omitempty"`
 	Composition           *CompositionReview                  `json:"composition,omitempty"`
@@ -68,6 +69,19 @@ type LaunchSummary struct {
 	// digest is computed: it reads a quantity other Runs move, and folding it in
 	// would make the digest go stale on its own.
 	Admission *AdmissionPreview `json:"admission,omitempty"`
+}
+
+type EpicLaunchReview struct {
+	OrchestratorID  string `json:"orchestrator_run_id"`
+	TaskID          string `json:"task_id"`
+	ChatID          string `json:"chat_id"`
+	WorkspaceCommit string `json:"workspace_commit,omitempty"`
+}
+
+type EpicLaunchReplay struct {
+	SchemaVersion string                 `json:"schema_version"`
+	RunID         string                 `json:"run_id"`
+	EpicTask      *prifly.EpicRunBinding `json:"epic_task"`
 }
 
 type WorktreeNamingReview struct {

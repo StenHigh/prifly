@@ -361,6 +361,17 @@ func (e *Engine) RequestDecision(ctx context.Context, request DecisionRequest) (
 }
 
 func (e *Engine) AnswerDecision(ctx context.Context, answer DecisionAnswer) (local.ApplyResult, error) {
+	binding, err := e.EpicRunBinding(ctx, answer.RunID)
+	if err != nil {
+		return local.ApplyResult{}, err
+	}
+	if binding != nil {
+		return local.ApplyResult{}, fault("epic_answer_source_required", "record the answer from the bound task chat")
+	}
+	return e.answerDecision(ctx, answer, "", answer, nil, nil)
+}
+
+func (e *Engine) answerDecision(ctx context.Context, answer DecisionAnswer, commandID string, payload any, guards []local.AuthorityGuard, writes []local.AuthorityMutation) (local.ApplyResult, error) {
 	if e.ReadOnly {
 		return local.ApplyResult{}, local.ErrReadOnly
 	}
@@ -389,9 +400,11 @@ func (e *Engine) AnswerDecision(ctx context.Context, answer DecisionAnswer) (loc
 	// answer replays, a corrected value after a schema refusal is a new command
 	// judged by the pending request, and a late answer for a settled request is
 	// reported as not pending instead of colliding with the earlier command.
-	commandID := derivedID("command", answer.RunID, "decision-answer", answer.RequestDigest, strconv.FormatInt(answer.ExpectedRunVersion, 10), rawDigest(canonicalValue))
+	if commandID == "" {
+		commandID = derivedID("command", answer.RunID, "decision-answer", answer.RequestDigest, strconv.FormatInt(answer.ExpectedRunVersion, 10), rawDigest(canonicalValue))
+	}
 	pin := &local.ControlPin{Key: AuthorityControlKey, Version: controlVersion}
-	return e.applyControlled(ctx, pin, e.owner, commandID, answer.RunID, "decision.answered", answer, &view.Snapshot.Version, local.CommandCAS, func(r *Run, _ local.Snapshot, observed Observation) (local.Change, error) {
+	return e.applyWithReadCut(ctx, nil, pin, nil, nil, nil, guards, e.owner, commandID, answer.RunID, "decision.answered", payload, &view.Snapshot.Version, local.CommandCAS, func(r *Run, _ local.Snapshot, observed Observation) (local.Change, error) {
 		request := r.PendingDecision
 		if request == nil {
 			return local.Change{}, local.Reject("decision_not_pending", "this Run has no pending decision")
@@ -450,5 +463,5 @@ func (e *Engine) AnswerDecision(ctx context.Context, answer DecisionAnswer) (loc
 		r.PendingDecision = nil
 		data, err := canonical(map[string]any{"answer": answer, "request_digest": requestDigest, "observation": observed})
 		return local.Change{Events: []local.EventInput{{Type: "decision.answered", Version: 1, Data: data}}}, err
-	})
+	}, writes...)
 }
