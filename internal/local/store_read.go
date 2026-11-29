@@ -136,7 +136,7 @@ func (s *Store) RunHistory(ctx context.Context, id string, after, through int64,
 		page.Through = head
 	}
 	if page.Through > head || after > page.Through {
-		return page, errors.New("Run history cursor outside journal")
+		return page, errors.New("history cursor outside run journal")
 	}
 	rows, err := conn.QueryContext(ctx, "SELECT seq,cut FROM events WHERE run_id=? AND seq>? AND seq<=? AND state_after IS NOT NULL ORDER BY seq LIMIT ?", id, after, page.Through, limit+1)
 	if err != nil {

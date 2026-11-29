@@ -351,6 +351,14 @@ const {runKey,catalogueAddress,currentRuns,matchingProgress,observedProgress}=re
 assert.notEqual(runKey({source:'a|b',run_id:'c'}),runKey({source:'a',run_id:'b|c'}));
 assert.equal(catalogueAddress('?view=board&status=failed&sort=status&page=5&q=%D0%91').toString(),'q=%D0%91&status=failed&view=board&sort=status&page=5');
 assert.equal(catalogueAddress('?view=broken&status=bad&sort=bad&page=1e4&from=2026-02-30&to=2026-02-28&private=123').toString(),'to=2026-02-28');
+const {validCatalogueDates}=require('./monitor.js');
+assert.equal(validCatalogueDates('2026-11-29','2026-10-01'),false);
+assert.equal(validCatalogueDates('2026-11-29','2026-11-29'),true);
+assert.equal(validCatalogueDates('','2026-10-01'),true);
+assert.equal(catalogueAddress('?from=2026-11-29&to=2026-10-01').get('to'),'2026-10-01');
+assert.match(columns,/aria-controls="board-waiting"/);
+assert.doesNotMatch(columns,/aria-controls="board-resource"/);
+assert.match(boardHTML([]),/Измените фильтры/);
 const oldRow={source:'source:a',run_id:'run:one',run_version:2,event_sequence:3,last_observed:'2026-11-12T00:00:01Z',status:'running'};
 const sameID={...oldRow,source:'source:b',last_observed:'2026-11-12T00:00:02Z'};
 const stopping={...oldRow,event_sequence:4,status:'stopping'};
@@ -463,7 +471,7 @@ assert.equal(safeArtifactURL('https://gitlab.com/project/-/merge_requests/1'),'h
   pending_decision:{attempt_id:'retry'}};
  const rows=timelineRows(run);
  assert.deepEqual(rows.map(r=>[r.id,r.branch,r.attemptNumber,r.tone]),[['first','docs',1,'failed'],['peer','code',1,'active'],['retry','docs',2,'waiting']]);
- assert.equal(rows[2].status,'Нужен ответ');
+ assert.equal(label(rows[2].status),'Нужен ответ');
 }
 
 {
@@ -482,4 +490,71 @@ assert.equal(safeArtifactURL('https://gitlab.com/project/-/merge_requests/1'),'h
  assert.match(changed,/&lt;\/template&gt;&lt;img&gt;/);
  assert.doesNotMatch(changed,/<script>|<img>/);
  assert.match(artifactReaders.diff({complete:false,files:[]}),/В частичном diff нет сохранённых файлов/);
+}
+
+// Run 37112bb3: both branches admit plan before only the left requests a decision.
+{
+ const {timelineRows,createMonitorHistory,monitorExecutionStates}=require('./monitor-history.js');
+ const at=ms=>({utc:new Date(Date.UTC(2026,0,1)+ms).toISOString()});
+ const run={created:at(0),last_observed:at(400),pending_decision:{attempt_id:'left-attempt'},
+  activations:{fan:{id:'fan',workflow_invocation_id:'root',stage_id:'fan',status:'waiting',created:at(0)}},
+  invocations:{},steps:{},attempts:{}};
+ for(const side of ['left','right']){
+  const stage=side+'-stage',step=side+'-step',id=side+'-attempt';
+  run.invocations[side]={id:side,parent_invocation_id:'root',branch_id:side,caller_stage_activation_id:'fan',status:'running'};
+  run.activations[stage]={id:stage,workflow_invocation_id:side,stage_id:'plan',status:'ready'};
+  run.steps[step]={id:step,stage_activation_id:stage,status:'ready',attempt_ids:[id]};
+  run.attempts[id]={id,stage_activation_id:stage,step_instance_id:step,status:'pending',session:{host_state:side==='left'?'waiting_decision':'awaiting_host'},admitted:at(100)};
+ }
+ const branches=['left','right','future'].map(id=>({id,workflow_ref:{id:'reader'}}));
+ const root={definition:{entry:'fan',stages:{fan:{kind:'parallel',branches}}}};
+ const child={definition:{entry:'plan',stages:{plan:{kind:'step'}}}};
+ const graph=graphData(root,run,'root'),rows=timelineRows(run),inspector=monitorExecutionStates(run);
+ for(const [side,expected] of [['left','Нужен ответ'],['right','Attempt передан агенту']]){
+  const branch=graph.nodes.find(n=>n.title===side);
+  assert.equal(branch.visual,'current',side+' has a recorded invocation');
+  assert.equal(label(branch.state),expected);
+  for(const id of [side,side+'-stage',side+'-step',side+'-attempt'])assert.equal(label(inspector.get(id)),expected);
+  assert.equal(label(rows.find(r=>r.id===side+'-attempt').status),expected);
+  const detail=graphData(child,run,side);
+  assert.match(nodeCard(detail,'plan',null,run),new RegExp(expected));
+ }
+ assert.equal(graph.nodes.find(n=>n.title==='future').state,'future');
+ const box={addEventListener(){},contains(){return false;}};
+ const monitor=createMonitorHistory({historyBox:box,timelineBox:box,link:r=>r.id,esc,label,duration,date:s=>s});
+ function bar(asOf,settled,rowID='right-attempt'){
+  const {document:previous}=global;
+  try {
+   global.document={activeElement:null};
+   monitor.timeline({run:{...run,settled},timing:{as_of:at(asOf)}});
+  }finally{if(previous===undefined)delete global.document;else global.document=previous;}
+  const anchor=box.innerHTML.split('href="'+rowID+'"')[1].split('</a>')[0];
+  const row=anchor.match(/<rect x="([\d.]+)%"[^>]+width="([\d.]+)%"/);
+  return row.slice(1).map(Number);
+ }
+ assert.deepEqual(bar(1000),[10,90],'live estimate ends at server timing.as_of');
+ assert.deepEqual(bar(400),[25,75],'historical cut uses its fixed as_of');
+ assert.deepEqual(bar(1000,at(400)),[25,75],'settlement closes the Run axis');
+ run.attempts['right-attempt'].settled=at(300);
+ run.attempts['right-attempt'].status='succeeded';
+ assert.deepEqual(bar(1000),[10,20],'closed attempt keeps its recorded end on a live axis');
+ assert.equal(timelineRows(run).find(r=>r.id==='right-attempt').status,'succeeded');
+ assert.equal(run.activations['left-stage'].status,'ready','view leaves the saved status intact');
+}
+console.log('monitor parallel branches: graph, timeline, inspector and snapshot timing passed');
+
+// The epic URL pins the selected child and its exact artifact, including a historical diff file.
+{
+ const {route,runURL}=require('./monitor-epics.js');
+ const child=new URLSearchParams({source:'authority',run:'run:child',tab:'artifacts',cut:'12',node:'attempt:right',
+  artifact:'output:step_diff',file:'docs/a & b.md',embedded:'1',focus:'1'});
+ const parent=new URLSearchParams(route('authority','run:epic','B',child).slice(1));
+ assert.equal(parent.get('child'),'run:child');
+ assert.equal(parent.get('task'),'B');
+ assert.equal(parent.has('embedded'),false);
+ const restored=new URL(runURL(parent.get('source'),parent.get('child'),'artifacts',true,parent),'http://localhost');
+ const view=new URLSearchParams(restored.hash.slice(1));
+ for(const field of ['source','run','tab','cut','node','artifact','file','embedded'])assert.equal(view.get(field),child.get(field));
+ assert.equal(view.has('task'),false);
+ assert.equal(view.has('focus'),false);
 }

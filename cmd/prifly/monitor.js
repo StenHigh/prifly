@@ -1,15 +1,16 @@
 'use strict';
+const executionProjection = typeof module!=='undefined' ? require('./monitor-history.js') : {monitorExecutionStates,monitorIntervalEnd};
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels = {running:'В работе',completed:'Завершён',failed:'Ошибка',cancelled:'Отменён',uncertain:'Неопределённость',waiting:'Ожидание',pending:'Ожидает',ready:'Готов',succeeded:'Выполнен',rejected:'Отклонён',stopping:'Останавливается',awaiting_host:'Ожидает агента',reported:'Результат получен',disconnected:'Связь потеряна',settled:'Завершено',future:'Ещё не выполнен',unchosen:'Ветвь не выбрана',not_taken:'Не выполнен в этом исполнении',workflow_invocation:'WorkflowInvocation',stage_activation:'StageActivation',step_instance:'StepInstance',attempt:'Attempt',run:'Run',check_execution:'Проверка',step:'Шаг',choice:'Развилка',parallel:'Параллельные ветви',call:'Вложенный workflow',repeat:'Повтор',map:'Обработка элементов',wait:'Ожидание события',finish:'Завершение',elapsed:'Общее время',executor:'Работа исполнителя',queue:'Ожидание допуска',active:'Активное время',quality:'Качество измерения',measured:'Измерено',estimated:'Оценка',partial:'Частично',unknown:'Неизвестно',not_applicable:'Не применимо',unavailable:'Недоступно',incomparable_clock_domains:'Разные сессии часов',calendar_suspend_coverage_unqualified:'Сон машины не учтён достоверно',authority_wall_estimate:'Оценка по календарным часам authority',executor_time:'Работа исполнителя',executor_sum:'Сумма времени исполнителей',executor_active_union:'Интервалы активности исполнителей',check_executor_sum:'Сумма времени проверок',check_executor_active_union:'Интервалы активности проверок',ready_queue:'Ожидание в очереди',restricted_time:'Время ограничений',dispatch_latency:'Задержка передачи',result_to_acceptance:'От результата до приёмки',post_execution_settlement:'Завершение после исполнения',output_contracts:'Требования к результату',subject:'Задача',desired_outcome:'Ожидаемый результат',in_scope:'Входит в задачу',out_of_scope:'За пределами задачи',completion_criteria:'Критерии завершения',source_refs:'Источники',assumptions:'Предположения',confirmation:'Подтверждение',summary:'Описание результата',verdict:'Вердикт',outputs:'Выходы',inputs:'Входы',instructions:'Инструкции',context:'Контекст',description:'Описание',status:'Состояние',reason:'Причина',message:'Сообщение',code:'Код',severity:'Важность',phase:'Фаза',observed:'Зафиксировано',actor:'Автор',actor_id:'Автор',amount:'Сумма',currency:'Валюта',source:'Источник',reported_costs:'Заявленная стоимость',permitted_effects:'Разрешённые действия',workspace:'Рабочая папка',skill_refs:'Навыки',host_state:'Состояние агента',deadline:'Срок',process_outcome:'Итог процесса',error:'Ошибка',evidence_refs:'Свидетельства',effect_receipt_refs:'Подтверждения эффектов'};
 Object.assign(labels,{host_take_not_recorded:'агент не отметил, когда взял задание (session take)',decision_request_time_not_recorded:'момент вопроса не записан в этом Run',host_work_needs_session_and_wait:'нужны время сессии и ожидание ответа',difference_of_intervals:'разность интервалов',executor_start_not_observed:'старт исполнителя не наблюдался'});
-Object.assign(labels,{ready:'Подготовлен к выдаче Attempt',pending:'Attempt передан агенту',running:'Исполнение начато',future:'Может быть выполнен',skipped:'Будет пропущен',reused:'Из исходного Run',revalidated:'Перепроверен без запуска',no_work:'Нет работы'});
+Object.assign(labels,{needs_answer:'Нужен ответ',ready:'Подготовлен к выдаче Attempt',pending:'Attempt передан агенту',running:'Исполнение начато',future:'Может быть выполнен',skipped:'Будет пропущен',reused:'Из исходного Run',revalidated:'Перепроверен без запуска',no_work:'Нет работы'});
 const label = s => labels[s] || s;
 const badge = (s,text=label(s)) => `<span class="badge ${/^[a-z_]+$/.test(s || '') ? s : ''}">${esc(text || 'Не записано')}</span>`;
 const runBadge = status => status==='running'?badge(status,'В работе'):badge(status);
 const parseMaybe = value => { if(typeof value !== 'string') return value; try{return JSON.parse(value);}catch{return value;} };
 const values = o => Object.values(o || {}).filter(Boolean);
 const short = s => String(s || '').replace(/^[a-z_]+:/,'').slice(0,12);
-function executionRole(object,stage) {
+function executionRole(object,stage,status=object?.status) {
  if(object?.session){
   const states={
    awaiting_host:object.session.taken?'Принятие записано. Ожидается отчёт хоста':'Задание выдано. Принятие хостом не записано',
@@ -22,8 +23,8 @@ function executionRole(object,stage) {
    state:states[object.session.host_state] || (object.started?'Исполнение начато':'Выдано · ожидается отчёт host')};
  }
  if(object?.process)return {kind:'Локальная программа',detail:object.process.executable || 'программа не записана',state:object.started?'Исполнение начато':'Процесс ещё не начал работу'};
- if(stage?.kind==='call')return {kind:'Вложенный workflow',detail:'Не является fork Run',state:label(object?.status || 'future')};
- if(stage?.kind)return {kind:'Управляющий узел workflow',detail:label(stage.kind),state:label(object?.status || 'future')};
+ if(stage?.kind==='call')return {kind:'Вложенный workflow',detail:'Не является fork Run',state:label(status || 'future')};
+ if(stage?.kind)return {kind:'Управляющий узел workflow',detail:label(stage.kind),state:label(status || 'future')};
  return {kind:'Роль не записана',detail:'Нельзя определить по сохранённым фактам',state:''};
 }
 // A Run in the admission queue is the authority's fact, not the Run's: it is
@@ -178,7 +179,9 @@ function progressHTML(row,asOf,interrupted=false) {
  const v=progressView(row,asOf);if(!v)return '';
  return `<h4>Прогресс программы</h4><p><b>${esc(v.lead)}</b>${v.phase?`: ${esc(v.phase)}`:''}${v.counted?` · ${esc(v.counted.current)}${v.counted.total?' / '+esc(v.counted.total):''}`:''}${v.age!==null?` <span class="muted">· ${esc(v.age)} с на момент чтения</span>`:''}</p>${v.counted?.total?`<progress max="${esc(v.counted.total)}" value="${esc(v.counted.current)}"></progress>`:''}${v.message?`<p class="muted">${esc(v.message)}</p>`:''}${v.notes.map(n=>`<p class="muted">${esc(n)}</p>`).join('')}`;
 }
-const ms = n => n >= 60000 ? `${(n/60000).toFixed(1)} мин` : n >= 1000 ? `${(n/1000).toFixed(1)} с` : `${n} мс`;
+const ms = n => n >= 86400000 ? `${Math.floor(n/86400000)} д ${Math.floor(n%86400000/3600000)} ч`
+ : n >= 3600000 ? `${Math.floor(n/3600000)} ч ${Math.floor(n%3600000/60000)} мин`
+ : n >= 60000 ? `${(n/60000).toFixed(1)} мин` : n >= 1000 ? `${(n/1000).toFixed(1)} с` : `${n} мс`;
 function spreadPorts(edges,key,port) {
  const groups=new Map();for(const edge of edges){const group=groups.get(edge[key])||[];group.push(edge);groups.set(edge[key],group);}
  for(const group of groups.values())group.forEach((edge,index)=>edge[port]=(index-(group.length-1)/2)*14);
@@ -191,13 +194,13 @@ function duration(d,withReasons=false) {
 const date = s => s ? new Date(s).toLocaleString('ru-RU') : 'Не записано';
 function graphData(workflow, run, invocation, choices=[], inputValues={}) {
  const stages = workflow?.definition?.stages || {}, nodes = [], edges = [];
- const inv = run.invocations?.[invocation];
+ const inv = run.invocations?.[invocation],states=executionProjection.monitorExecutionStates(run);
  const activations = values(run.activations).filter(a => (a.workflow_invocation_id || '') === (invocation || ''));
  for(const [id,stage] of Object.entries(stages)) {
   const actual = activations.filter(a=>a.stage_id===id);
   const recovery=invocation===run.root_workflow_invocation_id && run.recovery;
   const inherited=recovery && !!recovery.root_output_refs?.[id];
-  const state = actual.at(-1)?.status || (inherited?(recovery.frontier_action==='revalidate' && id===recovery.frontier_stage_id?'revalidated':'reused'):invocation==='__definition__' ? 'future' : ((inv?.ready_stages || run.ready_stages || []).includes(id) ? 'ready' : (inv?.settled || (!inv && run.settled)) ? 'not_taken' : 'future'));
+  const state = states.get(actual.at(-1)?.id) || actual.at(-1)?.status || (inherited?(recovery.frontier_action==='revalidate' && id===recovery.frontier_stage_id?'revalidated':'reused'):invocation==='__definition__' ? 'future' : ((inv?.ready_stages || run.ready_stages || []).includes(id) ? 'ready' : (inv?.settled || (!inv && run.settled)) ? 'not_taken' : 'future'));
   nodes.push({id,title:id,kind:stage.kind,state,actual,stage,visual:'future',reason:''});
   const add = (to,reason) => {if(typeof to==='string' && stages[to]) edges.push({from:id,to,label:reason});};
   for(const key of (stage.kind==='parallel' && stage.branches?.length ? [] : ['on','on_complete'])) for(const [reason,to] of Object.entries(stage[key] || {})) add(to,reason);
@@ -207,7 +210,8 @@ function graphData(workflow, run, invocation, choices=[], inputValues={}) {
    if(branch.workflow_ref) {
     const branchID=id+' / '+branch.id;
     const children=values(run.invocations).filter(i=>i.branch_id===branch.id && actual.some(a=>i.caller_stage_activation_id===a.id));
-    nodes.push({id:branchID,title:branch.id,kind:'call',state:children.at(-1)?.status || 'future',ref:branch.workflow_ref,invocation:children.at(-1)?.id,stage:branch});
+    const child=children.at(-1);
+    nodes.push({id:branchID,title:branch.id,kind:'call',state:states.get(child?.id)||child?.status||'future',ref:branch.workflow_ref,invocation:child?.id,stage:branch,visual:'future'});
     edges.push({from:id,to:branchID,label:'параллельно'});
     for(const [reason,to] of Object.entries(stage.on || stage.on_complete || {})) if(stages[to]) edges.push({from:branchID,to,label:'join · '+reason});
    }
@@ -222,7 +226,7 @@ function graphData(workflow, run, invocation, choices=[], inputValues={}) {
  for(const [id,reason] of skipped)for(const edge of edges)if(edge.from===id&&!skipped.has(edge.to))skipped.set(edge.to,reason);
  for(const node of nodes) {
   if(node.state==='reused' || node.state==='revalidated') {node.visual='completed';node.reason=node.state==='reused'?'Принято в исходном Run; повторно не исполнялось':'Сохранённые bytes прошли контракт новой версии без запуска процесса';}
-  else if((node.actual||[]).length) node.visual=['completed','failed','cancelled'].includes(node.state)?'completed':'current';
+  else if(node.invocation||node.actual?.length) node.visual=['completed','failed','cancelled'].includes(node.state)?'completed':'current';
   else if(all.has(node.id)&&!chosen.has(node.id)) {node.visual='skipped';node.reason=skipped.get(node.id)||'Причина пропуска не записана';node.state='skipped';}
   else if(node.state==='ready') {node.visual='reachable';node.reason='Подготовлен к выдаче Attempt';}
   else if(node.state==='not_taken') {node.visual='unknown';node.reason='Причина отсутствия исполнения не записана';}
@@ -281,10 +285,12 @@ function catalogueAddress(search) {
   if((name==='from' || name==='to') && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0,10)!==value))continue;
   params.set(name,value);
  }
- if(params.get('from') && params.get('to') && params.get('from')>params.get('to'))params.delete('to');
  const page=/^\d+$/.test(input.get('page')||'')?Number(input.get('page')):1;
  if(Number.isSafeInteger(page) && page>1 && page<=100000000)params.set('page',page);
  return params;
+}
+function validCatalogueDates(from,to){
+ return !from || !to || from<=to;
 }
 function currentRuns(rows) {
  const latest=new Map();
@@ -458,7 +464,16 @@ function decisionRoute(params){
  const keys=['decision','decision_attempt','decision_digest'];
  return keys.some(key=>params.has(key))?Object.fromEntries(keys.map(key=>[key,params.get(key)])):null;
 }
-function decisionDetailsHTML(run,requested){
+function questionNotice(run,source,attemptID){
+ const question=pendingDecisionTarget(run);
+ if(!question || (attemptID && question.decision_attempt!==attemptID))return '';
+ const attempt=run.attempts[question.decision_attempt];
+ const stage=run.activations?.[attempt.stage_activation_id]?.stage_id;
+ const title=catalogDecision(run,question.decision)?.title || question.decision;
+ const href=reasonLink(source,run.id,{action:'facts',question});
+ return `<div class="question-notice"><span><b>Нужен ответ${stage?' · '+esc(stage):''}</b> ${esc(title)}</span><a href="${esc(href)}" data-focus="question:${esc(question.decision_attempt)}">Открыть вопрос</a></div>`;
+}
+function decisionDetailsHTML(run,requested,historical=false){
  const identity=requested || pendingDecisionTarget(run);
  if(!identity && !run.pending_decision)return '';
  const record=identity && exactDecision(run,identity);
@@ -467,7 +482,10 @@ function decisionDetailsHTML(run,requested){
  const choices=definition?.choices || [];
  const status=({pending:'Ожидается ответ',answered:'Ответ записан',closed:'Вопрос закрыт',excluded:'Не применяется'})[record.status] || 'Состояние вопроса не установлено';
  const answer=record.status==='answered'?(choiceTitle(definition,record.value) || JSON.stringify(record.value)):null;
- return `<section class="decision-target" id="decision-target" tabindex="-1"><h4>${esc(definition?.title || record.definition_id)}</h4><p><strong>${status}</strong>${answer?' · '+esc(answer):''}</p>${definition?.description?`<p>${esc(definition.description)}</p>`:''}${choices.length?`<p>Варианты ответа</p><ul>${choices.map(choice=>`<li>${esc(choice.title)}</li>`).join('')}</ul>`:''}</section>`;
+ const channel=record.status==='pending'
+  ? (historical?'Это сохранённый вопрос. Проверьте текущий Run перед ответом.':'Ответьте в чате, который ведёт этот Run, или через команду prifly run decision … answer.')
+  : '';
+ return `<section class="decision-target" id="decision-target" tabindex="-1"><h4>${esc(definition?.title || record.definition_id)}</h4><p><strong>${status}</strong>${answer?' · '+esc(answer):''}</p>${definition?.description?`<p>${esc(definition.description)}</p>`:''}${choices.length?`<p>Варианты ответа</p><ul>${choices.map(choice=>`<li>${esc(choice.title)}</li>`).join('')}</ul>`:''}${channel?`<p class="muted">${esc(channel)}</p>`:''}</section>`;
 }
 function diagnosticBelongs(run,attempt,diagnostic){
  return attempt && diagnostic.attempt_id===attempt.id &&
@@ -577,9 +595,14 @@ function boardCardHTML(run,sources=[]) {
  return `<article class="board-card" data-run-key="${esc(runKey(run))}" data-run-id="${esc(run.run_id)}"><h3>${link(run.subject||'Название задачи не записано')}</h3><p>${runBadge(run.status||'unknown')}${run.outcome?` <b>Outcome: ${esc(run.outcome)}</b>`:''}</p>${error?`<p class="error" role="status">Устаревшие данные: ${esc(error)}</p>`:''}${reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(board))}<details data-key="board-meta:${esc(runKey(run))}"><summary>Сведения о Run</summary><small>${esc(run.run_id)} · ${esc(run.source)}</small><p>${esc(run.project_title||run.project_fallback||'Имя не записано')}${!run.project_title?'<small>Локальное имя · fallback</small>':''}<small>${esc(run.workflow_id)} · ${esc(run.project)}</small><small>${esc(run.root)}</small></p></details>${stages?`<h4>Активные стадии и ветви</h4><ul class="board-stages">${stages}</ul>`:''}${parent}${children?`<h4>Производные Run</h4><ul>${children}</ul>`:''}<nav aria-label="Подробности Run">${link('Схема','workflow')} · ${link('Результаты и решения','facts')} · ${link('Журнал','journal')}</nav><small>v${esc(run.run_version??'?')} · e${esc(run.event_sequence??'?')} · authority cut ${esc(board?.cut??'?')}</small></article>`;
 }
 function boardHTML(runs,sources=[]) {
- return '<p class="muted board-note">Текущая страница: одна карточка на Run. Продолжения имеют собственные исходы. Счётчики колонок относятся к этой странице.</p><div class="board-grid" data-scroll="board">'+boardColumns.map(([id,title,categories])=>{
-  const cards=runs.filter(r=>categories.includes(boardColumns.some(c=>c[2].includes(r.board?.category))?r.board.category:'unknown'));
-  return `<section class="board-column${cards.length?'':' is-empty'}" tabindex="0" data-scroll="board-column-${id}" data-category="${id}" aria-label="${esc(title)}"><h2>${esc(title)} <span>${cards.length}</span></h2>${cards.map(r=>boardCardHTML(r,sources)).join('')}${!cards.length?'<p class="muted">На этой странице нет Run</p>':''}</section>`;
+ if(!runs.length)return '<p class="empty">В выбранной выборке нет Run. Измените фильтры или проверьте сведения о хранилищах.</p>';
+ const groups=boardColumns.map(([id,title,categories])=>({id,title,cards:runs.filter(run=>{
+  const category=run.board?.category;
+  return categories.includes(boardColumns.some(column=>column[2].includes(category))?category:'unknown');
+ })}));
+ const jumps=groups.filter(group=>group.cards.length).map(({id,title,cards})=>`<button type="button" data-column="${id}" data-focus="jump-${id}" aria-controls="board-${id}">${esc(title)} · ${cards.length}</button>`).join('');
+ return '<nav class="board-jumps" aria-label="Колонки на этой странице">'+jumps+'</nav><p class="muted board-note">Текущая страница · одна карточка на Run.</p><div class="board-grid" data-scroll="board">'+groups.map(({id,title,cards})=>{
+  return `<section id="board-${id}" class="board-column${cards.length?'':' is-empty'}" tabindex="0" data-scroll="board-column-${id}" data-category="${id}" aria-label="${esc(title)}"><h2>${esc(title)} <span>${cards.length}</span></h2>${cards.map(r=>boardCardHTML(r,sources)).join('')}${!cards.length?'<p class="muted">На этой странице нет Run</p>':''}</section>`;
  }).join('')+'</div>';
 }
 function positionNewGraph(box,key,active){
@@ -591,9 +614,20 @@ function positionNewGraph(box,key,active){
  box.scrollTop=pad+(Math.min(...ys)+Math.max(...ys)+78)/2-box.clientHeight/2;
  box.scrollLeft=pad+(Math.min(...xs)+Math.max(...xs)+230)/2-box.clientWidth/2;
 }
-if(typeof module !== 'undefined') module.exports = {stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
+if(typeof module !== 'undefined') module.exports = {stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
 if(typeof document !== 'undefined') {
 const $ = id => document.getElementById(id);
+function updateMessage(node,text){
+ if(node.textContent!==text)node.textContent=text;
+}
+function finishReadRetry(button,target){
+ if(document.activeElement===button)target.focus();
+ button.hidden=true;
+}
+$('skip-run').onclick=event=>{
+ event.preventDefault();
+ document.querySelector('#detail .tabs button[aria-pressed="true"]')?.focus();
+};
 let selected='',source='',generation=0,page=1,pages=1,state=null,nodeID='',invocation='',definition='',tab='overview',stamp='',filterTimer,revealed='';
 let observing=false,readingList=false,detailFlight=null,detailAux=new Set(),focusRoute='',restoreTreeFocus='';
 let selectedRead={at:null,stale:false},eventView='recent',eventCursor=0,eventMore=false,eventPending=true,eventKey='',recentKey='';
@@ -632,6 +666,7 @@ async function get(path,params={},signal) {
  return response.json();
 }
 function syncCatalogueAddress() {
+ if(!validCatalogueDates(form.elements.from.value,form.elements.to.value))return;
  const url=new URL(location.href),params=catalogueAddress(listParams());
  if(params.get('view')==='related-newest')params.delete('view');
  for(const name of [...catalogueFields,'page'])url.searchParams.delete(name);
@@ -646,6 +681,10 @@ function restoreCatalogueAddress() {
   field.value=value;
  }
  page=Number(params.get('page'))||1;
+ if(!validateDateRange()){
+  form.querySelector('.advanced-filters').open=true;
+  if(!listSnapshot)preserve($('runs'),'<tr><td colspan="5">Исправьте диапазон дат, чтобы открыть список Run.</td></tr>');
+ }
 }
 function setCatalogueView(kind) {
  form.elements.attention.value=kind==='attention'?'decision':'';
@@ -669,12 +708,28 @@ function renderCatalogueControls() {
   $('next'+suffix).disabled=page>=pages;
  }
 }
+function validateDateRange(){
+ const valid=validCatalogueDates(form.elements.from.value,form.elements.to.value);
+ const error=$('date-range-error');
+ const message=valid?'':'Конец диапазона должен быть не раньше начала.';
+ if(error.textContent!==message)error.textContent=message;
+ error.hidden=valid;
+ form.elements.to.setCustomValidity(message);
+ if(valid)form.elements.to.removeAttribute('aria-invalid');
+ else form.elements.to.setAttribute('aria-invalid','true');
+ return valid;
+}
 function changeCatalogue(debounce=false){
- clearTimeout(filterTimer);
- generation++;page=1;expandSearch=true;
- syncCatalogueAddress();prepareListRead(listParams());renderCatalogueControls();
- if(debounce)filterTimer=setTimeout(schedule,200);
- else schedule();
+ clearTimeout(filterTimer);filterTimer=null;
+ generation++;
+ if(!validateDateRange())return;
+ const apply=()=>{
+  filterTimer=null;page=1;expandSearch=true;
+  syncCatalogueAddress();prepareListRead(listParams());renderCatalogueControls();
+  schedule();
+ };
+ if(debounce)filterTimer=setTimeout(apply,200);
+ else apply();
 }
 
 const pinStorage='prifly-full-observation/1';
@@ -734,11 +789,11 @@ function renderCurrent(){
  $('current').hidden=!(rows.length || partial);
  $('current-counts').textContent=counts.join(' · ')+(partial?' · выборка неполная':'');
  preserve($('current-runs'),rows.map(run=>{
-  const title=run.subject||'Название задачи не записано';
+  const title=run.subject||'Run '+short(run.run_id);
   if(run.subject && pins.has(runKey(run)))titles.set(runKey(run),run.subject);
   rememberSource(run);
   const stages=(run.board?.stages||[]).map(stage=>stage.stage_id).filter(Boolean);
-  return `<article class="observation-card current-run" data-current-key="${esc(runKey(run))}"><div class="observation-heading"><h3><a href="${esc(runHash(run.source,run.run_id,{tab:'overview'}))}">${esc(title)}</a></h3>${runStatus(run)}</div><small>${esc([run.project_title||run.project_fallback,stages.slice(0,2).join(', ')].filter(Boolean).join(' · '))}</small>${run.error?'<p class="error">Данные источника устарели.</p>':''}${pinControl(run.source,run.run_id,run.subject||'')}</article>`;
+  return `<article class="observation-card current-run" data-current-key="${esc(runKey(run))}"><div class="observation-heading"><h3><a href="${esc(runHash(run.source,run.run_id,{tab:'overview'}))}">${esc(title)}</a></h3>${runStatus(run)}</div><small>${esc([stages.slice(0,2).join(', '),run.project_title||run.project_fallback,run.subject?short(run.run_id):''].filter(Boolean).join(' · '))}</small>${run.error?'<p class="error">Данные источника устарели.</p>':''}${pinControl(run.source,run.run_id,run.subject||'')}</article>`;
  }).join('') || '<p class="muted">Текущие Run не прочитаны.</p>');
 }
 let currentRead=null;
@@ -1048,7 +1103,7 @@ function retryExplanation(run,attempt){
  return `<div class="retry-note"><strong>${esc(title)}</strong> · ${esc(why)} <a href="${esc(previousLink)}">Попытка ${index}</a> · ${esc(label(previous.status))}${detail?' · '+esc(detail):''}</div>`;
 }
 function renderArtifactWorkspace(run,node){
- const host=$('artifact-workspace');
+ const host=$('artifact-workspace'),states=executionProjection.monitorExecutionStates(run);
  if(!host.querySelector('.art-work-layout')){
   host.innerHTML='<div class="art-work-layout"><nav class="art-step-list" aria-label="Шаги Run"><h4>Шаги Run</h4><label>Шаг <select></select></label><div class="art-step-buttons"></div></nav><section class="art-detail"><div class="art-detail-head"></div><div data-artifact-host></div></section></div>';
   host.querySelector('select').onchange=e=>navigateArtifactAttempt(e.target.value);
@@ -1058,7 +1113,7 @@ function renderArtifactWorkspace(run,node){
  if(stepInspector.parentElement!==detailHost)detailHost.append(stepInspector);
  const steps=values(run.steps).map(step=>{
   const activation=run.activations?.[step.stage_activation_id],attempts=(step.attempt_ids||[]).map(id=>run.attempts?.[id]).filter(Boolean);
-  return {id:step.id,name:activation?.stage_id||step.definition_ref?.id||short(step.id),activation,attempts,target:attempts.at(-1)?.id||step.id};
+  return {id:step.id,name:activation?.stage_id||step.definition_ref?.id||short(step.id),status:states.get(step.id)||step.status||activation?.status,activation,attempts,target:attempts.at(-1)?.id||step.id};
  }).sort((a,b)=>(a.attempts[0]?.admitted_run_version??Infinity)-(b.attempts[0]?.admitted_run_version??Infinity)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
  const pending=run.pending_decision?.attempt_id;
  const match=(s,id)=>id&&(s.id===id||s.activation?.id===id||s.attempts.some(a=>a.id===id));
@@ -1068,9 +1123,9 @@ function renderArtifactWorkspace(run,node){
  const names=new Map();for(const s of steps)names.set(s.name,(names.get(s.name)||0)+1);
  const description=s=>names.get(s.name)>1?'Исполнение '+short(s.activation?.workflow_invocation_id)+' · '+short(s.id):'';
  const buttons=host.querySelector('.art-step-buttons'),list=host.querySelector('select');
- const navKey=JSON.stringify([steps.map(s=>[s.target,s.name,s.activation?.status,s.attempts.length]),selectedStep?.id]);
+ const navKey=JSON.stringify([steps.map(s=>[s.target,s.name,s.status,s.attempts.length]),selectedStep?.id]);
  if(buttons.dataset.inventory!==navKey){
-  buttons.innerHTML=steps.map(s=>`<button type="button" data-art-attempt="${esc(s.target)}" aria-pressed="${s===selectedStep}"><b>${esc(s.name)}</b><small>${esc([label(s.activation?.status),s.attempts.length>1?'Попыток · '+s.attempts.length:'',description(s)].filter(Boolean).join(' · '))}</small></button>`).join('');
+  buttons.innerHTML=steps.map(s=>`<button type="button" data-art-attempt="${esc(s.target)}" aria-pressed="${s===selectedStep}"><b>${esc(s.name)}</b><small>${esc([label(s.status),s.attempts.length>1?'Попыток · '+s.attempts.length:'',description(s)].filter(Boolean).join(' · '))}</small></button>`).join('');
   list.innerHTML=(!selectedStep?'<option value="">Выберите шаг</option>':'')+steps.map(s=>`<option value="${esc(s.target)}" ${s===selectedStep?'selected':''}>${esc(text(s))} ${esc(description(s))}</option>`).join('');
   buttons.dataset.inventory=navKey;
  }
@@ -1124,7 +1179,11 @@ function renderStepArtifacts(run,attempt,workspace=false) {
  box.innerHTML=`<section class="artifact-flow"><h4>Артефакты шага</h4>
  <div class="artifact-flow-ports">${group('input','Получено','Артефакты не переданы.')}${group('output','Создано',attempt.accepted?'Результат без артефактов.':'Принятых выходов пока нет.')}</div>
  ${chosen?'<div class="artifact-flow-preview" aria-busy="true"><p class="muted">Загрузка артефакта…</p></div>':''}</section>`;
- if(chosen)loadStepArtifact();
+ if(chosen){
+  if(workspace && window.frameElement?.dataset.epicTask && (!requested || !nodeID))
+   replaceArtifactLocation(chosen,route().get('file'));
+  loadStepArtifact();
+ }
 }
 function artifactMetadata(artifact,view) {
  const producer=artifact.producer||{},sameRun=producer.run_id===view.run.id;
@@ -1197,11 +1256,16 @@ async function loadStepArtifact(full=false) {
   if(stepArtifactView===view&&revision===view.revision)box.setAttribute('aria-busy','false');
  }
 }
+function notifyEpicReader(){
+ const frame=window.frameElement;
+ if(frame?.hasAttribute('data-epic-task'))
+  frame.dispatchEvent(new CustomEvent('readerlocation',{detail:location.hash}));
+}
 function replaceArtifactLocation(row,file){
  const h=route();h.set('node',stepArtifactView.attempt.id);h.set('artifact',row.side+':'+row.port);
  if(file)h.set('file',file);else h.delete('file');
  const url=new URL(location.href);url.hash=h;
- history.replaceState(history.state,'',url);currentHash=url.hash;
+ history.replaceState(history.state,'',url);currentHash=url.hash;nodeID=stepArtifactView.attempt.id;notifyEpicReader();
  stepArtifactView.inventory=JSON.stringify([stepArtifactView.rows,!!stepArtifactView.attempt.accepted,h.get('artifact')]);
 }
 stepInspector.addEventListener('artifactfile',e=>{
@@ -1288,6 +1352,9 @@ function renderList(data) {
  const selectedFilters=['project','status','executor','from','to','sort'].filter(name=>form.elements[name].value).length+Number(form.elements.view.value!=='related-newest');
  $('filter-summary').textContent='Фильтры и вид'+(selectedFilters?' · '+selectedFilters:'');
  const boardView=form.elements.view.value==='board';
+ const filtered=['attention','q','project','status','executor','from','to'].some(name=>form.elements[name].value);
+ const anchorForCurrent=filtered?document.querySelector('.list-metadata'):$('catalogue-message');
+ if($('current').nextElementSibling!==anchorForCurrent)anchorForCurrent.before($('current'));
  document.querySelector('.table-wrap').hidden=boardView;$('board').hidden=!boardView;
  const listBox=boardView?$('board'):$('runs');
  const anchor=[...listBox.querySelectorAll('[data-run-key]')].find(row=>row.getBoundingClientRect().bottom>0);
@@ -1302,6 +1369,7 @@ function renderList(data) {
   if(loaded && loaded.loadedPages<loaded.pages)listed.push({more:run,depth:depth+1});
  };
  for(const run of data.runs)append(run,0);
+ catalogueNeighbors={query:catalogueAddress(listParams()).toString(),rows:listed.filter(item=>item.run).map(item=>item.run),pages:data.pages};
  if(!boardView)preserve($('runs'),listed.length?listed.map(({run,depth,more})=>{
   if(more)return `<tr><td colspan="5" class="run-more" data-run-depth="${depth}"><button type="button" data-more="${esc(runKey(more))}">Показать ещё дочерние Run →</button></td></tr>`;
   const hash=new URLSearchParams({source:run.source,run:run.run_id,tab:'overview'});
@@ -1349,7 +1417,8 @@ function showGraphHint(target,touch=false){
  hideGraphHint();hintTarget=target;
  const hint=$('stage-hint'),signal=node.signals?.[0];
  hint.querySelector('b').textContent=node.title;
- hint.querySelector('div').textContent=[label(node.kind),signal?workflowGraph.captions[signal.tone]:label(node.state),signal?.detail||node.reason].filter(Boolean).join(' · ');
+ const elapsed=timingNode(state.timing?.root,node.invocation||node.actual?.at(-1)?.id)?.metrics?.elapsed;
+ hint.querySelector('div').textContent=[label(node.kind),signal?workflowGraph.captions[signal.tone]:label(node.state),signal?.detail||node.reason,elapsed?'Общее время · '+duration(elapsed):''].filter(Boolean).join(' · ');
  const button=hint.querySelector('button');button.hidden=!touch;
  button.onclick=()=>{hideGraphHint();target.dispatchEvent(new MouseEvent('click',{bubbles:true}));};
  hint.setAttribute('role',touch?'dialog':'tooltip');hint.hidden=false;
@@ -1358,6 +1427,9 @@ function showGraphHint(target,touch=false){
  hint.style.left=Math.max(5,Math.min(innerWidth-h.width-5,r.x+(r.width-h.width)/2))+'px';
  hint.style.top=Math.max(5,Math.min(innerHeight-h.height-5,r.y>h.height+6?r.y-h.height-5:r.bottom+5))+'px';
 }
+const compactGraph=window.matchMedia('(max-width: 650px)');
+function resizeGraphTools(){ $('graph-tools').open=!compactGraph.matches; }
+resizeGraphTools();compactGraph.addEventListener('change',resizeGraphTools);
 const graphBox=$('graph'),graphDialog=$('graph-dialog'),graphSurface=$('graph-surface');
 function restoreGraphSurface(){
  if(graphSurface.parentElement!==graphDialog)return;
@@ -1412,20 +1484,24 @@ function renderGraph() {
  const tones=new Set(data.nodes.map(workflowGraph.tone));
  preserve($('graph-key'),[...tones].map(t=>`<span data-tone="${t}"><i aria-hidden="true"></i>${esc(workflowGraph.captions[t])}</span>`).join(''));
  const signals=data.nodes.flatMap(n=>n.signals||[]);
- preserve($('graph-signals'),signals.map(s=>`<button data-tone="${s.tone}" data-node="${esc(s.attempt)}"><b>${esc(workflowGraph.captions[s.tone])}</b> · ${esc(s.stage)} · ${esc(s.detail)}</button>`).join(''));
+ const question=pendingDecisionTarget(run);
+ preserve($('graph-signals'),signals.map(s=>s.tone==='answer'&&question?.decision_attempt===s.attempt
+  ? `<a data-tone="answer" href="${esc(reasonLink(source,run.id,{action:'facts',question}))}"><b>Нужен ответ</b> · ${esc(s.stage)} · ${esc(s.detail)}</a>`
+  : `<button data-tone="${s.tone}" data-node="${esc(s.attempt)}"><b>${esc(workflowGraph.captions[s.tone])}</b> · ${esc(s.stage)} · ${esc(s.detail)}</button>`).join(''));
  if(hintTarget&&!hintTarget.isConnected)hideGraphHint();
  $('graph').onclick=event=>{const target=event.target.closest('[data-stage]');if(!target)return;const n=byID.get(target.dataset.stage);if(n.invocation){navigateNode('',n.invocation,'');return;}if(n.ref||n.stage?.workflow_ref){navigateNode('','',(n.ref||n.stage.workflow_ref).id);return;}navigateNode(n.actual?.at(-1)?.id || n.id,invocation);};
  $('graph').onkeydown=event=>{if(event.key==='Enter'||event.key===' '){const n=event.target.closest('[data-stage]');if(n){event.preventDefault();n.dispatchEvent(new MouseEvent('click',{bubbles:true}));}}};
 }
-function treeNode(n,depth=0) {
- return `<details class="node" data-key="tree:${esc(n.kind+':'+n.id)}" ${depth<2?'open':''}><summary><button data-node="${esc(n.id)}" data-focus="node:${esc(n.id)}" aria-pressed="${n.id===nodeID}">${esc(n.stage_id || label(n.kind))} · ${esc(short(n.id))}</button> ${badge(n.status)} <small>${esc(duration(n.metrics?.elapsed))}</small></summary>${(n.children||[]).map(c=>treeNode(c,depth+1)).join('')}</details>`;
+function treeNode(n,states,depth=0) {
+ return `<details class="node" data-key="tree:${esc(n.kind+':'+n.id)}" ${depth<2?'open':''}><summary><button data-node="${esc(n.id)}" data-focus="node:${esc(n.id)}" aria-pressed="${n.id===nodeID}">${esc(n.stage_id || label(n.kind))} · ${esc(short(n.id))}</button> ${badge(states.get(n.id)||n.status)} <small>${esc(duration(n.metrics?.elapsed))}</small></summary>${(n.children||[]).map(c=>treeNode(c,states,depth+1)).join('')}</details>`;
 }
 function timingNode(node,id) {if(!node)return null;if(node.id===id)return node;for(const child of node.children||[]){const found=timingNode(child,id);if(found)return found;}return null;}
 function renderNode() {
- const run=state.run,object=nodeObject(run,nodeID),timing=timingNode(state.timing?.root,nodeID);
+ const run=state.run,states=executionProjection.monitorExecutionStates(run),object=nodeObject(run,nodeID),timing=timingNode(state.timing?.root,nodeID);
  const activation=run.activations?.[object?.stage_activation_id||object?.activation_id||nodeID],stageID=activation?.stage_id||object?.stage_id||nodeID,graph=graphData(parseMaybe(currentWorkflow(run)),run,definition?definitionInvocation(run,definition):invocation,state.choices,state.input_values);
- let html=attemptDiagnosticsHTML(run,run.attempts?.[nodeID],source)+nodeCard(graph,stageID,object,run),role=executionRole(object,parseMaybe(currentWorkflow(run))?.definition?.stages?.[stageID]);
+ let html=attemptDiagnosticsHTML(run,run.attempts?.[nodeID],source)+nodeCard(graph,stageID,object,run),role=executionRole(object,parseMaybe(currentWorkflow(run))?.definition?.stages?.[stageID],states.get(nodeID));
  const received=receivedAttempt(run,nodeID);
+ if(received)html=questionNotice(run,source,received.id)+html;
  renderStepArtifacts(run,received);
  if(received)html+=receiptHTML(run,received,state.input_values,attemptPhases(timingNode(state.timing?.root,received.id),!!received.session),received.id===nodeID?'':'Последнее исполнение этой стадии: '+short(received.id));
  if(!object) {
@@ -1435,8 +1511,9 @@ function renderNode() {
   preserve($('node'),html);return;
  }
  $('node-title').textContent=(timing?.stage_id || label(timing?.kind) || 'Исполнение')+' · '+short(nodeID);html+=`<h4>Роль исполнения</h4><p><b>${esc(role.kind)}</b><br><span class="muted">${esc(role.detail)}${role.state?' · '+esc(role.state):''}</span></p>`;
- html+=`<p>${badge(object.status)} ${esc(object.verdict || object.outcome || '')}</p>`;
+ html+=`<p>${badge(states.get(nodeID)||object.status)} ${esc(object.verdict || object.outcome || '')}</p>`;
  if(historyCut===null && received&&!received.session)html+=progressHTML(state.progress?.attempts?.find(a=>a.attempt_id===received.id),state.progress?.as_of?.utc,selectedRead.stale||detailAux.has('progress'))+(state.output?.attempt_id===received.id?outputHTML(state.output):'');
+ if(timing?.metrics?.elapsed?.is_open)html+=`<p class="muted">Открытый интервал рассчитан на ${esc(date(executionProjection.monitorIntervalEnd(state)))}</p>`;
  if(timing){const metrics=Object.entries(timing.metrics||{}),shown=metrics.filter(([,v])=>v.quality!=='not_applicable');html+=section('Время',Object.fromEntries(shown.map(([k,v])=>[label(k),duration(v,true)])),nodeID+':time',true);const other=metrics.filter(([,v])=>v.quality==='not_applicable');if(other.length)html+=section('Неприменимые метрики',Object.fromEntries(other.map(([k,v])=>[label(k),duration(v,true)])),nodeID+':other-time');}
  if(received){
   const params={tab:'artifacts',node:received.id,...(route().get('embedded')==='1'?{embedded:'1'}:{})};
@@ -1455,7 +1532,7 @@ function renderNode() {
   html+=section('Заявленная стоимость',object.reported_costs,nodeID+':cost');
   html+='<p class="muted">Модель, reasoning и токены: отдельные метрики не записаны. Суммы разных источников не складываются.</p><button type="button" id="load-files">Список файлов из сохранённых результатов</button><div id="file-list">'+(fileCache.get(fileKey(object)) || '')+'</div>';
  } else html+=section('Данные исполнения',object,nodeID+':facts',true);
- if(timing?.children?.length)html+='<h4>Вложенные исполнения</h4>'+timing.children.map(n=>`<p><button data-node="${esc(n.id)}" data-focus="node:${esc(n.id)}">${esc(label(n.kind))} · ${esc(n.stage_id || short(n.id))}</button> ${badge(n.status)}</p>`).join('');
+ if(timing?.children?.length)html+='<h4>Вложенные исполнения</h4>'+timing.children.map(n=>`<p><button data-node="${esc(n.id)}" data-focus="node:${esc(n.id)}">${esc(label(n.kind))} · ${esc(n.stage_id || short(n.id))}</button> ${badge(states.get(n.id)||n.status)}</p>`).join('');
  html+=raw(object,nodeID);
  preserve($('node'),html);
 }
@@ -1480,7 +1557,7 @@ function renderDetailRead(){
  const run=state.run,stages=terminalStatuses.includes(state.run.status)?[]:currentStages(state.run);
  const names=stages.slice(0,2).map(esc).join(', ');
  const stageSummary=stages.length?`<p class="run-current-stages"><b>Стадии</b> ${names}${stages.length>2?` · ещё ${stages.length-2}`:''}</p>`:'';
- preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${runBadge(run.status)}${run.outcome?' · '+esc(label(run.outcome)):''}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${stageSummary}${reasonsHTML(detailReasons(run,state.capacity),source,run.id)}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
+ preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${runBadge(run.status)}${run.outcome?' · '+esc(label(run.outcome)):''}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${tab==='overview'?'':questionNotice(run,source)}${stageSummary}${reasonsHTML(detailReasons(run,state.capacity),source,run.id)}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
 }
 function renderDetail() {
  const run=state.run;
@@ -1506,7 +1583,7 @@ function renderDetail() {
   if($('invocation').innerHTML!==options)$('invocation').innerHTML=options;
   $('invocation').value=definition?'def:'+definition:invocation;
   renderGraph();
-  preserve($('tree'),state.timing?.root?treeNode(state.timing.root):'<p>Дерево времени не записано.</p>');
+  preserve($('tree'),state.timing?.root?treeNode(state.timing.root,executionProjection.monitorExecutionStates(run)):'<p>Дерево времени не записано.</p>');
   renderNode();
   const revealKey=JSON.stringify([source,selected,nodeID,invocation]);
   if(revealed!==revealKey){
@@ -1520,11 +1597,12 @@ function renderDetail() {
  if(tab==='executors')renderExecutors(run);
  if(tab==='facts'){
   const costs=values(run.attempts).flatMap(a=>(a.reported_costs||[]).map(c=>({attempt_id:a.id,...c})));
-  preserve($('facts'),decisionDetailsHTML(run,decisionRoute(route()))+section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
+  preserve($('facts'),decisionDetailsHTML(run,decisionRoute(route()),historyCut!==null)+section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
  }
  focusDetailRoute();
 }
-let neighborPage=1, neighborPages=1, neighborTimer, neighborFlight, neighborRows=null;
+let catalogueNeighbors=null,neighborContext=null,neighborRevealed='';
+let neighborPage=1,neighborPages=1,neighborTimer,neighborFlight,neighborRows=null;
 const wideMonitor=window.matchMedia('(min-width: 1060px)');
 let showNeighbors=wideMonitor.matches;
 try {
@@ -1532,12 +1610,26 @@ try {
  if(saved!==null && wideMonitor.matches)showNeighbors=saved==='true';
 } catch {}
 function renderNeighbors(){
+ const box=$('neighbor-results');
  if(!neighborRows)return;
  const links=neighborRows.map(run=>{
   const current=run.run_id===selected && run.source===source;
-  return `<a href="${esc(runHash(run.source,run.run_id))}" data-focus="${esc(runKey(run))}"${current?' aria-current="page"':''}><b>${esc(run.subject || short(run.run_id))}</b><small>${esc(run.project_title || run.project_fallback || short(run.source))} · ${esc(run.outcome?label(run.outcome):run.status==='ready'?'Готов к запуску':run.status==='running'?'В работе':label(run.status))}</small></a>`;
+  return `<a href="${esc(runHash(run.source,run.run_id,{tab}))}" data-focus="${esc(runKey(run))}"${current?' aria-current="page"':''}><b>${esc(run.subject || short(run.run_id))}</b><small>${esc(run.project_title || run.project_fallback || short(run.source))} · ${esc(run.outcome?label(run.outcome):run.status==='ready'?'Готов к запуску':run.status==='running'?'В работе':label(run.status))}</small></a>`;
  });
- preserve($('neighbor-results'),links.join('') || '<p class="muted">Run не найдены.</p>');
+ preserve(box,links.join('') || '<p class="muted">Run не найдены.</p>');
+ const current=box.querySelector('[aria-current="page"]'),open=$('neighbor-open');
+ open.hidden=!!current;
+ if(!current)open.textContent='Открыт Run '+short(selected)+' · вне этой страницы выборки';
+ const key=JSON.stringify([source,selected,neighborPage,$('neighbor-query').value]);
+ if(current && neighborRevealed!==key){
+  neighborRevealed=key;
+  requestAnimationFrame(()=>{
+   if(!current.isConnected || !$('neighbor-runs').getClientRects().length)return;
+   const rect=current.getBoundingClientRect(),bounds=box.getBoundingClientRect();
+   if(rect.top<bounds.top)box.scrollTop+=rect.top-bounds.top;
+   else if(rect.bottom>bounds.bottom)box.scrollTop+=rect.bottom-bounds.bottom;
+  });
+ }
  $('neighbor-page').textContent=neighborPage+' / '+Math.max(1,neighborPages);
  $('neighbor-prev').disabled=neighborPage<=1;
  $('neighbor-next').disabled=neighborPage>=neighborPages;
@@ -1547,20 +1639,54 @@ async function readNeighbors(){
  const flight=new AbortController();
  neighborFlight=flight;
  try {
-  const data=await get('/api/runs',{q:$('neighbor-query').value.trim(),view:'flat',page:neighborPage},flight.signal);
+  const params=catalogueAddress(neighborContext);
+  if(!validCatalogueDates(params.get('from'),params.get('to'))){
+   preserve($('neighbor-results'),'<p class="muted">Исправьте диапазон дат в каталоге.</p>');return;
+  }
+  params.set('q',$('neighbor-query').value.trim());
+  params.set('page',String(neighborPage));
+  if(!params.has('view'))params.set('view','related-newest');
+  const data=await get('/api/runs',params,flight.signal);
+  const rows=[],seen=new Set();
+  async function append(runs){
+   for(const run of runs){
+    const key=runKey(run);
+    if(seen.has(key))continue;
+    seen.add(key);rows.push(run);
+    if(!isRelatedView(params.get('view')) || !run.children || !(expandedRuns.has(runKey(run)) || run.context))continue;
+    const children=new URLSearchParams(params);
+    children.set('source',run.source);children.set('parent',run.run_id);
+    for(let page=1;page<=(childPages.get(runKey(run))||1);page++){
+     children.set('page',String(page));
+     const childPage=await get('/api/runs',children,flight.signal);
+     await append(childPage.runs);
+     if(page>=childPage.pages)break;
+    }
+   }
+  }
+  await append(data.runs);
   if(flight.signal.aborted)return;
-  neighborRows=data.runs;neighborPage=data.page;neighborPages=data.pages;
+  neighborRows=rows;neighborPage=data.page;neighborPages=data.pages;
   renderNeighbors();
  } catch {
   if(!flight.signal.aborted)preserve($('neighbor-results'),'<button type="button" id="retry-neighbors">Повторить чтение списка</button>');
  } finally {if(neighborFlight===flight)neighborFlight=null;}
 }
 function syncNeighbors(embedded){
+ const params=catalogueAddress(location.search),key=params.toString();
+ if(!selected || key!==neighborContext){
+  neighborContext=selected?key:null;
+  neighborFlight?.abort();neighborFlight=null;clearTimeout(neighborTimer);neighborRevealed='';
+  $('neighbor-query').value=params.get('q')||'';
+  neighborPage=Number(params.get('page'))||1;
+  const saved=selected&&catalogueNeighbors?.query===catalogueAddress(listParams()).toString()?catalogueNeighbors:null;
+  neighborRows=saved?.rows||null;neighborPages=saved?.pages||1;
+ }
  const visible=!!selected && showNeighbors && !embedded;
  $('neighbor-runs').hidden=!visible;
  $('switch-runs').setAttribute('aria-expanded',String(visible));
  $('switch-runs').textContent=visible?'Скрыть список':'Показать список';
- if(!visible){neighborFlight?.abort();clearTimeout(neighborTimer);neighborRows=null;return;}
+ if(!visible){neighborFlight?.abort();neighborFlight=null;clearTimeout(neighborTimer);neighborRevealed='';return;}
  if(neighborRows)renderNeighbors();
  else if(!neighborFlight)readNeighbors();
 }
@@ -1626,7 +1752,8 @@ function goTo(hash) {
  if(location.hash===hash){focusRoute=hash;focusDetailRoute();}
  else{
   const url=new URL(location.href);url.hash=hash;
-  history.pushState(history.state,'',url);
+  if(window.frameElement?.hasAttribute('data-epic-task'))history.replaceState(history.state,'',url);
+  else history.pushState(history.state,'',url);
   useRoute();
  }
 }
@@ -1715,13 +1842,13 @@ function useRoute() {
  }
  if(tab!=='journal' && eventView==='exact')resetEvents('recent');
  const panes={artifacts:'artifacts-pane',timeline:'timeline-pane',executors:'executors-pane',overview:'overview-pane',facts:'facts-pane',workflow:'workflow',journal:'journal'};
- for(const button of document.querySelectorAll('[data-tab]')){
+ for(const button of document.querySelectorAll('.tabs button[data-tab]')){
   const active=button.dataset.tab===tab;button.setAttribute('aria-pressed',String(active));$(panes[button.dataset.tab]).hidden=!active;
  }
  if(graphDialog.open && (tab!=='workflow'||screenChanged)){graphDialog.close();restoreGraphSurface();}
  const embedded=!!selected && h.get('embedded')==='1';
  document.documentElement.classList.toggle('run-embedded',embedded);
- $('detail').dataset.tab=tab;
+ $('detail').dataset.activeTab=tab;
  syncNeighbors(embedded);
  syncComparison();
  $('workflow').classList.toggle('inspecting',!!nodeID);
@@ -1730,15 +1857,16 @@ function useRoute() {
  $('retry-list').hidden=!!selected || observing || !listFailed;
  $('connection').hidden=observing;
  if(selected)renderReadState();
- else $('connection').textContent=listFailed?readStatus(!!listSnapshot,'список'):listSnapshot?'Список прочитан':'Загрузка списка…';
+ else updateMessage($('connection'),listFailed?readStatus(!!listSnapshot,'список'):listSnapshot?'Список прочитан':'Загрузка списка…');
  if(screenChanged){
   window.scrollTo(0,selected || observing?0:listScroll);
   if(observing)$('observations-title').focus({preventScroll:true});
-  else if(selected)$('back-to-runs').focus({preventScroll:true});
+  else if(selected){if(!embedded)$('back-to-runs').focus({preventScroll:true});}
   else restoreListPosition();
  }
  if(h.get('focus')==='1')focusRoute=location.hash;
  if(state)renderDetail();
+ notifyEpicReader();
  schedule();
 }
 let currentHash='';
@@ -1780,11 +1908,19 @@ async function refreshEvents(g,signal) {
   eventMore=false;
  }else{
   const rows=data.events.filter(e=>e.seq>after);
-  $('events').insertAdjacentHTML('beforeend',rows.map(e=>eventHTML(e)).join(''));
+  const recent=mode==='recent',list=$('events');
+  const first=list.firstElementChild,last=list.lastElementChild;
+  const lastBottom=last?.getBoundingClientRect().bottom;
+  const atEnd=lastBottom>0&&lastBottom<=window.innerHeight;
+  const anchor=recent&&first&&first.getBoundingClientRect().top<0?first:null;
+  const before=anchor?.getBoundingClientRect().top;
+  const ordered=recent?rows.slice().reverse():rows;
+  list.insertAdjacentHTML(recent?'afterbegin':'beforeend',ordered.map(e=>eventHTML(e)).join(''));
+  if(anchor)window.scrollBy(0,anchor.getBoundingClientRect().top-before);
   eventCursor=rows.at(-1)?.seq || after;
   eventMore=data.more;
   $('event-status').textContent=eventMore?'Есть следующая страница.':eventCursor<state.event_sequence?'Прочитана часть журнала.':eventCursor?'Достигнут последний прочитанный номер.':'События не записаны.';
-  if(rows.length && $('event-follow').checked && !initial)$('events').lastElementChild.scrollIntoView({block:'nearest'});
+  if(!recent && atEnd && rows.length && $('event-follow').checked && !initial)list.lastElementChild.scrollIntoView({block:'nearest'});
  }
  eventPending=false;$('more-events').hidden=!eventMore;focusDetailRoute();
 }
@@ -1799,12 +1935,12 @@ function listParams(){
 }
 function prepareListRead(params){
  const key=params.toString();
- if(key===listRequest)return;
+ if(!validCatalogueDates(params.get('from'),params.get('to')) || key===listRequest)return;
  listRequest=key;
  listSnapshot='';
  childCache.clear();currentRead=null;$('current').hidden=true;
  for(const id of ['runs','board','totals','matches','page','sources'])preserve($(id),'');
- $('connection').textContent='Загрузка списка…';
+ updateMessage($('connection'),'Загрузка списка…');
  $('retry-list').hidden=true;
  for(const suffix of ['','-top']){$('next'+suffix).disabled=true;$('previous'+suffix).disabled=page<=1;}
 }
@@ -1829,24 +1965,28 @@ async function refreshList(g){
   listRequest=listParams().toString();
   if(listRequest!==key)listSnapshot=listRequest;
   const partial=data.sources.some(s=>s.error);
-  $('connection').textContent=relatedError?'Список прочитан. Часть связанных Run недоступна.':partial?'Список прочитан. Есть недоступные источники.':'Список прочитан';
-  listFailed=relatedError;$('retry-list').hidden=!relatedError;
+  updateMessage($('connection'),relatedError?'Список прочитан. Часть связанных Run недоступна.':partial?'Список прочитан. Есть недоступные источники.':'Список прочитан');
+  listFailed=relatedError;
+  if(relatedError)$('retry-list').hidden=false;
+  else finishReadRetry($('retry-list'),$('runs-title'));
  }catch{
   if(g!==generation)return;
-  $('connection').textContent=readStatus(listSnapshot===key,'список');
+  updateMessage($('connection'),readStatus(listSnapshot===key,'список'));
   listFailed=true;$('retry-list').hidden=false;
  }
 }
 const detailRequests=new Map();
 const unavailableNames={brief:'название задачи',capacity:'допуск и ресурсы',progress:'ход исполнения',output:'вывод программы',journal:'журнал'};
 function renderReadState(){
- $('connection').textContent=selectedRead.stale?'Чтение Run прервано':selectedRead.at?'Run прочитан':'Чтение Run…';
+ updateMessage($('connection'),selectedRead.stale?'Чтение Run прервано':selectedRead.at?'Run прочитан':'Чтение Run…');
  const error=selectedRead.stale?readStatus(!!state,'прогон'):detailAux.size?'Прогон прочитан. Недоступно: '+[...detailAux].map(name=>unavailableNames[name]).join(', ')+'.':'';
- $('detail-error').hidden=!error;$('detail-error').textContent=error;$('retry-run').hidden=!error;
+ $('detail-error').hidden=!error;updateMessage($('detail-error'),error);
+ if(error)$('retry-run').hidden=false;
+ else finishReadRetry($('retry-run'),$('detail-title'));
 }
 function updateDetail() {
  if(!state)return;
- const version=JSON.stringify([state.taskTitle,state.run_version,state.event_sequence,state.driver_live,state.capacity,state.progress?.attempts,state.progress?.as_of?.utc,state.output?.attempt_id,state.output?.state,(state.output?.streams||[]).map(x=>x.end_offset),selectedRead.stale,detailAux.has('progress')]);
+ const version=JSON.stringify([state.taskTitle,state.run_version,state.event_sequence,state.run.settled?null:executionProjection.monitorIntervalEnd(state),state.driver_live,state.capacity,state.progress?.attempts,state.progress?.as_of?.utc,state.output?.attempt_id,state.output?.state,(state.output?.streams||[]).map(x=>x.end_offset),selectedRead.stale,detailAux.has('progress')]);
  if(stamp!==version){stamp=version;renderDetail();}
  else renderDetailRead();
  renderReadState();
@@ -1918,7 +2058,7 @@ async function refreshDetail(g){
 function schedule(){
  if(observing){refreshPins();return;}
  if(selected){refreshDetail(generation);return;}
- if(readingList)return;
+ if(readingList || filterTimer || !validCatalogueDates(form.elements.from.value,form.elements.to.value))return;
  readingList=true;
  const g=generation,params=listParams();
  Promise.all([refreshList(g),refreshCurrent(params,g)]).finally(()=>{
@@ -1933,6 +2073,13 @@ $('catalog-views').addEventListener('click',event=>{
  const control=event.target.closest('[data-view]');
  if(control)setCatalogueView(control.dataset.view);
 });
+$('board').addEventListener('click',event=>{
+ const jump=event.target.closest('[data-column]');
+ if(!jump)return;
+ const column=$('board-'+jump.dataset.column);
+ column.focus({preventScroll:true});
+ column.scrollIntoView({block:'start',inline:'nearest'});
+});
 $('current-state').onchange=()=>setCatalogueView('current');
 $('runs').addEventListener('click',event=>{
  const expand=event.target.closest('[data-expand]');
@@ -1941,6 +2088,7 @@ $('runs').addEventListener('click',event=>{
  if(more){childPages.set(more.dataset.more,(childPages.get(more.dataset.more)||1)+1);schedule();}
 });
 function turnPage(delta){
+ if(!validateDateRange())return;
  page+=delta;generation++;syncCatalogueAddress();prepareListRead(listParams());schedule();
 }
 for(const suffix of ['','-top']){
@@ -1974,7 +2122,7 @@ function openTab(name){
  for(const key of ['decision','decision_attempt','decision_digest'])h.delete(key);
  goTo('#'+h);
 }
-for(const button of document.querySelectorAll('[data-tab]'))button.onclick=()=>openTab(button.dataset.tab);
+for(const button of document.querySelectorAll('.tabs button[data-tab]'))button.onclick=()=>openTab(button.dataset.tab);
 $('open-journal').onclick=()=>openTab('journal');
 for(const mode of ['recent','history'])$('event-'+mode).onclick=()=>{
  resetEvents(mode);

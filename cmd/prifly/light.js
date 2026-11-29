@@ -80,6 +80,13 @@ function lightRunTarget(run,reason){
 if(typeof module!=='undefined')module.exports={lightExplanation,lightReasonRun,readFailure,observedLightRun,lightRunReason,lightRunTarget};
 if(typeof document!=='undefined')(() => {
  const $=id=>document.getElementById(id), form=$('filters');
+ document.querySelector('a.skip').onclick=event=>{
+  event.preventDefault();
+  $('main').focus();
+ };
+ function updateMessage(node,text){
+  if(node.textContent!==text)node.textContent=text;
+ }
  const lanes=[['attention','Нужно участие'],['queue','Очередь'],['plan','План'],['implementation','Реализация'],['review','Ревью'],['work','В работе'],['result','Результат получен'],['done','Готово']];
  const states={passed:'Пройдено',defect:'Есть дефект',unavailable:'Приёмка заблокирована',waiting:'Ожидает ревью',disabled:'Выключено',not_applicable:'Не применяется',unknown:'Нет данных',warnings:'Есть замечания'};
  const statuses={ready:'Подготовлено к выдаче',pending:'Ожидает запуска',running:'Выполняется',completed:'Завершён',failed:'Ошибка',cancelled:'Отменён',uncertain:'Неопределённый исход',mixed:'Несколько текущих Runs',claimed:'Задача захвачена',done:'Завершено локально',partial:'Частичный результат',succeeded:'Успешно'};
@@ -271,7 +278,8 @@ if(typeof document!=='undefined')(() => {
    }
   }
   if(!task)$('board').setAttribute('aria-busy',String(!same&&!failed));
-  if(!same || failed)status.textContent=failed?readFailure(same):'Читаем данные…';
+  if(!same || failed)updateMessage(status,failed?readFailure(same):'Читаем данные…');
+  if(!failed && document.activeElement===retry)status.focus();
   retry.hidden=!failed;
   retry.textContent=expired?'Обновить страницу данных':'Повторить чтение';
   retry.onclick=()=>{
@@ -279,7 +287,7 @@ if(typeof document!=='undefined')(() => {
     if(task)detailRunsCursor='';
     else {cursorStack=[''];cursorIndex=0;}
    }
-   restart();
+   restart(true);
   };
  }
  async function poll(){
@@ -307,11 +315,11 @@ if(typeof document!=='undefined')(() => {
    if(task){
     if(!result.unchanged)renderTask(result.body);
     taskRead=read;
-    $('detail-state').textContent='Задача прочитана';
+    updateMessage($('detail-state'),'Задача прочитана');
    }else{
     if(!result.unchanged)renderBoard(result.body);
     boardRead=read;
-    $('freshness').textContent='Список прочитан';
+    updateMessage($('freshness'),'Список прочитан');
    }
    failures=0;
    readControls(active);
@@ -328,14 +336,14 @@ if(typeof document!=='undefined')(() => {
    else schedule();
   }
  }
- function restart(){
+ function restart(retrying=false){
   queryEpoch++;
   failures=0;
   controller?.abort();
   for(const flight of pinFlights.values())flight.abort();
   pinFlights.clear();
   clearTimeout(timer);
-  if(!observing)readControls(activeRead());
+  if(!observing&&!retrying)readControls(activeRead());
   if(!busy)poll();
  }
  function updateFilterSummary(){

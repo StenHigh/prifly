@@ -72,8 +72,12 @@ const artifactReader = (() => {
   dialog.querySelector('.pic-pos').textContent=(index+1)+' / '+shots.length;
   dialog.querySelector('.pic-scroller').classList.remove('actual');
   dialog.querySelector('[data-zoom]').setAttribute('aria-pressed','false');
-  dialog.querySelector('[data-before]').disabled=index===0;
-  dialog.querySelector('[data-after]').disabled=index===shots.length-1;
+  const previous=dialog.querySelector('[data-before]'),next=dialog.querySelector('[data-after]');
+  const focused=document.activeElement;
+  previous.disabled=index===0;
+  next.disabled=index===shots.length-1;
+  if(focused===previous&&previous.disabled&&!next.disabled)next.focus();
+  if(focused===next&&next.disabled&&!previous.disabled)previous.focus();
  }
  function moveShot(delta){
   const next=index+delta;
@@ -156,6 +160,12 @@ const artifactReader = (() => {
    host.querySelector('.dv-search small').textContent=field.value?`${view.visible.length} файлов · ${view.cursor>=0?view.cursor+1:0} / ${view.hits.length} строк`:'';
    host.querySelector('[data-prev]').disabled=host.querySelector('[data-next]').disabled=!view.hits.length;
   }
+  function selectFile(index){
+   view.selected=index;
+   if(view.visible.includes(index))
+    host.dispatchEvent(new CustomEvent('artifactfile',{bubbles:true,detail:filePath(files[index])}));
+   draw();
+  }
   function search(){
    const q=field.value.trim().toLowerCase();view.hits=[];view.visible=[];
    files.forEach((f,i)=>{
@@ -169,14 +179,14 @@ const artifactReader = (() => {
     });
     if(!q||matched||[f.old_path,f.new_path].some(path=>path?.toLowerCase().includes(q)))view.visible.push(i);
    });
-   view.cursor=view.hits.length?0:-1;view.selected=view.hits[0]?.i??(view.visible.includes(view.selected)?view.selected:view.visible[0]??0);
-   draw();
+   view.cursor=view.hits.length?0:-1;
+   selectFile(view.hits[0]?.i??(view.visible.includes(view.selected)?view.selected:view.visible[0]??view.selected));
   }
-  function move(by){if(!view.hits.length)return;view.cursor=(view.cursor+by+view.hits.length)%view.hits.length;view.selected=view.hits[view.cursor].i;draw();}
+  function move(by){if(!view.hits.length)return;view.cursor=(view.cursor+by+view.hits.length)%view.hits.length;selectFile(view.hits[view.cursor].i);}
   host.addEventListener('click',e=>{
    const b=e.target.closest('button');if(!b)return;
-   if(b.hasAttribute('data-file')){view.selected=Number(b.dataset.file);view.cursor=view.hits.findIndex(h=>h.i===view.selected);
-    host.dispatchEvent(new CustomEvent('artifactfile',{bubbles:true,detail:filePath(files[view.selected])}));draw();menu.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});}
+   if(b.hasAttribute('data-file')){const index=Number(b.dataset.file);view.cursor=view.hits.findIndex(h=>h.i===index);
+    selectFile(index);menu.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});}
    else if(b.dataset.dvm){view.mode=b.dataset.dvm;try{localStorage.setItem('prifly-diff-mode',view.mode);}catch{}draw();}
    else if(b.hasAttribute('data-prev'))move(-1);else if(b.hasAttribute('data-next'))move(1);
   });

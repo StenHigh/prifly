@@ -12,6 +12,7 @@ const workflowGraph = (() => {
   retry:'<path d="M13 6a5.2 5.2 0 1 0 .3 4 M13 2v4H9"/>'
  };
  function tone(node){
+  if(node.state==='needs_answer')return 'answer';
   if(node.signals?.length)return node.signals[0].tone;
   if(['failed','rejected'].includes(node.state))return 'failed';
   if(node.state==='cancelled')return 'cancelled';

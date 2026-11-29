@@ -28,14 +28,22 @@ function epicName(epic) {
  if(epic.subject) return epic.subject;
  return 'Эпик '+epic.orchestrator_run_id.replace(/^run:/,'').slice(0,12);
 }
-function route(source, epic, task='') {
+function route(source, epic, task='', reader) {
  const p = new URLSearchParams({source,epic});
  if (task) p.set('task',task);
+ if(reader){p.set('child',reader.get('run'));copyReaderFields(p,reader);}
  return '#'+p;
 }
-function runURL(source, run, tab='overview', embedded=false) {
+const readerFields=['tab','cut','node','invocation','definition','artifact','file','event','decision','decision_attempt','decision_digest'];
+function copyReaderFields(to,from){
+ for(const key of readerFields){
+  if(from.has(key))to.set(key,from.get(key));
+ }
+}
+function runURL(source, run, tab='overview', embedded=false, selection) {
  const p = new URLSearchParams({source,run,tab});
  if (embedded) p.set('embedded','1');
+ if(selection)copyReaderFields(p,selection);
  return './#'+p;
 }
 function chatURL(chat) {
@@ -52,6 +60,7 @@ async function api(path, params, signal) {
  return data;
 }
 let request, pageKey='', catalogRows=[], failures=[], loading=false, detail, sharedSource='', selected='', displaySignature='', busy=false;
+let focusTask=false,returnToCatalogue=null;
 function showCatalogue() {
  const query = byId('search').value.trim().toLocaleLowerCase();
  const status = byId('status-filter').value;
@@ -87,7 +96,15 @@ async function loadCatalogue(signal) {
  } catch(error) {
   if(!signal.aborted) failures.push('Каталог · '+error.message);
  } finally {
-  if(!signal.aborted){loading=false;showCatalogue();}
+  if(!signal.aborted){
+   loading=false;showCatalogue();
+   if(returnToCatalogue){
+    const {scroll,href}=returnToCatalogue;
+    returnToCatalogue=null;
+    if(href)Array.from(byId('rows').querySelectorAll('a')).find(a=>a.getAttribute('href')===href)?.focus({preventScroll:true});
+    window.scrollTo(0,scroll);
+   }
+  }
  }
 }
 
@@ -135,12 +152,16 @@ function detailSummary() {
  const attention=tasks.filter(t=>needsAction.has(t.status));
  const count=tasks.filter(t=>t.state.confirmation).length;
  const id=detail.orchestrator_run_id;
- return '<div class="ep-heading"><h1>'+esc(epicName(detail))+'</h1>'+badge(detail.status)+'</div><div class="ep-facts"><b>'+esc(detail.project || detail.project_id)+'</b><span>Подтверждено задач <b>'+count+' / '+tasks.length+'</b></span><span>Параллельных задач <b>'+detail.parallelism+'</b></span><span>Хост <b>'+esc(detail.host)+'</b></span>'+link(runURL(sharedSource,id),'Run координатора ↗')+'</div>'+
+ return '<div class="ep-heading"><h1>'+esc(epicName(detail))+'</h1>'+badge(detail.status)+'</div><div class="ep-facts"><b>'+esc(detail.project || detail.project_id)+'</b><span>Подтверждено задач <b>'+count+' / '+tasks.length+'</b></span><span>Лимит параллельных задач <b>'+detail.parallelism+'</b></span><span>Хост <b>'+esc(detail.host)+'</b></span>'+link(runURL(sharedSource,id),'Run координатора ↗')+'</div>'+
  (attention.length?'<div class="ep-callout"><b>Требуют внимания</b><div class="ep-links">'+attention.map(t=>link(route(sharedSource,id,t.definition.id),t.definition.id+' · '+(labels[t.status]||t.status))).join('')+'</div></div>':'');
 }
+function taskDependencies(task){
+ const blocked=new Set(task.blocked_by||[]);
+ return (task.definition.depends_on||[]).map(id=>taskLink(id)+(blocked.has(id)?' (ожидается)':'')).join(', ')||'—';
+}
 function renderTasks(task) {
- return '<div class="ep-heading"><h2>Задачи эпика</h2></div><div class="ep-scroll"><table class="ep-table"><thead><tr><th scope="col">Задача</th><th scope="col">Состояние</th><th scope="col">Чат</th><th scope="col">Run</th><th scope="col" class="ep-dependency-cell">Зависит от</th></tr></thead><tbody>'+
- detail.tasks.map(t=>'<tr aria-current="'+(task===t)+'"><th scope="row">'+taskLink(t.definition.id)+'<small class="ep-description">'+esc(t.definition.description)+'</small></th><td>'+badge(t.status)+'</td><td>'+chatState(t)+'</td><td>'+runState(t)+'</td><td class="ep-dependency-cell">'+((t.definition.depends_on||[]).map(taskLink).join(', ') || '—')+'</td></tr>').join('')+'</tbody></table></div>'+dependencyMap(task);
+ return '<div class="ep-heading"><h2>Задачи эпика</h2></div><div class="ep-scroll"><table class="ep-table ep-task-table"><thead><tr><th scope="col">Задача</th><th scope="col">Состояние</th><th scope="col">Чат</th><th scope="col">Run</th><th scope="col" class="ep-dependency-cell">Зависит от</th></tr></thead><tbody>'+
+ detail.tasks.map(t=>'<tr aria-current="'+(task===t)+'"><th scope="row">'+taskLink(t.definition.id)+'<small class="ep-description">'+esc(t.definition.description)+'</small></th><td data-label="Состояние">'+badge(t.status)+'</td><td data-label="Чат">'+chatState(t)+'</td><td data-label="Run">'+runState(t)+'</td><td data-label="Зависит от" class="ep-dependency-cell">'+taskDependencies(t)+'</td></tr>').join('')+'</tbody></table></div>'+dependencyMap(task);
 }
 function reason(t) {
  if(t.pending_decision) return 'Нужен ответ на запрос '+t.pending_decision.decision_id+'.';
@@ -170,12 +191,60 @@ function renderTask(t) {
  const expanded=Array.from(byId('task-info').querySelectorAll('details')).map(d=>d.open);
  byId('task-info').innerHTML=info;
  byId('task-info').querySelectorAll('details').forEach((d,i)=>d.open=Boolean(expanded[i]));
- const reader=byId('run-reader');
- const url=child ? runURL(sharedSource,child,'artifacts',true) : '';
- if(!child) reader.innerHTML='<p class="ep-empty">У задачи пока нет связанного Run. Здесь появятся шаги и их артефакты после запуска.</p>';
- else if(reader.firstElementChild?.getAttribute('src')!==url) {
-  const frame=document.createElement('iframe');
-  frame.src=url; frame.title='Шаги и артефакты Run задачи '+def.id; reader.replaceChildren(frame);
+ syncReader(t);
+}
+function syncReader(task){
+ const reader=byId('run-reader'),params=new URLSearchParams(location.hash.slice(1));
+ const requested=params.get('task')===task.definition.id && params.get('child');
+ const state=task.state;
+ const previous=requested && requested!==state.run_id;
+ const origin=byId('reader-origin');
+ origin.hidden=!previous;
+ if(previous){
+  const current=link(route(sharedSource,detail.orchestrator_run_id,task.definition.id),'К текущему состоянию задачи');
+  if(!state.run_history?.includes(requested)){
+   origin.innerHTML='Run из ссылки отсутствует в истории этой задачи. '+current;
+   reader.replaceChildren();return;
+  }
+  origin.innerHTML='Показан предыдущий Run задачи · '+esc(requested)+' · '+current;
+ }
+ const run=requested || state.run_id;
+ if(!run){
+  reader.innerHTML='<p class="ep-empty">У задачи пока нет связанного Run. Здесь появятся шаги и их артефакты после запуска.</p>';return;
+ }
+ const url=runURL(sharedSource,run,'artifacts',true,requested===run?params:null);
+ const old=reader.querySelector('iframe');
+ if(old?.dataset.epicTask===task.definition.id && old.dataset.readerUrl===url)return;
+ const frame=document.createElement('iframe');
+ frame.dataset.epicTask=task.definition.id;frame.dataset.readerUrl=url;
+ frame.src=url;frame.title='Шаги и артефакты Run задачи '+task.definition.id;
+ frame.addEventListener('readerlocation',event=>{
+  if(frame!==reader.firstElementChild)return;
+  const child=new URLSearchParams(event.detail.slice(1));
+  if(child.get('source')!==sharedSource || child.get('run')!==run)return;
+  frame.dataset.readerUrl=runURL(sharedSource,run,'artifacts',true,child);
+  if(!selected && !readerFields.some(key=>key!=='tab' && child.has(key)))return;
+  selected=task.definition.id;
+  const next=route(sharedSource,detail.orchestrator_run_id,selected,child);
+  if(next!==location.hash){
+   history.replaceState(history.state,'',next);
+   byId('task-link-status').textContent='';byId('task-link-fallback').hidden=true;
+  }
+ });
+ reader.replaceChildren(frame);
+}
+async function copyTaskAddress(){
+ const frame=byId('run-reader').querySelector('iframe'),id=frame?.dataset.epicTask||byId('task-reader').dataset.task;
+ if(!id||!detail)return;
+ const child=frame?new URLSearchParams(new URL(frame.dataset.readerUrl,location.href).hash.slice(1)):null;
+ const url=new URL(route(sharedSource,detail.orchestrator_run_id,id,child),location.href).href;
+ const fallback=byId('task-link-fallback'),status=byId('task-link-status');
+ try{
+  await navigator.clipboard.writeText(url);
+  fallback.hidden=true;status.textContent='Ссылка скопирована';
+ }catch{
+  status.textContent='Скопируйте выделенную ссылку';
+  fallback.value=url;fallback.hidden=false;fallback.focus();fallback.select();
  }
 }
 function renderDetail() {
@@ -195,10 +264,15 @@ function renderDetail() {
  byId('ep-map').open=Boolean(mapOpen);
  byId('tasks').querySelector('.ep-scroll').scrollTop=tableScroll;
  byId('task-reader').hidden=!task;
- if(task) renderTask(task); else {
+ if(task){byId('task-reader').dataset.task=task.definition.id;renderTask(task);} else {
   byId('run-reader').replaceChildren(); byId('task-info').replaceChildren();
  }
  if(focusedLink && !focused.isConnected) Array.from(document.querySelectorAll('#detail a')).find(a=>a.getAttribute('href')===focusedLink)?.focus({preventScroll:true});
+ if(focusTask&&target){
+  focusTask=false;
+  const title=byId('selected-title');
+  title.focus({preventScroll:true});title.scrollIntoView({block:'start'});
+ }
  document.title=(detail.subject || detail.orchestrator_run_id)+' · Эпики · Pri-Fly';
 }
 async function loadDetail(source,id,signal) {
@@ -219,10 +293,18 @@ function navigate(force=false) {
  const source=params.get('source')||'', id=params.get('epic')||'', task=params.get('task')||'';
  const next=id?JSON.stringify([source,id]):'catalogue';
  const taskChanged=selected!==task;
+ if(taskChanged||next!==pageKey){
+  focusTask=Boolean(task);
+  byId('task-link-status').textContent='';byId('task-link-fallback').hidden=true;
+ }
+ if(pageKey==='catalogue' && id) returnToCatalogue={scroll:window.scrollY,href:document.activeElement.closest('#rows a')?.getAttribute('href')};
  selected=task;
  if(!force && pageKey===next) {
   renderDetail();
-  if(taskChanged && task && !byId('task-reader').hidden) byId('selected-title')?.focus();
+  if(!taskChanged&&detail){
+   const current=detail.tasks.find(t=>t.definition.id===task);
+   if(current)syncReader(current);
+  }
   return;
  }
  request?.abort();
@@ -234,15 +316,19 @@ function navigate(force=false) {
  if(!source){byId('detail-status').textContent='В ссылке на эпик отсутствует источник.';return;}
  byId('detail-status').textContent='Чтение состояния эпика…'; loadDetail(source,id,request.signal);
 }
-byId('refresh').addEventListener('click',()=>navigate(true));
-byId('search').addEventListener('input',showCatalogue);
-byId('status-filter').addEventListener('change',showCatalogue);
-window.addEventListener('hashchange',()=>navigate());
-function refreshDetail(){
- if(document.hidden || pageKey==='catalogue' || !sharedSource) return;
- const params=new URLSearchParams(location.hash.slice(1));
- loadDetail(sharedSource,params.get('epic'),request.signal);
+if(typeof module!=='undefined')module.exports={route,runURL};
+if(typeof document!=='undefined'){
+ byId('copy-task-link').addEventListener('click',copyTaskAddress);
+ byId('refresh').addEventListener('click',()=>navigate(true));
+ byId('search').addEventListener('input',showCatalogue);
+ byId('status-filter').addEventListener('change',showCatalogue);
+ window.addEventListener('hashchange',()=>navigate());
+ function refreshDetail(){
+  if(document.hidden || pageKey==='catalogue' || !sharedSource) return;
+  const params=new URLSearchParams(location.hash.slice(1));
+  loadDetail(sharedSource,params.get('epic'),request.signal);
+ }
+ document.addEventListener('visibilitychange',refreshDetail);
+ setInterval(refreshDetail,5000);
+ navigate();
 }
-document.addEventListener('visibilitychange',refreshDetail);
-setInterval(refreshDetail,5000);
-navigate();

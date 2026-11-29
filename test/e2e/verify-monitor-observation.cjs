@@ -304,7 +304,7 @@ async function verify(){
   await go(page,running.a,{node:attempt});
   await page.locator('#node-title').waitFor();
   await page.getByText('Output from Run A',{exact:true}).waitFor();
-  assert.equal(await page.locator('[data-tab=workflow]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('button[data-tab=workflow]').getAttribute('aria-pressed'),'true');
   await page.locator('#back-to-tree').click();
   const entry=page.locator(`#tree [data-node="${attempt}"]`).first();
   await entry.evaluate(el=>{for(let d=el.parentElement;d;d=d.parentElement)if(d.tagName==='DETAILS')d.open=true;});
@@ -313,6 +313,8 @@ async function verify(){
   assert.equal(await page.evaluate(()=>document.activeElement.id),'node-title');
   await page.locator('#back-to-tree').click();
   await until(async()=>await page.evaluate(()=>document.activeElement.dataset.node)===attempt,'tree selection did not regain focus');
+  const tools=page.locator('#graph-tools');
+  if(!await tools.evaluate(el=>el.open))await tools.locator('summary').click();
   const plan=await page.locator('#invocation option[value^="def:"]').first().getAttribute('value');
   await page.locator('#invocation').selectOption(plan);
   await page.reload();
@@ -347,6 +349,11 @@ async function verify(){
   await exactLink.click();
   await page.locator(`#events [data-seq="${exact}"][open]`).waitFor();
   assert.equal(await page.evaluate(()=>document.activeElement.closest('[data-seq]')?.dataset.seq),String(exact));
+  await page.locator('#event-recent').click();
+  await until(async()=>(await seqs(page)).length>1,'recent journal did not load');
+  const latest=await seqs(page);
+  assert.equal(latest[0],exact);
+  assert.deepEqual(latest,[...new Set(latest)].sort((a,b)=>b-a));
   await page.locator('#event-history').click();
   await until(async()=>(await seqs(page)).length===200,'first full journal page is not 200 records');
   await page.locator('#more-events').click();
@@ -368,6 +375,33 @@ async function verify(){
   await page.reload();
   await until(async()=>/^3 \//.test(await page.locator('#page-top').innerText()),'reloaded page did not keep its address');
   checks.push('O02: URL restores selection, top and bottom pagination share the clamped server page');
+
+  const jump=page.locator('.board-jumps [data-column=terminal]');
+  await jump.click();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'board-terminal');
+  const card=page.locator('#board-terminal .board-card').first();
+  const runID=await card.getAttribute('data-run-id');
+  const filter=new URLSearchParams({view:'flat',q:runID});
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto(base+'/?'+filter);
+  const link=page.locator('#runs .run-title-cell a').first();
+  await link.waitFor();
+  await page.locator('#filter-summary').click();
+  await page.locator('[name=from]').fill('2026-11-29');
+  await page.locator('[name=to]').fill('2026-10-01');
+  await page.locator('#date-range-error').waitFor();
+  await page.clock.runFor(1600);
+  assert.equal(await link.count(),1);
+  assert.ok(!requests.some(req=>req.path==='/api/runs'&&req.query.from&&req.query.to&&req.query.from>req.query.to));
+  await link.click();
+  await page.getByRole('button',{name:'Артефакты',exact:true}).click();
+  const neighbors=page.locator('#neighbor-results a');
+  await neighbors.first().waitFor();
+  assert.equal(await neighbors.count(),1);
+  assert.equal(await page.locator('#neighbor-query').inputValue(),runID);
+  assert.equal(await neighbors.first().getAttribute('aria-current'),'page');
+  assert.match(await neighbors.first().getAttribute('href'),/tab=artifacts/);
+  checks.push('Filtered catalogue keeps the last valid selection and its tab in neighbors; mobile board jumps focus the chosen column.');
   assert.deepEqual(errors,[]);
   assert.ok(requests.every(request=>['GET','HEAD'].includes(request.method)),'monitor issued a non-read request');
   fs.writeFileSync(path.join(target,'browser.json'),JSON.stringify({outcome:'passed',checks,overlap,advanced:{run_version:advanced.run_version,event_sequence:advanced.event_sequence},
