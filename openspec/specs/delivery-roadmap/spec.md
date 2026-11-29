@@ -171,8 +171,6 @@ Prerequisites и полные критерии каждого change сохра�
 | Монитор | [`explain-terminal-partial-runs`](../../changes/explain-terminal-partial-runs/tasks.md) | 4/4 | Checklist завершён; archive/sync отдельно |
 | Монитор | [`show-live-execution-ownership`](../../changes/show-live-execution-ownership/tasks.md) | 5/5 | Checklist завершён; archive/sync отдельно |
 | Монитор | [`observe-running-program-progress`](../../changes/observe-running-program-progress/tasks.md) | 10/11 | Отдельная адаптация SMSPlace tests-worker: 3.3 |
-| Монитор | [`show-step-artifacts-and-archived-diffs`](../../changes/show-step-artifacts-and-archived-diffs/tasks.md) | 4/4 | Входы и выходы попытки, сохранённые diff после очистки рабочего дерева. Поставлено в [0.13.95](https://github.com/StenHigh/prifly/releases/tag/v0.13.95). |
-| Монитор | [`implement-run-monitor-workspace`](../../changes/implement-run-monitor-workspace/tasks.md) | 14/14 | Граф, история Run, артефакты и задачи эпиков. Поставлено в [0.13.97](https://github.com/StenHigh/prifly/releases/tag/v0.13.97). |
 | Recovery | [`fix-nested-preparation-recovery`](../../changes/fix-nested-preparation-recovery/tasks.md) | 9/9 | Checklist завершён; archive/sync отдельно |
 | Recovery | [`fix-reviewed-cancelled-writer-recovery`](../../changes/fix-reviewed-cancelled-writer-recovery/tasks.md) | 8/8 | Checklist завершён; archive/sync отдельно |
 | Admission | [`fix-concurrent-named-worktree-start`](../../changes/fix-concurrent-named-worktree-start/tasks.md) | 9/9 | Checklist завершён; archive/sync отдельно |
@@ -199,6 +197,11 @@ imports/layers и unified composition — в 0.13.85; открытые пунк�
 - 0.13.90: project-owned compile parameters для объявленных schema limits; [задачи](../../changes/archive/2026-11-10-add-project-owned-compile-parameters/tasks.md), [released evidence](../../changes/archive/2026-11-10-add-project-owned-compile-parameters/evidence/released-v0.13.90/README.md).
 - 0.13.91: сохранённый выбор владельца для миграции общих схем конкретного launch и точной сборки; [задачи и границы](../../changes/archive/2026-11-10-remember-launch-schema-migration/tasks.md), [выпуск и проверка опубликованного binary](https://github.com/StenHigh/prifly/releases/tag/v0.13.91). Приёмка частной authority остаётся отдельной операцией владельца.
 Эти срезы не закрывают формальные P1/P2 gates и не являются поставкой новых consumer packages.
+
+Два поставленных изменения монитора перенесены в архив.
+
+- [`show-step-artifacts-and-archived-diffs`](../../changes/archive/2026-11-29-show-step-artifacts-and-archived-diffs/tasks.md) — 4/4, Core [0.13.95](https://github.com/StenHigh/prifly/releases/tag/v0.13.95). Входы и выходы попытки, сохранённые diff после очистки рабочего дерева.
+- [`implement-run-monitor-workspace`](../../changes/archive/2026-11-29-implement-run-monitor-workspace/tasks.md) — 14/14, Core [0.13.97](https://github.com/StenHigh/prifly/releases/tag/v0.13.97). Граф, история Run, артефакты и задачи эпиков.
 
 
 Завершённые changes `separate-work-time-from-human-wait`,
