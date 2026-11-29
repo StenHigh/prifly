@@ -150,9 +150,9 @@ runtime contract.
 [`prioritize-readable-and-measurable-workflows`](../../changes/prioritize-readable-and-measurable-workflows/tasks.md).
 HTML — датированные аналитические снимки; актуальные статусы задаёт этот roadmap.
 
-Текущий backlog сверён 2026-11-10 с `main` (`60931dc`), всеми 21
-неархивированными OpenSpec changes и опубликованным stable
-[0.13.91](https://github.com/StenHigh/prifly/releases/tag/v0.13.91).
+Текущий backlog сверён 2026-11-29 с `main` (`be86fb6c`), всеми 23
+неархивированными OpenSpec changes в этом коммите и стабильным выпуском
+[0.13.97](https://github.com/StenHigh/prifly/releases/tag/v0.13.97).
 Счётчик означает только отметки в `tasks.md`, а не квалификацию release или
 формальную приёмку milestone. Завершённый checklist в неархивированной папке
 не становится открытой реализацией; archive/sync остаётся отдельным действием.
@@ -171,6 +171,8 @@ Prerequisites и полные критерии каждого change сохра�
 | Монитор | [`explain-terminal-partial-runs`](../../changes/explain-terminal-partial-runs/tasks.md) | 4/4 | Checklist завершён; archive/sync отдельно |
 | Монитор | [`show-live-execution-ownership`](../../changes/show-live-execution-ownership/tasks.md) | 5/5 | Checklist завершён; archive/sync отдельно |
 | Монитор | [`observe-running-program-progress`](../../changes/observe-running-program-progress/tasks.md) | 10/11 | Отдельная адаптация SMSPlace tests-worker: 3.3 |
+| Монитор | [`show-step-artifacts-and-archived-diffs`](../../changes/show-step-artifacts-and-archived-diffs/tasks.md) | 4/4 | Входы и выходы попытки, сохранённые diff после очистки рабочего дерева. Поставлено в [0.13.95](https://github.com/StenHigh/prifly/releases/tag/v0.13.95). |
+| Монитор | [`implement-run-monitor-workspace`](../../changes/implement-run-monitor-workspace/tasks.md) | 14/14 | Граф, история Run, артефакты и задачи эпиков. Поставлено в [0.13.97](https://github.com/StenHigh/prifly/releases/tag/v0.13.97). |
 | Recovery | [`fix-nested-preparation-recovery`](../../changes/fix-nested-preparation-recovery/tasks.md) | 9/9 | Checklist завершён; archive/sync отдельно |
 | Recovery | [`fix-reviewed-cancelled-writer-recovery`](../../changes/fix-reviewed-cancelled-writer-recovery/tasks.md) | 8/8 | Checklist завершён; archive/sync отдельно |
 | Admission | [`fix-concurrent-named-worktree-start`](../../changes/fix-concurrent-named-worktree-start/tasks.md) | 9/9 | Checklist завершён; archive/sync отдельно |
@@ -190,7 +192,7 @@ Prerequisites и полные критерии каждого change сохра�
 Light поставлен в 0.13.81, nested extension points — в 0.13.83,
 imports/layers и unified composition — в 0.13.85; открытые пункты их tasks
 обозначают недосверенную приёмку, а не отсутствие выпущенной capability.
-Свежие выпуски вплоть до 0.13.91 не закрывают эти checklist автоматически.
+Открытые пункты закрываются по результатам проверок из соответствующих tasks.
 
 Отдельные новые capabilities уже приняты и архивированы, не являются открытым backlog:
 - 0.13.89: scoped reviewed shared-schema migration; [задачи и границы](../../changes/archive/2026-11-09-migrate-revoked-shared-schemas/tasks.md), [released evidence](../../changes/archive/2026-11-09-migrate-revoked-shared-schemas/evidence/released-v0.13.89/README.md).
