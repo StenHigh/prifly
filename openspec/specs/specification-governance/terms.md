@@ -579,6 +579,13 @@ question. **DecisionAnswer** — typed ответ на этот exact pending re
 Ответ не выдаёт слот и не продлевает права: до повторного допуска состояние
 остаётся `waiting_admission`. Legacy Request `/1` сохраняет прежний смысл.
 
+<a id="monitor-answer-delivery"></a>
+### MonitorAnswerDelivery — Ожидающий доставки ответ монитора
+
+Запись authority для одного запроса и версии Run задачи эпика.
+Она содержит `DecisionAnswer`, идентификатор привязанного чата и разрешённых участников.
+Хост повторно проверяет запрос перед отправкой. Core принимает решение после проверки сообщения из чата.
+
 <a id="decision-record"></a>
 ### DecisionRecord — Запись журнала решений
 
@@ -1941,6 +1948,10 @@ P2-04 вводит state/read/next/preview v3 для нового Run, если 
 | [DecisionSheet](#decision-sheet) | `internal/runtime/sessions.go` | `runtime.SessionTask.DecisionSheet` | `decision_sheet` |
 | [DecisionRequest](#decision-request) | `internal/runtime/decisions.go` | `runtime.DecisionRequest` | — |
 | [DecisionAnswer](#decision-request) | `internal/runtime/decisions.go` | `runtime.DecisionAnswer` | — |
+| [MonitorAnswerDelivery](#monitor-answer-delivery) | `internal/runtime/monitor_answers.go` | `runtime.MonitorAnswerDelivery` | — |
+| [MonitorAnswerDelivery](#monitor-answer-delivery) | `internal/runtime/monitor_answers.go` | `runtime.MonitorAnswerDelivery.Decision` | `decision` |
+| [MonitorAnswerDelivery](#monitor-answer-delivery) | `internal/runtime/monitor_answers.go` | `runtime.MonitorAnswerDelivery.ChatID` | `chat_id` |
+| [MonitorAnswerDelivery](#monitor-answer-delivery) | `internal/runtime/monitor_answers.go` | `runtime.MonitorAnswerDelivery.Answerers` | `answerers` |
 | [DecisionRequest](#decision-request) | `internal/runtime/model.go` | `runtime.Run.PendingDecision` | `pending_decision` |
 | [DecisionRequest](#decision-request) | `internal/runtime/sessions.go` | `runtime.SessionSubmission.DecisionRequest` | `decision_request` |
 | [DecisionRecord](#decision-record) | `internal/runtime/decisions.go` | `runtime.DecisionRecord` | — |

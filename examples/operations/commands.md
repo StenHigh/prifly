@@ -1095,3 +1095,5 @@ project schema-migration clear --repository DIR --launch ID --expected-generatio
 
 Inspect возвращает `state`, `valid`, `reasons`, optional `current` и проверенный `candidate` при `--id`.
 Set/clear возвращают `state`, `receipt` и `duplicate`. Никакая команда не создаёт SchemaMigrationDecision.
+
+При создании Run хост может задать `PRIFLY_CHAT_URL` для кнопки «Открыть чат». [Порядок передачи адреса](hosting.md#чат-запуска).

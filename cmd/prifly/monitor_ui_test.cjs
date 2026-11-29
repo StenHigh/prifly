@@ -395,6 +395,9 @@ const questionRun={
 assert.equal(exactDecision(questionRun,questionIdentity),questionRecord);
 assert.deepEqual(pendingDecisionTarget(questionRun),questionIdentity);
 assert.match(decisionDetailsHTML(questionRun,questionIdentity),/Continue &lt;x&gt;.*Ожидается ответ.*Yes &lt;x&gt;/s);
+assert.match(decisionDetailsHTML(questionRun,questionIdentity,false,true),/привязанном чате задачи/);
+assert.doesNotMatch(decisionDetailsHTML(questionRun,questionIdentity,false,true),/prifly run decision/);
+assert.match(decisionDetailsHTML(questionRun,questionIdentity,true,true),/сохранённый вопрос/);
 questionRecord.status='answered';
 questionRecord.value='yes';
 assert.equal(pendingDecisionTarget(questionRun),null);

@@ -5,9 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/stenhigh/prifly/internal/local"
@@ -20,6 +24,10 @@ type epicHostAdapter struct {
 }
 
 func (adapter epicHostAdapter) request(ctx context.Context, request prifly.EpicHostRequest) (prifly.EpicHostReply, error) {
+	return adapter.requestWithAnswer(ctx, request, nil, nil)
+}
+
+func (adapter epicHostAdapter) requestWithAnswer(ctx context.Context, request prifly.EpicHostRequest, delivery *prifly.MonitorAnswerDelivery, recheck func(context.Context) (bool, error)) (prifly.EpicHostReply, error) {
 	input, err := json.Marshal(request)
 	if err != nil {
 		return prifly.EpicHostReply{}, err
@@ -28,11 +36,30 @@ func (adapter epicHostAdapter) request(ctx context.Context, request prifly.EpicH
 	defer cancel()
 	process := exec.CommandContext(ctx, adapter.executable)
 	process.Dir, process.Stdin = adapter.repository, bytes.NewReader(input)
+	// Only a delivery loaded by the current host tick may reach this adapter.
+	const key = "PRIFLY_EPIC_MONITOR_ANSWER="
+	const checkKey = "PRIFLY_EPIC_MONITOR_CHECK_FD="
+	for _, item := range process.Environ() {
+		if !strings.HasPrefix(item, key) && !strings.HasPrefix(item, checkKey) {
+			process.Env = append(process.Env, item)
+		}
+	}
+	if delivery != nil {
+		data, err := json.Marshal(delivery)
+		if err != nil {
+			return prifly.EpicHostReply{}, err
+		}
+		process.Env = append(process.Env, key+string(data))
+	}
 	// Collect only the promised small protocol reply. Ordinary diagnostics
 	// must stay on stderr, where they cannot become authority input.
 	var output boundedEpicReply
 	process.Stdout = &output
-	if err := process.Run(); err != nil {
+	run := process.Run
+	if recheck != nil {
+		run = func() error { return runWithEpicAnswerCheck(ctx, process, checkKey, recheck) }
+	}
+	if err := run(); err != nil {
 		return prifly.EpicHostReply{}, fmt.Errorf("epic adapter %s: %w", request.Action, err)
 	}
 	var reply prifly.EpicHostReply
@@ -42,6 +69,59 @@ func (adapter epicHostAdapter) request(ctx context.Context, request prifly.EpicH
 		return prifly.EpicHostReply{}, refusal("epic_host_unsupported", "adapter did not answer the declared host protocol")
 	}
 	return reply, nil
+}
+
+// The reference adapter asks once, after preparing the Codex RPC. Old
+// adapters keep their normal JSON stdin/EOF and can ignore the extra socket.
+func runWithEpicAnswerCheck(ctx context.Context, process *exec.Cmd, envKey string, recheck func(context.Context) (bool, error)) error {
+	syscall.ForkLock.RLock()
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(fds[0])
+		syscall.CloseOnExec(fds[1])
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return err
+	}
+	// Closing the parent must unblock its reader even if a child leaked the descriptor.
+	if err := syscall.SetNonblock(fds[0], true); err != nil {
+		syscall.Close(fds[0])
+		syscall.Close(fds[1])
+		return err
+	}
+	parent := os.NewFile(uintptr(fds[0]), "epic-answer-check")
+	child := os.NewFile(uintptr(fds[1]), "epic-answer-adapter")
+	defer parent.Close()
+	defer child.Close()
+	process.ExtraFiles = []*os.File{child}
+	process.Env = append(process.Env, envKey+"3")
+	if err := process.Start(); err != nil {
+		return err
+	}
+	child.Close()
+	checked := make(chan error, 1)
+	go func() {
+		var signal [1]byte
+		if _, err := io.ReadFull(parent, signal[:]); err != nil || signal[0] != 1 {
+			checked <- nil
+			return
+		}
+		allowed, err := recheck(ctx)
+		if allowed && err == nil {
+			signal[0] = 1
+		} else {
+			signal[0] = 0
+		}
+		_, _ = parent.Write(signal[:])
+		checked <- err
+	}()
+	waitErr := process.Wait()
+	parent.Close()
+	if err := <-checked; err != nil {
+		return err
+	}
+	return waitErr
 }
 
 type boundedEpicReply struct{ buffer bytes.Buffer }
@@ -100,7 +180,18 @@ func (c *cli) tickEpicHost(ctx context.Context, engine *prifly.Engine, runID str
 			}
 		}
 		if task.Pending != nil && task.State.Chat != nil && (view.Status == "active" || view.Status == "paused") {
-			answer, err := adapter.request(ctx, prifly.EpicHostRequest{SchemaVersion: prifly.EpicHostVersion, Action: "read-answer", Epic: view, TaskID: task.Definition.ID})
+			delivery, err := engine.EpicMonitorAnswer(ctx, *task)
+			if err != nil {
+				return view, err
+			}
+			var recheck func(context.Context) (bool, error)
+			if delivery != nil {
+				recheck = func(ctx context.Context) (bool, error) {
+					current, err := engine.EpicMonitorAnswer(ctx, *task)
+					return current != nil, err
+				}
+			}
+			answer, err := adapter.requestWithAnswer(ctx, prifly.EpicHostRequest{SchemaVersion: prifly.EpicHostVersion, Action: "read-answer", Epic: view, TaskID: task.Definition.ID}, delivery, recheck)
 			if err != nil {
 				return view, err
 			}
@@ -109,6 +200,19 @@ func (c *cli) tickEpicHost(ctx context.Context, engine *prifly.Engine, runID str
 			}
 			recorded, err := engine.AnswerEpic(ctx, *answer.Answer)
 			if err := epicAnswerReceipt(recorded, err); err != nil {
+				problem, _ := prifly.ProblemFor(err)
+				switch problem.Code {
+				case "decision_not_pending", "decision_conflict", "decision_wait_expired", "deadline_clock_unqualified", "epic_answer_conflict", "epic_answer_denied":
+					if recheck != nil {
+						current, checkErr := recheck(ctx)
+						if checkErr != nil {
+							return view, checkErr
+						}
+						if !current {
+							return engine.EpicView(ctx, runID)
+						}
+					}
+				}
 				return view, err
 			}
 			return engine.EpicView(ctx, runID)
