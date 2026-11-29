@@ -38,12 +38,7 @@ ui-check:
 	node cmd/prifly/monitor_ui_test.cjs
 	node cmd/prifly/light_ui_test.cjs
 scripts-check:
-	python3 -B scripts/test_light_projection.py
-	python3 -B scripts/test_release_ci_contract.py
-	python3 -B scripts/test_ensure_release_checks.py
-	python3 -B scripts/test_ensure_ci_check.py
-	python3 -B scripts/test_test_changed.py
-	python3 -B scripts/test_tag_release.py
+	python3 -B -m unittest discover -s scripts -p 'test_*.py'
 # Before a release only, on the exact commit that will be tagged: the race
 # detector and the full end-to-end suite. scripts/tag-release.py refuses a
 # commit GitHub has not qualified.

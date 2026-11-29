@@ -1278,7 +1278,7 @@ func (c *cli) projectAddRunners(root string, profile projectProfile, ids []strin
 
 func (c *cli) projectQuestionnaire(ctx context.Context, args []string) error {
 	if index := slices.Index(args, "--prepare"); index >= 0 {
-		return c.projectPrepareAndStart(ctx, append(append([]string{}, args[:index]...), args[index+1:]...), true, false, false)
+		return c.projectPrepareAndStart(ctx, slices.Delete(slices.Clone(args), index, index+1), projectStartOptions{prepare: true})
 	}
 	f := flags("project questionnaire")
 	queueFlags := projectQueueFlags(f)

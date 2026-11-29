@@ -92,6 +92,9 @@ func (e *Engine) fork(ctx context.Context, command ForkCommand) (local.ApplyResu
 		pins = append(pins, *reusePin)
 	}
 	newRunID := startRunID(e.owner, command.CommandID)
+	// Capture the creation observation before waiting for the writer. The
+	// transaction can apply this prepared Fork without consulting the clock.
+	observed := e.clock.now()
 	return e.Store.CreateLinkedRun(ctx, local.LinkedRunCommand{ID: command.CommandID, Actor: e.owner, SourceRunID: command.RunID, NewRunID: newRunID, Payload: encoded, ExpectedVersion: command.ExpectedRunVersion, Pins: pins, AuthorityGuards: []local.AuthorityGuard{e.queueUnboundRunGuard(newRunID)}}, func(snapshot local.Snapshot) (local.Change, error) {
 		if blocked != nil {
 			return local.Change{}, blocked
@@ -100,7 +103,7 @@ func (e *Engine) fork(ctx context.Context, command ForkCommand) (local.ApplyResu
 		if err := decodeState(snapshot.Data, &current); err != nil || !supportedRun(current) || current.ID != command.RunID || current.AuthorityID != e.Installation.ID || current.ProjectID != e.Config.ID {
 			return local.Change{}, local.Reject("incompatible_run", "source run is unsupported or foreign")
 		}
-		return prepared.change(e, newRunID, snapshot.Version, e.clock.now())
+		return prepared.change(e, newRunID, snapshot.Version, observed)
 	})
 }
 
@@ -114,6 +117,9 @@ type preparedFork struct {
 	configurations map[string]*EffectiveConfiguration
 	inputs         map[string]ArtifactRef
 	lock           flow.Ref
+	rootID         string
+	activationID   string
+	stepID         string
 }
 
 func (e *Engine) prepareFork(command ForkCommand, source Run) (preparedFork, error) {
@@ -207,6 +213,9 @@ func (e *Engine) prepareFork(command ForkCommand, source Run) (preparedFork, err
 	if err := prepared.lockDefinitions(); err != nil {
 		return prepared, err
 	}
+	prepared.rootID = newID("invocation")
+	prepared.activationID = newID("activation")
+	prepared.stepID = newID("step")
 	return prepared, nil
 }
 
@@ -396,7 +405,7 @@ func (p *preparedFork) lockDefinitions() error {
 }
 
 func (p preparedFork) change(e *Engine, runID string, sourceVersion int64, observed Observation) (local.Change, error) {
-	rootID, activationID, stepID := newID("invocation"), newID("activation"), newID("step")
+	rootID, activationID := p.rootID, p.activationID
 	if p.plan.Workflow.Definition.Stages[p.plan.Workflow.Definition.Entry].Kind == "wait" {
 		activationID = waitActivationID(runID, rootID, p.plan.Workflow.Definition.Entry)
 	}
@@ -405,7 +414,7 @@ func (p preparedFork) change(e *Engine, runID string, sourceVersion int64, obser
 		return local.Change{}, err
 	}
 	if run.PendingAcceptance == nil {
-		if err := activateFor(&run, p.plan, rootID, p.plan.Workflow.Definition.Entry, activationID, stepID, 0, observed); err != nil {
+		if err := activateFor(&run, p.plan, rootID, p.plan.Workflow.Definition.Entry, activationID, p.stepID, 0, observed); err != nil {
 			return local.Change{}, err
 		}
 	}

@@ -1653,44 +1653,145 @@ func TestRecoverSourcePinChecksAndDeduplicatesWithoutRewritingSource(t *testing.
 // persistence failure instead of its Runs.
 func TestStoreReadsAnUnmigratedDatabaseReadOnly(t *testing.T) {
 	t.Parallel()
-	s, dir := testStore(t)
-	ctx := context.Background()
-	applyChange(t, s, storeCommand("create", "run-a", 0), storeChange(`{"value":1}`))
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		version string
+		holder  string
+	}{
+		{"1", ""},
+		{"1", "slot:legacy"},
+		{"4", ""},
+		{"4", "slot:legacy"},
+	} {
+		t.Run(tc.version+"/"+tc.holder, func(t *testing.T) {
+			t.Parallel()
+			s, dir := testStore(t)
+			ctx := context.Background()
+			change := storeChange(`{"value":1}`)
+			change.AcquireSlot = tc.holder
+			result := applyChange(t, s, storeCommand("create", "run-a", 0), change)
+			if result.Receipt.Rejection != nil {
+				t.Fatalf("creating legacy Run: %+v", result.Receipt.Rejection)
+			}
+			const v4 = "DROP TABLE attempt_output; DROP TABLE attempt_progress; DROP TABLE slot_resources; DROP TABLE pinned_bytes; ALTER TABLE runs DROP COLUMN snapshot_packed; ALTER TABLE events DROP COLUMN state_packed; ALTER TABLE authority DROP COLUMN verified_cut; ALTER TABLE authority DROP COLUMN storage_limit_bytes; ALTER TABLE authority DROP COLUMN storage_budget_data; ALTER TABLE authority DROP COLUMN storage_budget_digest; PRAGMA user_version=4"
+			if _, err := s.db.Exec(v4); err != nil {
+				t.Fatal(err)
+			}
+			if tc.version == "1" {
+				const v1 = "UPDATE authority SET slot_id=COALESCE((SELECT slot_id FROM slots),''), slot_run=COALESCE((SELECT run_id FROM slots),''); DROP TABLE slots; DROP TABLE slot_waiters; DROP TABLE authority_states; DROP TABLE authority_commands; ALTER TABLE authority DROP COLUMN slot_capacity; ALTER TABLE authority DROP COLUMN admission_seq; PRAGMA user_version=1"
+				if _, err := s.db.Exec(v1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			options := storeTestOptions
+			options.ReadOnly = true
+			reader, err := OpenStore(dir, options)
+			if err != nil {
+				t.Fatalf("a read-only open of an unmigrated database failed: %v", err)
+			}
+			defer reader.Close()
+			if fmt.Sprint(reader.Info().StorageVersion) != tc.version {
+				t.Fatalf("a read-only open migrated the database: %+v", reader.Info())
+			}
+			view, err := reader.Read(ctx, "run-a", 0, 10)
+			if err != nil || string(view.Snapshot.Data) != `{"value":1}` {
+				t.Fatalf("reading a Run changed its snapshot: %v %s", err, view.Snapshot.Data)
+			}
+			if _, _, err := reader.ReadAll(ctx, 10); err != nil {
+				t.Fatalf("reading every Run failed: %v", err)
+			}
+			slot, owner, err := reader.Slot(ctx)
+			if err != nil || slot != tc.holder || (tc.holder != "" && owner != "run-a") {
+				t.Fatalf("reading admission slot: %q %q %v", slot, owner, err)
+			}
+			if capacity, err := reader.SlotCapacity(ctx); err != nil || capacity != 1 {
+				t.Fatalf("reading admission capacity: %d %v", capacity, err)
+			}
+			if err := reader.Verify(ctx); err != nil {
+				t.Fatalf("verifying an unmigrated database failed: %v", err)
+			}
+		})
 	}
-	db, err := sql.Open("sqlite3", "file:"+filepath.Join(dir, "state.sqlite3")+"?mode=rw")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("DROP TABLE attempt_output; DROP TABLE attempt_progress; DROP TABLE slot_resources; DROP TABLE pinned_bytes; ALTER TABLE runs DROP COLUMN snapshot_packed; ALTER TABLE events DROP COLUMN state_packed; ALTER TABLE authority DROP COLUMN verified_cut; ALTER TABLE authority DROP COLUMN storage_limit_bytes; ALTER TABLE authority DROP COLUMN storage_budget_data; ALTER TABLE authority DROP COLUMN storage_budget_digest; PRAGMA user_version=4"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	options := storeTestOptions
-	options.ReadOnly = true
-	reader, err := OpenStore(dir, options)
-	if err != nil {
-		t.Fatalf("a read-only open of an unmigrated database failed: %v", err)
-	}
-	defer reader.Close()
-	if reader.Info().StorageVersion != 4 {
-		t.Fatalf("a read-only open migrated the database: %+v", reader.Info())
-	}
-	view, err := reader.Read(ctx, "run-a", 0, 10)
-	if err != nil {
-		t.Fatalf("reading a Run failed: %v", err)
-	}
-	if string(view.Snapshot.Data) != `{"value":1}` {
-		t.Fatalf("the Run read back changed: %s", view.Snapshot.Data)
-	}
-	if _, _, err := reader.ReadAll(ctx, 10); err != nil {
-		t.Fatalf("reading every Run failed: %v", err)
-	}
-	if err := reader.Verify(ctx); err != nil {
-		t.Fatalf("verifying an unmigrated database failed: %v", err)
+}
+
+func TestStoreRecordsOnlyTheVerifiedCut(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		otherVerifies bool
+		expected      int64
+	}{
+		{"writer only", false, 1},
+		{"newer verifier", true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, dir := testStore(t)
+			applyChange(t, s, storeCommand("first", "run:a", 0), storeChange(`{"value":1}`))
+
+			db, err := sql.Open("sqlite3", "file:"+filepath.Join(dir, "state.sqlite3")+"?mode=rw&_foreign_keys=on&_synchronous=FULL")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			db.SetMaxOpenConns(1)
+			conn, err := db.Conn(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			entered, release := make(chan struct{}), make(chan struct{})
+			var released, reached sync.Once
+			unblock := func() { released.Do(func() { close(release) }) }
+			defer unblock()
+			err = conn.Raw(func(raw any) error {
+				raw.(*sqlite3.SQLiteConn).RegisterAuthorizer(func(action int, a, b, _ string) int {
+					if action == sqlite3.SQLITE_UPDATE && a == "authority" && b == "verified_cut" {
+						reached.Do(func() { close(entered) })
+						<-release
+					}
+					return sqlite3.SQLITE_OK
+				})
+				return nil
+			})
+			if closeErr := conn.Close(); err != nil || closeErr != nil {
+				t.Fatalf("install authorizer: %v %v", err, closeErr)
+			}
+			opener := &Store{db: db, eventTypes: s.eventTypes, softLimitBytes: s.softLimitBytes}
+			done := make(chan error, 1)
+			go func() { done <- opener.open(dir, false) }()
+			select {
+			case <-entered:
+			case err := <-done:
+				t.Fatalf("open exited before verifying: %v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("open did not reach the verification mark")
+			}
+			// Compile-time authorization blocks the mark before its write lock, so the
+			// other connection can commit after the verification snapshot is closed.
+			applyChange(t, s, storeCommand("second", "run:a", 1), storeChange(`{"value":2}`))
+			if tc.otherVerifies {
+				other, err := OpenStore(dir, storeTestOptions)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := other.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			unblock()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			var cut, verified int64
+			if err := s.db.QueryRow("SELECT cut,verified_cut FROM authority WHERE singleton=1").Scan(&cut, &verified); err != nil {
+				t.Fatal(err)
+			}
+			if cut != 2 || verified != tc.expected {
+				t.Fatalf("wrong verification mark: cut=%d verified=%d want=%d", cut, verified, tc.expected)
+			}
+		})
 	}
 }
 

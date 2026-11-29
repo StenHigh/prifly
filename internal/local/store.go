@@ -556,25 +556,28 @@ func (s *Store) open(dir string, readOnly bool) error {
 			return err
 		}
 	}
-	currentCut, err := readCut(ctx, conn, -1)
-	if err != nil {
-		return err
-	}
 	if readOnly && s.requestedReadVerification != nil {
+		head, err := currentCut(ctx, conn)
+		if err != nil {
+			return err
+		}
 		file, statErr := os.Stat(filepath.Join(dir, "state.sqlite3"))
 		if statErr != nil {
 			return statErr
 		}
-		verified = max(verified, s.requestedReadVerification.through(dir, s.info, file, currentCut))
+		verified = max(verified, s.requestedReadVerification.through(dir, s.info, file, head))
 	}
-	if err := s.verifyFrom(ctx, conn, verified); err != nil {
+	checked, err := s.verifyFrom(ctx, conn, verified)
+	if err != nil {
 		return err
 	}
 	if readOnly {
-		s.readVerification = s.verifiedPrefix(dir, currentCut)
+		s.readVerification = s.verifiedPrefix(dir, checked)
 	}
 	if version >= 5 && !readOnly {
-		if _, err := conn.ExecContext(ctx, "UPDATE authority SET verified_cut=cut WHERE singleton=1"); err != nil {
+		// Another connection may have appended or verified records while this
+		// snapshot was read. Only record the prefix verified by either reader.
+		if _, err := conn.ExecContext(ctx, "UPDATE authority SET verified_cut=?1 WHERE singleton=1 AND verified_cut<?1", checked); err != nil {
 			return err
 		}
 	}
@@ -1484,16 +1487,20 @@ func (s *Store) CreateLinkedRun(ctx context.Context, cmd LinkedRunCommand, trans
 		if err != nil {
 			return out, err
 		}
-		if _, err := conn.ExecContext(ctx, "INSERT INTO runs(run_id,version,event_seq,snapshot,snapshot_digest,snapshot_packed) VALUES(?,?,?,?,?,?)", cmd.NewRunID, version, sequence, []byte(linked), digestBytes(change.Data), linkedPacked); err != nil {
+		snapshotDigest := digestBytes(change.Data)
+		if _, err := conn.ExecContext(ctx, "INSERT INTO runs(run_id,version,event_seq,snapshot,snapshot_digest,snapshot_packed) VALUES(?,?,?,?,?,?)", cmd.NewRunID, version, sequence, []byte(linked), snapshotDigest, linkedPacked); err != nil {
 			return out, err
 		}
 		for i, event := range change.Events {
 			if event.Version == 0 {
 				event.Version = EventVersion
 			}
-			var after any = []byte(linked)
-			var afterDigest any = digestBytes(change.Data)
-			if _, err := conn.ExecContext(ctx, "INSERT INTO events(run_id,seq,run_version,cut,type,schema_version,actor,command_id,data,digest,state_after,state_digest,state_packed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", cmd.NewRunID, int64(i)+1, version, cut, event.Type, event.Version, cmd.Actor, cmd.ID, []byte(event.Data), digestBytes(event.Data), after, afterDigest, linkedPacked); err != nil {
+			var after, afterDigest any
+			var afterPacked bool
+			if i == len(change.Events)-1 {
+				after, afterDigest, afterPacked = []byte(linked), snapshotDigest, linkedPacked
+			}
+			if _, err := conn.ExecContext(ctx, "INSERT INTO events(run_id,seq,run_version,cut,type,schema_version,actor,command_id,data,digest,state_after,state_digest,state_packed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", cmd.NewRunID, int64(i)+1, version, cut, event.Type, event.Version, cmd.Actor, cmd.ID, []byte(event.Data), digestBytes(event.Data), after, afterDigest, afterPacked); err != nil {
 				return out, err
 			}
 		}
@@ -1985,10 +1992,14 @@ func rollbackClose(conn *sql.Conn) error {
 }
 
 func loadSnapshot(ctx context.Context, conn *sql.Conn, runID string) (Snapshot, error) {
+	return loadSnapshotWithPacking(ctx, conn, runID, "snapshot_packed")
+}
+
+func loadSnapshotWithPacking(ctx context.Context, conn *sql.Conn, runID, packedColumn string) (Snapshot, error) {
 	state := Snapshot{RunID: runID}
 	var digest string
 	var packed bool
-	err := conn.QueryRowContext(ctx, "SELECT version,event_seq,snapshot,snapshot_digest,snapshot_packed FROM runs WHERE run_id=?", runID).Scan(&state.Version, &state.EventSeq, scanJSON{&state.Data}, &digest, &packed)
+	err := conn.QueryRowContext(ctx, "SELECT version,event_seq,snapshot,snapshot_digest,"+packedColumn+" FROM runs WHERE run_id=?", runID).Scan(&state.Version, &state.EventSeq, scanJSON{&state.Data}, &digest, &packed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, ErrNotFound
 	}

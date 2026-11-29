@@ -3,6 +3,7 @@ package flow
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -58,12 +59,45 @@ func Compile(data []byte, format string, registry Registry) (*Plan, error) {
 // CompileProfile never infers execution semantics from newer definition bytes.
 // The caller explicitly selects a supported profile and pins it in the Run.
 func CompileProfile(data []byte, format string, registry Registry, profile string) (*Plan, error) {
+	return compileProfile(data, format, registry, profile, false)
+}
+
+// CompilePinned reconstructs a previously admitted Run from sealed JSON. A
+// nil resource inventory selects the original JSON-only profile. A cap or
+// binding refused by the current compiler may be valid under the fan-out
+// checks that applied when the Run was admitted.
+func CompilePinned(data []byte, registry Registry, profile string, resources ContextResources) (*Plan, error) {
+	if resources != nil && profile != CoreProfile {
+		return nil, problem("unsupported_profile", "", "typed context resources require the Core execution profile")
+	}
+	compile := func(pinnedReplay bool) (*Plan, error) {
+		if resources == nil {
+			return compileProfile(data, "json", registry, profile, pinnedReplay)
+		}
+		shared := newCompilation()
+		shared.pinnedReplay = pinnedReplay
+		return compileContextWorkflow(data, "json", registry, resources, shared)
+	}
+	plan, err := compile(false)
+	var rejected *Problem
+	if errors.As(err, &rejected) && (rejected.Code == "missing_binding" ||
+		rejected.Code == "limit_exceeded" && rejected.Path == "/limits/max_child_depth") {
+		// The replay compiler relaxes only parallel depth and map required
+		// bindings. All other checks still apply, including the pre-existing
+		// depth and binding checks for call and repeat.
+		return compile(true)
+	}
+	return plan, err
+}
+
+func compileProfile(data []byte, format string, registry Registry, profile string, pinnedReplay bool) (*Plan, error) {
 	if profile != Profile && profile != CoreProfile {
 		return nil, problem("unsupported_profile", "", "execution semantics profile is not supported")
 	}
 	var shared *compilation
 	if profile == CoreProfile {
 		shared = newCompilation()
+		shared.pinnedReplay = pinnedReplay
 	}
 	return compileWorkflow(data, format, registry, profile, shared)
 }
