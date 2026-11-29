@@ -1573,38 +1573,31 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 				return local.Change{}, err
 			}
 		}
-		if requiresContextState(plan) {
-			created, err := canonical(map[string]any{"observation": obs, "status": r.Status})
+		contextPinned := requiresContextState(plan)
+		if contextPinned || chatURL != "" {
+			creation := map[string]any{"observation": obs, "status": r.Status}
+			if chatURL != "" {
+				creation["chat_url"] = chatURL
+			}
+			data, err := canonical(creation)
 			if err != nil {
 				return local.Change{}, err
 			}
+			change.Events = []local.EventInput{{Type: "run.created", Version: 1, Data: data}}
+		}
+		if contextPinned {
 			pinned, err := canonical(map[string]any{"observation": obs, "state_version": r.SchemaVersion, "package_lock_ref": r.LockRef})
 			if err != nil {
 				return local.Change{}, err
 			}
-			events := []local.EventInput{{Type: "run.created", Version: 1, Data: created}, {Type: "run.context_pinned", Version: 1, Data: pinned}}
+			change.Events = append(change.Events, local.EventInput{Type: "run.context_pinned", Version: 1, Data: pinned})
 			if provenance != nil {
 				recovered, encodeErr := canonical(map[string]any{"observation": obs, "recovery": provenance})
 				if encodeErr != nil {
 					return local.Change{}, encodeErr
 				}
-				events = append(events, local.EventInput{Type: "run.recovery_created", Version: 1, Data: recovered})
+				change.Events = append(change.Events, local.EventInput{Type: "run.recovery_created", Version: 1, Data: recovered})
 			}
-			change.Events = events
-		}
-		if chatURL != "" {
-			if len(change.Events) == 0 {
-				data, err := canonical(map[string]any{"observation": obs, "status": r.Status})
-				if err != nil {
-					return local.Change{}, err
-				}
-				change.Events = append(change.Events, local.EventInput{Type: "run.created", Version: 1, Data: data})
-			}
-			data, err := canonical(map[string]string{"url": chatURL})
-			if err != nil {
-				return local.Change{}, err
-			}
-			change.Events = append(change.Events, local.EventInput{Type: "run.chat_linked", Version: 1, Data: data})
 		}
 		return change, nil
 	}, epicWrites...)

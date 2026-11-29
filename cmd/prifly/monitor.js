@@ -1583,7 +1583,7 @@ function renderChatControls(){
   answerKey=key;status.textContent='';
   picker.replaceChildren(new Option('Выберите вариант',''),...choices.map(c=>new Option(c.title,c.id)));
   picker.hidden=!choices.length;picker.required=!!choices.length;
-  field.hidden=!!choices.length;field.required=!choices.length;field.value='';
+  field.hidden=!!choices.length;field.required=!choices.length&&definition.value_schema?.type!=='string';field.value='';
   const label=$('answer-label');
   label.htmlFor=choices.length?'answer-choice':'answer-value';
   label.textContent=choices.length?'Вариант ответа':definition.value_schema?.type==='string'?'Текст ответа':'Значение в формате JSON';

@@ -20,20 +20,29 @@ class Chat:
         self.items = []
         self.sent = []
         self.lose_reply = False
+        self.fail_before_send = False
+        self.pages = []
+        self.long_history = False
 
     def call(self, method, params):
         assert params["threadId"] == "bound-chat"
         if method == "thread/read":
             return {"thread": {"status": {"type": "active" if self.active else "idle"}, "historyMode": "paginated"}}
         if method == "thread/items/list":
-            return {"data": [{"item": i} for i in self.items]}
+            cursor = params.get("cursor")
+            self.pages.append(cursor)
+            items = self.items if not cursor else []
+            return {"data": [{"item": i} for i in items],
+                    "nextCursor": str(int(cursor or "0") + 1) if self.long_history else None}
         if method == "thread/turns/list":
             return {"data": [{"id": "active-turn", "status": "inProgress"}]}
         assert method == ("turn/steer" if self.active else "turn/start")
         if self.active:
             assert params["expectedTurnId"] == "active-turn"
+        if self.fail_before_send:
+            raise getattr(adapter, "CodexNotSent", OSError)("connection lost before sending")
         self.sent.append(params)
-        self.items.append({"id": "actual-message-id", "type": "userMessage", "content": params["input"]})
+        self.items.append({"id": "actual-message-id", "type": "userMessage", "clientId": params["clientUserMessageId"], "content": params["input"]})
         if self.lose_reply:
             raise OSError("response lost after storing the message")
         return {}
@@ -41,6 +50,9 @@ class Chat:
 
 class MonitorDeliveryTest(unittest.TestCase):
     def setUp(self):
+        authorize = patch.object(adapter, "authorize_monitor_send", return_value=True)
+        self.authorize = authorize.start()
+        self.addCleanup(authorize.stop)
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
         self.db.execute("CREATE TABLE operations (id TEXT PRIMARY KEY, chat TEXT)")
@@ -77,6 +89,62 @@ class MonitorDeliveryTest(unittest.TestCase):
         self.task["run_version"] = 8
         self.assertEqual(self.read(client)["status"], "waiting")
         self.assertEqual(len(client.sent), 1)
+
+    def test_recovers_after_connection_fails_before_sending(self):
+        client = Chat(False)
+        client.fail_before_send = True
+        self.assertEqual(self.read(client)["status"], "waiting")
+        self.assertEqual(client.sent, [])
+        client.fail_before_send = False
+        self.assertEqual(self.read(client)["status"], "waiting")
+        self.assertEqual(self.read(client)["status"], "answered")
+        self.assertEqual(len(client.sent), 1)
+
+    def test_matching_stamped_text_from_another_client_is_not_confirmation(self):
+        client = Chat(False)
+        client.items.append({"id": "unrelated", "type": "userMessage", "clientId": "another-client",
+                             "content": [{"type": "text", "text": "/prifly-answer request @7 false"}]})
+        self.assertEqual(self.read(client)["status"], "waiting")
+        self.assertEqual(self.read(client)["status"], "answered")
+        self.assertEqual(len(client.sent), 1)
+
+    def test_long_history_does_not_block_first_delivery(self):
+        class LongHistory(Chat):
+            def call(self, method, params):
+                if method == "thread/items/list" and params.get("cursor"):
+                    raise AssertionError("first delivery scanned older history")
+                return super().call(method, params)
+
+        client = LongHistory(False)
+        client.long_history = True
+        self.assertEqual(self.read(client)["status"], "waiting")
+        self.assertEqual(len(client.sent), 1)
+
+    def test_readback_resumes_at_older_page_without_sending_twice(self):
+        class GrowingHistory(Chat):
+            def call(self, method, params):
+                if method == "thread/items/list" and self.sent:
+                    cursor = params.get("cursor")
+                    self.pages.append(cursor)
+                    if cursor == "2":
+                        return {"data": [{"item": self.items[0]}]}
+                    return {"data": [], "nextCursor": "2" if cursor == "1" else "1"}
+                return super().call(method, params)
+
+        client = GrowingHistory(False)
+        self.assertEqual(self.read(client)["status"], "waiting")
+        self.assertEqual(self.read(client)["status"], "waiting")
+        self.assertEqual(self.read(client)["status"], "waiting")
+        self.assertEqual(self.read(client)["status"], "answered")
+        self.assertEqual(client.pages, [None, None, None, "1", None, "2"])
+        self.assertEqual(len(client.sent), 1)
+
+    def test_does_not_send_when_question_closes_during_history_read(self):
+        client = Chat(False)
+        self.authorize.return_value = False
+        self.assertEqual(self.read(client)["status"], "waiting")
+        self.authorize.assert_called_once()
+        self.assertEqual(client.sent, [])
 
     def test_wrong_participant_and_replaced_chat_cannot_publish(self):
         client = Chat(True)

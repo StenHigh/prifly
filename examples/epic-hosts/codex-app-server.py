@@ -19,6 +19,10 @@ def reply(status, **fields):
     return {"schema_version": "epic-host/1", "status": status, **fields}
 
 
+class CodexNotSent(OSError):
+    """The peer cannot have received a complete WebSocket request."""
+
+
 class CodexRPCError(RuntimeError):
     def __init__(self, method, code):
         super().__init__(f"Codex rejected {method} ({code})")
@@ -41,7 +45,15 @@ class Codex:
         else:
             header += b"\xff" + struct.pack("!Q", size)
         mask = os.urandom(4)
-        self.connection.sendall(header + mask + bytes(value ^ mask[i % 4] for i, value in enumerate(data)))
+        frame = memoryview(header + mask + bytes(value ^ mask[i % 4] for i, value in enumerate(data)))
+        while frame:
+            try:
+                sent = self.connection.send(frame)
+            except OSError as error:
+                raise CodexNotSent(str(error)) from error
+            if not sent:
+                raise CodexNotSent("Codex disconnected while writing a request")
+            frame = frame[sent:]
 
     def send(self, message):
         self.frame(1, json.dumps(message).encode())
@@ -67,7 +79,10 @@ class Codex:
                 raise RuntimeError("Codex message exceeds 16 MiB")
             part = self.read(size)
             if opcode == 9:
-                self.frame(10, part)
+                try:
+                    self.frame(10, part)
+                except CodexNotSent as error:
+                    raise OSError(str(error)) from error
                 continue
             if opcode == 10:
                 continue
@@ -186,28 +201,20 @@ def send_notice(client, db, chat, key, text):
                                "input": [{"type": "text", "text": text, "text_elements": []}]})
 
 
-def items_in_chat(client, chat):
-    thread = client.call("thread/read", {"threadId": chat})["thread"]
+def answer_history_page(client, chat, thread, cursor=None):
     if thread.get("historyMode") == "paginated":
+        params = {"threadId": chat, "limit": 100, "sortDirection": "desc"}
+        if cursor:
+            params["cursor"] = cursor
         try:
-            page = client.call("thread/items/list", {"threadId": chat, "limit": 100, "sortDirection": "desc"})
+            page = client.call("thread/items/list", params)
         except CodexRPCError as error:
-            # App Server 0.167.1 has no item history to page before the first turn.
-            if error.code == -32601 and thread.get("preview") == "" and thread["status"]["type"] == "idle":
-                return
+            if error.code == -32601 and not cursor and thread.get("preview") == "" and thread["status"]["type"] == "idle":
+                return (), None
             raise
-        while True:
-            for entry in page["data"]:
-                yield entry["item"]
-            cursor = page.get("nextCursor")
-            if not cursor:
-                break
-            page = client.call("thread/items/list", {"threadId": chat, "limit": 100,
-                               "sortDirection": "desc", "cursor": cursor})
-        return
-    thread = client.call("thread/read", {"threadId": chat, "includeTurns": True})["thread"]
-    for turn in reversed(thread["turns"]):
-        yield from reversed(turn["items"])
+        return (entry["item"] for entry in page["data"]), page.get("nextCursor")
+    full = client.call("thread/read", {"threadId": chat, "includeTurns": True})["thread"]
+    return (item for turn in reversed(full["turns"]) for item in reversed(turn["items"])), None
 
 
 def monitor_delivery(task, chat, participant):
@@ -226,15 +233,25 @@ def monitor_delivery(task, chat, participant):
     return answer
 
 
-def deliver_monitor_answer(client, db, chat, answer):
+def monitor_message_key(chat, answer):
     digest, version = answer["request_digest"], answer["expected_run_version"]
-    key = hashlib.sha256(f"monitor-answer\0{chat}\0{digest}\0{version}".encode()).hexdigest()
-    if db.execute("SELECT 1 FROM operations WHERE id=?", (key,)).fetchone():
-        return
+    return hashlib.sha256(f"monitor-answer\0{chat}\0{digest}\0{version}".encode()).hexdigest()
+
+
+def authorize_monitor_send():
+    descriptor = os.environ.get("PRIFLY_EPIC_MONITOR_CHECK_FD")
+    if descriptor is None:
+        return False
+    with socket.socket(fileno=int(descriptor)) as check:
+        check.sendall(b"\x01")
+        return check.recv(1) == b"\x01"
+
+
+def deliver_monitor_answer(client, db, chat, thread, key, answer):
+    digest, version = answer["request_digest"], answer["expected_run_version"]
     text = f"/prifly-answer {digest} @{version} " + json.dumps(answer["value"], ensure_ascii=False)
     params = {"threadId": chat, "clientUserMessageId": key,
               "input": [{"type": "text", "text": text, "text_elements": []}]}
-    thread = client.call("thread/read", {"threadId": chat})["thread"]
     if thread["status"]["type"] == "notLoaded":
         thread = client.call("thread/resume", {"threadId": chat, "excludeTurns": True})["thread"]
     status = thread["status"]["type"]
@@ -250,29 +267,38 @@ def deliver_monitor_answer(client, db, chat, answer):
         params["expectedTurnId"] = turns[0]["id"]
     elif status != "idle":
         return
-    # After an ambiguous transport failure, wait for the actual message.
-    # A second host tick must never publish another copy.
-    if reserve(db, key):
-        try:
-            client.call(method, params)
-        except CodexRPCError as error:
-            # Invalid parameters or an unknown method never started a turn.
-            # An idle tick can use turn/start after an active turn finishes.
-            if error.code in (-32601, -32602):
-                db.execute("DELETE FROM operations WHERE id=?", (key,))
-                db.commit()
-        except (OSError, RuntimeError):
-            # The server may have stored the message before disconnecting.
-            # Keep the reservation and reconcile from history on the next tick.
-            return
+    if not reserve(db, key):
+        return
+    try:
+        current = authorize_monitor_send()
+    except OSError:
+        release_monitor_send(db, key)
+        raise
+    if not current:
+        release_monitor_send(db, key)
+        return
+    try:
+        client.call(method, params)
+    except CodexNotSent:
+        release_monitor_send(db, key)
+    except CodexRPCError as error:
+        # Rejection before turn handling is safe to retry. Other errors may
+        # have happened after applying the request.
+        if error.code in (-32601, -32602):
+            release_monitor_send(db, key)
+        else:
+            print(f"Codex epic answer: waiting to verify delivery ({error})", file=sys.stderr)
+    except (OSError, RuntimeError) as error:
+        print(f"Codex epic answer: waiting to verify delivery ({error})", file=sys.stderr)
 
 
-def read_answer(client, db, view, task, chat, participant):
-    decision = task["pending_decision"]
-    digest = task["pending_decision_digest"]
-    prefix = f"/prifly-answer {digest} "
-    delivery = monitor_delivery(task, chat, participant)
-    for item in items_in_chat(client, chat):
+def release_monitor_send(db, key):
+    db.execute("DELETE FROM operations WHERE id=?", (key,))
+    db.commit()
+
+
+def answer_from_items(items, prefix, delivery, key):
+    for item in items:
         if item["type"] != "userMessage" or len(item["content"]) != 1:
             continue
         content = item["content"][0]
@@ -282,7 +308,7 @@ def read_answer(client, db, view, task, chat, participant):
         stamped = payload.startswith("@")
         if stamped:
             mark, _, payload = payload.partition(" ")
-            if delivery is None or mark != f"@{task['run_version']}":
+            if delivery is None or item.get("clientId") != key or mark != f"@{delivery['expected_run_version']}":
                 continue
         try:
             value = json.loads(payload)
@@ -290,7 +316,36 @@ def read_answer(client, db, view, task, chat, participant):
             continue
         if stamped and json.dumps(value, sort_keys=True) != json.dumps(delivery["value"], sort_keys=True):
             continue
-        message_id = hashlib.sha256(f"{prefix}\0{item['id']}".encode()).hexdigest()
+        return item["id"], value
+    return None
+
+
+def read_answer(client, db, view, task, chat, participant):
+    decision = task["pending_decision"]
+    digest = task["pending_decision_digest"]
+    prefix = f"/prifly-answer {digest} "
+    delivery = monitor_delivery(task, chat, participant)
+    key = monitor_message_key(chat, delivery) if delivery else None
+    operation = db.execute("SELECT chat FROM operations WHERE id=?", (key,)).fetchone() if key else None
+    thread = client.call("thread/read", {"threadId": chat})["thread"]
+    items, next_cursor = answer_history_page(client, chat, thread)
+    found = answer_from_items(items, prefix, delivery if operation else None, key)
+    # Reconcile sent messages in older history without delaying the first
+    # delivery or scanning the whole chat again at every poll.
+    if not found and operation and next_cursor:
+        if operation[0]:
+            try:
+                older, next_cursor = answer_history_page(client, chat, thread, operation[0])
+                found = answer_from_items(older, prefix, delivery, key)
+            except CodexRPCError as error:
+                if error.code != -32602:
+                    raise
+                next_cursor = None
+        db.execute("UPDATE operations SET chat=? WHERE id=?", (next_cursor, key))
+        db.commit()
+    if found:
+        item_id, value = found
+        message_id = hashlib.sha256(f"{prefix}\0{item_id}".encode()).hexdigest()
         return reply("answered", answer={
             "schema_version": "epic-answer/1", "orchestrator_run_id": view["orchestrator_run_id"],
             "task_id": task["definition"]["id"], "host": view["host"], "chat_id": chat,
@@ -300,7 +355,8 @@ def read_answer(client, db, view, task, chat, participant):
                          "request_digest": digest, "expected_run_version": task["run_version"], "value": value},
         })
     if delivery is not None:
-        deliver_monitor_answer(client, db, chat, delivery)
+        if not operation:
+            deliver_monitor_answer(client, db, chat, thread, key, delivery)
         return reply("waiting")
     text = (f"Pri-Fly: Run {decision['run_id']} awaits the decision {decision['decision_id']}. "
             f"Ask the project operator to send a message in this chat with the text `{prefix}<JSON value>`. "
@@ -345,9 +401,20 @@ def main():
         raise ValueError("Configure an absolute Codex socket path and one local participant")
     if state.stat().st_uid != os.getuid() or state.stat().st_mode & 0o077:
         raise ValueError("The adapter state directory must be private to the local operator")
-    with contextlib.closing(sqlite3.connect(state / "adapter.sqlite3")) as db, connect(socket_path) as client:
-        db.execute("CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, chat TEXT)")
-        print(json.dumps(handle(client, db, state, participant, json.load(sys.stdin))))
+    request = json.load(sys.stdin)
+    if request.get("action") == "hello":
+        print(json.dumps(handle(None, None, state, participant, request)))
+        return
+    try:
+        with contextlib.closing(sqlite3.connect(state / "adapter.sqlite3")) as db, connect(socket_path) as client:
+            db.execute("CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, chat TEXT)")
+            result = handle(client, db, state, participant, request)
+    except (OSError, RuntimeError) as error:
+        if request.get("action") != "read-answer":
+            raise
+        print(f"Codex epic answer: will check again ({error})", file=sys.stderr)
+        result = reply("waiting")
+    print(json.dumps(result))
 
 
 if __name__ == "__main__":

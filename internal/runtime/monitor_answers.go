@@ -55,17 +55,20 @@ func (e *Engine) monitorChat(ctx context.Context, view *MonitorRunView, live boo
 		return err
 	}
 	view.EpicTask = binding != nil
-	events, _, err := e.Store.ReadEventsOfType(ctx, run.ID, "run.chat_linked", 0, view.EventSequence, 1)
+	events, _, err := e.Store.ReadEventsOfType(ctx, run.ID, "run.created", 0, view.EventSequence, 1)
 	if err != nil {
 		return err
 	}
 	if len(events) != 0 {
-		var link struct{ URL string }
-		if json.Unmarshal(events[0].Data, &link) != nil || !ValidRunChatURL(link.URL) {
+		var created struct {
+			ChatURL string `json:"chat_url"`
+		}
+		if json.Unmarshal(events[0].Data, &created) != nil || created.ChatURL != "" && !ValidRunChatURL(created.ChatURL) {
 			return local.ErrIntegrity
 		}
-		view.ChatURL = link.URL
-	} else if binding != nil {
+		view.ChatURL = created.ChatURL
+	}
+	if view.ChatURL == "" && binding != nil {
 		// Older epic Runs already pinned their launch chat ID.
 		view.ChatURL, err = e.boundRunChat(ctx, binding)
 		if errors.Is(err, local.ErrNotFound) {
@@ -114,16 +117,40 @@ func (e *Engine) pendingMonitorAnswer(ctx context.Context, runID, digest string,
 	return &delivery, nil
 }
 
-// EpicMonitorAnswer is called by the host under its normal dispatch lock.
+// EpicMonitorAnswer qualifies the queued answer against current authority state.
 func (e *Engine) EpicMonitorAnswer(ctx context.Context, task EpicTaskView) (*MonitorAnswerDelivery, error) {
 	if task.Pending == nil || task.State.Chat == nil || task.State.Chat.Status != "ready" {
 		return nil, nil
 	}
 	delivery, err := e.pendingMonitorAnswer(ctx, task.State.RunID, task.PendingDigest, task.RunVersion)
-	if delivery != nil && delivery.ChatID != task.State.Chat.ID {
+	if err != nil || delivery == nil || delivery.ChatID != task.State.Chat.ID {
+		return nil, err
+	}
+	binding, err := e.EpicRunBinding(ctx, delivery.Decision.RunID)
+	if err != nil || binding == nil || binding.ChatID != delivery.ChatID {
+		return nil, err
+	}
+	epic, _, err := e.readEpic(ctx, binding.OrchestratorID)
+	if err != nil || !epic.acceptsAnswerFrom(binding.TaskID, delivery.Decision.RunID, delivery.ChatID) {
+		return nil, err
+	}
+	run, view, err := e.load(ctx, delivery.Decision.RunID)
+	if errors.Is(err, local.ErrNotFound) {
 		return nil, nil
 	}
-	return delivery, err
+	if err != nil || view.Snapshot.Version != delivery.Decision.ExpectedRunVersion {
+		return nil, err
+	}
+	if _, _, err := pendingAnswerTarget(&run, delivery.Decision, delivery.Decision.Value, e.clock.now()); err != nil {
+		problem, _ := ProblemFor(err)
+		switch problem.Code {
+		case "decision_not_pending", "decision_conflict", "decision_wait_expired", "deadline_clock_unqualified":
+			return nil, nil
+		default:
+			return nil, err
+		}
+	}
+	return delivery, nil
 }
 
 // SubmitMonitorAnswer returns queued only for an epic. Only AnswerEpic,

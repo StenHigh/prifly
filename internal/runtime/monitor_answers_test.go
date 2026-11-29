@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"testing"
@@ -16,6 +17,10 @@ func TestMonitorChatSurvivesCompletionAndReopen(t *testing.T) {
 	result, err := e.Start(ctx, options)
 	if err != nil {
 		t.Fatal(err)
+	}
+	events, _, err := e.Store.ReadEventsOfType(ctx, result.Receipt.RunID, "run.created", 0, int64(1), 1)
+	if err != nil || len(events) != 1 || !bytes.Contains(events[0].Data, []byte(options.ChatURL)) {
+		t.Fatalf("missing compatible creation event: %v, %v", events, err)
 	}
 	id := result.Receipt.RunID
 	if err := e.Drive(ctx, id); err != nil {
@@ -126,6 +131,10 @@ func TestMonitorDecisionDelivery(t *testing.T) {
 				if _, err := e.AnswerEpic(ctx, receipt); err != nil {
 					t.Fatal(err)
 				}
+				if obsolete, err := e.EpicMonitorAnswer(ctx, tv); err != nil || obsolete != nil {
+					t.Fatalf("closed question still has a delivery: %v, %v", obsolete != nil, err)
+				}
+
 			}
 			view, err = e.MonitorView(ctx, id)
 			if err != nil || view.AnswerQueued || view.Run.PendingDecision != nil || len(view.Run.DecisionLedger) != 1 || string(view.Run.DecisionLedger[0].Value) != "false" {
