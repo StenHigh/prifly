@@ -144,6 +144,17 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 	return result, len(matched), true
 }
 
+func awaitsMonitorAnswer(run monitorRun) bool {
+	if run.Board != nil {
+		for _, reason := range run.Board.Reasons {
+			if reason.Code == "decision" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page := 1
@@ -206,6 +217,9 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 			if q.Get("project") != "" && q.Get("project") != run.Project {
 				continue
 			}
+			if q.Get("attention") == "decision" && !awaitsMonitorAnswer(run) {
+				continue
+			}
 			if q.Get("status") != "" && q.Get("status") != run.Status {
 				continue
 			}
@@ -227,7 +241,7 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 			if from != "" && day < from || to != "" && day > to {
 				continue
 			}
-			if !strings.Contains(strings.ToLower(strings.Join([]string{run.ID, run.Subject, run.WorkflowID, run.Project, run.Root, strings.Join(run.Executors, " ")}, " ")), search) {
+			if !strings.Contains(strings.ToLower(strings.Join([]string{run.ID, run.Subject, run.WorkflowID, run.Project, run.ProjectTitle, run.ProjectFallback, run.Root, strings.Join(run.Executors, " ")}, " ")), search) {
 				continue
 			}
 			rows = append(rows, run)

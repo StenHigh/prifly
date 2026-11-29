@@ -487,10 +487,14 @@ func (e *Engine) View(ctx context.Context, id string) (RunView, error) {
 	return view, nil
 }
 func (e *Engine) Events(ctx context.Context, id string, after int64, limit int) (local.ReadView, error) {
+	return e.EventsAt(ctx, id, -1, after, limit)
+}
+
+func (e *Engine) EventsAt(ctx context.Context, id string, cut, after int64, limit int) (local.ReadView, error) {
 	if _, err := e.readAccess(ctx); err != nil {
 		return local.ReadView{}, err
 	}
-	v, err := e.Store.Read(ctx, id, after, limit)
+	v, err := e.Store.ReadAt(ctx, id, cut, after, limit)
 	if err != nil {
 		return v, err
 	}

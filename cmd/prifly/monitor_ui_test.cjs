@@ -351,6 +351,14 @@ const {runKey,catalogueAddress,currentRuns,matchingProgress,observedProgress}=re
 assert.notEqual(runKey({source:'a|b',run_id:'c'}),runKey({source:'a',run_id:'b|c'}));
 assert.equal(catalogueAddress('?view=board&status=failed&sort=status&page=5&q=%D0%91').toString(),'q=%D0%91&status=failed&view=board&sort=status&page=5');
 assert.equal(catalogueAddress('?view=broken&status=bad&sort=bad&page=1e4&from=2026-02-30&to=2026-02-28&private=123').toString(),'to=2026-02-28');
+const {validCatalogueDates}=require('./monitor.js');
+assert.equal(validCatalogueDates('2026-11-29','2026-10-01'),false);
+assert.equal(validCatalogueDates('2026-11-29','2026-11-29'),true);
+assert.equal(validCatalogueDates('','2026-10-01'),true);
+assert.equal(catalogueAddress('?from=2026-11-29&to=2026-10-01').get('to'),'2026-10-01');
+assert.match(columns,/aria-controls="board-waiting"/);
+assert.doesNotMatch(columns,/aria-controls="board-resource"/);
+assert.match(boardHTML([]),/Измените фильтры/);
 const oldRow={source:'source:a',run_id:'run:one',run_version:2,event_sequence:3,last_observed:'2026-11-12T00:00:01Z',status:'running'};
 const sameID={...oldRow,source:'source:b',last_observed:'2026-11-12T00:00:02Z'};
 const stopping={...oldRow,event_sequence:4,status:'stopping'};
@@ -422,3 +430,131 @@ assert.equal(sameDocument(snapshot(inputPlan),snapshot(sameContent)),true);
 assert.equal(sameDocument(snapshot(inputPlan),snapshot(outputPlan)),false);
 assert.equal(safeArtifactURL('javascript:alert(1)'),'');
 assert.equal(safeArtifactURL('https://gitlab.com/project/-/merge_requests/1'),'https://gitlab.com/project/-/merge_requests/1');
+
+// A pending decision inside a call must be visible on the outer graph.
+{
+ const vm=require('node:vm');
+ const graphModule=require('node:fs').readFileSync(require('node:path').join(__dirname,'monitor-graph.js'),'utf8');
+ const ctx=vm.createContext({esc,label,values:o=>Object.values(o||{}),activationWorkflow:r=>r.workflow});
+ const graph=vm.runInContext(graphModule+'\nworkflowGraph',ctx);
+ const outer={id:'review',kind:'call',actual:[{id:'outerStage'}],title:'review',visual:'current'};
+ const inner={id:'check',kind:'step',title:'check',visual:'current'};
+ const run={workflow:{definition:{stages:{check:{technical_retries:1}}}},invocations:{child:{id:'child',parent_invocation_id:'root',caller_stage_activation_id:'outerStage'}},
+  activations:{outerStage:{id:'outerStage',workflow_invocation_id:'root',stage_id:'review'},s:{id:'s',workflow_invocation_id:'child',stage_id:'check'}},
+  steps:{one:{stage_activation_id:'s',attempt_ids:['a','b']}},attempts:{a:{id:'a',status:'failed',settled:{}},b:{id:'b',status:'running'}},
+  pending_decision:{attempt_id:'b',decision_id:'approve'},diagnostics:[{attempt_id:'a',phase:'dispatch',severity:'error',code:'spawn_failed'}]};
+ graph.mark({nodes:[outer]},run,'root');
+ assert.equal(outer.signals[0].tone,'answer');assert.equal(outer.signals[0].attempt,'b');
+ delete run.pending_decision;
+ graph.mark({nodes:[inner]},run,'child');
+ assert.equal(inner.signals[0].tone,'retry');
+ const completed={...inner,signals:undefined,state:'completed',visual:'completed'};
+ run.attempts.b.settled={};graph.mark({nodes:[completed]},run,'child');
+ assert.equal(graph.tone(completed),'done');
+ const nodes=Array.from({length:18},(_,i)=>({id:'stage'+i,title:'stage'+i,kind:'step',visual:'future'}));
+ const svg=graph.overview({nodes,edges:[]},'stage0',390,()=>false);
+ assert.equal((svg.match(/role="button"/g)||[]).length,18);
+ assert.ok(!svg.includes('undefined') && !svg.includes('NaN'));
+}
+
+
+// Recorded attempt order, parallel branch names and a pending decision must
+// survive the same projection used for an historical timeline.
+{
+ const {timelineRows}=require('./monitor-history.js');
+ const at=t=>({utc:'2026-01-01T00:00:0'+t+'Z'});
+ const attempt=(id,step,stage,start,end)=>({id,step_instance_id:step,stage_activation_id:stage,admitted:at(start),settled:end?at(end):null,status:end?'failed':'running'});
+ const run={invocations:{a:{id:'a',branch_id:'docs'},b:{id:'b',branch_id:'code'}},
+  activations:{ac:{id:'ac',stage_id:'verify',workflow_invocation_id:'a'},bc:{id:'bc',stage_id:'test',workflow_invocation_id:'b'}},
+  steps:{s:{id:'s',stage_activation_id:'ac',attempt_ids:['first','retry']},t:{id:'t',stage_activation_id:'bc',attempt_ids:['peer']}},
+  attempts:{retry:attempt('retry','s','ac',3),first:attempt('first','s','ac',1,3),peer:attempt('peer','t','bc',2)},
+  pending_decision:{attempt_id:'retry'}};
+ const rows=timelineRows(run);
+ assert.deepEqual(rows.map(r=>[r.id,r.branch,r.attemptNumber,r.tone]),[['first','docs',1,'failed'],['peer','code',1,'active'],['retry','docs',2,'waiting']]);
+ assert.equal(label(rows[2].status),'Нужен ответ');
+}
+
+{
+ const artifactReaders=require('node:vm').runInNewContext(
+  fs.readFileSync(path.join(__dirname,'monitor-artifacts.js'),'utf8')+';artifactReader',
+  {document:{addEventListener(){}},URLSearchParams}
+ );
+ const report=artifactReaders.report('project',{checks:[{id:'browser',evidence:[
+  {observation:{scenario:'before',observations:'Снимок /tmp/private/path.png.'}},
+  {screenshot:{name:'after.png',ref:{artifact_id:'screen',revision:2,digest:'sha256:sealed'}}}
+ ]}]});
+ assert.match(report,/Файл отсутствует в снимке/);
+ assert.match(report,/src="api\/artifact\?source=project&amp;artifact_id=screen&amp;revision=2&amp;digest=sha256%3Asealed&amp;inline=1"/);
+ assert.doesNotMatch(report,/src="(?:file:|\/tmp)/);
+ const changed=artifactReaders.diff({complete:true,files:[{new_path:'</template><img>',patch:'+<script>'}]});
+ assert.match(changed,/&lt;\/template&gt;&lt;img&gt;/);
+ assert.doesNotMatch(changed,/<script>|<img>/);
+ assert.match(artifactReaders.diff({complete:false,files:[]}),/В частичном diff нет сохранённых файлов/);
+}
+
+// Run 37112bb3: both branches admit plan before only the left requests a decision.
+{
+ const {timelineRows,createMonitorHistory,monitorExecutionStates}=require('./monitor-history.js');
+ const at=ms=>({utc:new Date(Date.UTC(2026,0,1)+ms).toISOString()});
+ const run={created:at(0),last_observed:at(400),pending_decision:{attempt_id:'left-attempt'},
+  activations:{fan:{id:'fan',workflow_invocation_id:'root',stage_id:'fan',status:'waiting',created:at(0)}},
+  invocations:{},steps:{},attempts:{}};
+ for(const side of ['left','right']){
+  const stage=side+'-stage',step=side+'-step',id=side+'-attempt';
+  run.invocations[side]={id:side,parent_invocation_id:'root',branch_id:side,caller_stage_activation_id:'fan',status:'running'};
+  run.activations[stage]={id:stage,workflow_invocation_id:side,stage_id:'plan',status:'ready'};
+  run.steps[step]={id:step,stage_activation_id:stage,status:'ready',attempt_ids:[id]};
+  run.attempts[id]={id,stage_activation_id:stage,step_instance_id:step,status:'pending',session:{host_state:side==='left'?'waiting_decision':'awaiting_host'},admitted:at(100)};
+ }
+ const branches=['left','right','future'].map(id=>({id,workflow_ref:{id:'reader'}}));
+ const root={definition:{entry:'fan',stages:{fan:{kind:'parallel',branches}}}};
+ const child={definition:{entry:'plan',stages:{plan:{kind:'step'}}}};
+ const graph=graphData(root,run,'root'),rows=timelineRows(run),inspector=monitorExecutionStates(run);
+ for(const [side,expected] of [['left','Нужен ответ'],['right','Attempt передан агенту']]){
+  const branch=graph.nodes.find(n=>n.title===side);
+  assert.equal(branch.visual,'current',side+' has a recorded invocation');
+  assert.equal(label(branch.state),expected);
+  for(const id of [side,side+'-stage',side+'-step',side+'-attempt'])assert.equal(label(inspector.get(id)),expected);
+  assert.equal(label(rows.find(r=>r.id===side+'-attempt').status),expected);
+  const detail=graphData(child,run,side);
+  assert.match(nodeCard(detail,'plan',null,run),new RegExp(expected));
+ }
+ assert.equal(graph.nodes.find(n=>n.title==='future').state,'future');
+ const box={addEventListener(){},contains(){return false;}};
+ const monitor=createMonitorHistory({historyBox:box,timelineBox:box,link:r=>r.id,esc,label,duration,date:s=>s});
+ function bar(asOf,settled,rowID='right-attempt'){
+  const {document:previous}=global;
+  try {
+   global.document={activeElement:null};
+   monitor.timeline({run:{...run,settled},timing:{as_of:at(asOf)}});
+  }finally{if(previous===undefined)delete global.document;else global.document=previous;}
+  const anchor=box.innerHTML.split('href="'+rowID+'"')[1].split('</a>')[0];
+  const row=anchor.match(/<rect x="([\d.]+)%"[^>]+width="([\d.]+)%"/);
+  return row.slice(1).map(Number);
+ }
+ assert.deepEqual(bar(1000),[10,90],'live estimate ends at server timing.as_of');
+ assert.deepEqual(bar(400),[25,75],'historical cut uses its fixed as_of');
+ assert.deepEqual(bar(1000,at(400)),[25,75],'settlement closes the Run axis');
+ run.attempts['right-attempt'].settled=at(300);
+ run.attempts['right-attempt'].status='succeeded';
+ assert.deepEqual(bar(1000),[10,20],'closed attempt keeps its recorded end on a live axis');
+ assert.equal(timelineRows(run).find(r=>r.id==='right-attempt').status,'succeeded');
+ assert.equal(run.activations['left-stage'].status,'ready','view leaves the saved status intact');
+}
+console.log('monitor parallel branches: graph, timeline, inspector and snapshot timing passed');
+
+// The epic URL pins the selected child and its exact artifact, including a historical diff file.
+{
+ const {route,runURL}=require('./monitor-epics.js');
+ const child=new URLSearchParams({source:'authority',run:'run:child',tab:'artifacts',cut:'12',node:'attempt:right',
+  artifact:'output:step_diff',file:'docs/a & b.md',embedded:'1',focus:'1'});
+ const parent=new URLSearchParams(route('authority','run:epic','B',child).slice(1));
+ assert.equal(parent.get('child'),'run:child');
+ assert.equal(parent.get('task'),'B');
+ assert.equal(parent.has('embedded'),false);
+ const restored=new URL(runURL(parent.get('source'),parent.get('child'),'artifacts',true,parent),'http://localhost');
+ const view=new URLSearchParams(restored.hash.slice(1));
+ for(const field of ['source','run','tab','cut','node','artifact','file','embedded'])assert.equal(view.get(field),child.get(field));
+ assert.equal(view.has('task'),false);
+ assert.equal(view.has('focus'),false);
+}

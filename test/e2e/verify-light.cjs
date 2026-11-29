@@ -26,7 +26,8 @@ async function stopCases(browser){
   await until(async()=>/Не удалось прочитать/.test(await page.locator('#freshness').innerText()),'first GET error was not shown');
   assert.doesNotMatch(await page.locator('#freshness').innerText(),/устаревшие|сохранены/);
   await page.unroute(boardRoute,offline);
-  await page.locator('#retry-board').click();
+  await page.locator('#retry-board').press('Enter');
+  await until(()=>page.evaluate(()=>document.activeElement.id==='freshness'),'Light board retry lost keyboard focus');
   await isInside(page.locator('.card-title').first());
   await isInside(page.locator('.run-explanation a').first());
   const find=async id=>{
@@ -61,9 +62,15 @@ async function stopCases(browser){
   await until(async()=>/Не удалось прочитать/.test(await page.locator('#detail-state').innerText()),'first detail failure not shown');
   assert.doesNotMatch(await page.locator('#detail-state').innerText(),/устаревшие|сохранены/);
   await page.unroute(taskRoute,offline);
-  await page.locator('#retry-detail').click();
+  await page.locator('#retry-detail').press('Enter');
+  await until(()=>page.evaluate(()=>document.activeElement.id==='detail-state'),'Light task retry lost keyboard focus');
   await isInside(page.locator('#detail .run-explanation a').first());
   assert.match(await page.locator('#detail .run-explanation').innerText(),/Связь с хостом потеряна/);
+  const taskURL=page.url();
+  await page.locator('a.skip').press('Enter');
+  assert.equal(page.url(),taskURL,'Light skip link changed the task route');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'main');
+  assert.ok(await page.locator('#detail-screen').isVisible());
   await page.route(taskRoute,offline);
   await until(async()=>/устаревшие/.test(await page.locator('#detail-state').innerText()),'same-object refresh did not mark snapshot stale');
   assert.match(await page.locator('#detail .run-explanation').innerText(),/Связь с хостом потеряна/);
@@ -122,7 +129,7 @@ async function stopCases(browser){
   metrics.asset_gzip_bytes=0;for(const name of ['','light.css','light.js','monitor-theme.js']){const response=await context.request.get(base+name);metrics.asset_gzip_bytes+=zlib.gzipSync(await response.body()).length;}assert.ok(metrics.asset_gzip_bytes<=250*1024);
   await page.screenshot({path:path.join(target,'light-desktop.png'),fullPage:true});await page.screenshot({path:path.join(target,'light-first-screen.png')});
   const fullPage=await context.newPage();await fullPage.goto(full);await fullPage.locator('#runs-title').waitFor();assert.notEqual(await fullPage.title(),await page.title());assert.equal(await fullPage.locator('#board-screen').count(),0);await fullPage.screenshot({path:path.join(target,'full-desktop.png'),fullPage:true});
-  const latencies=[];for(let i=0;i<100;i++){const t=performance.now();await api();latencies.push(performance.now()-t);}latencies.sort((a,b)=>a-b);metrics.warm_p95_ms=latencies[94];assert.ok(metrics.warm_p95_ms<=250,'warm p95 budget');
+  const latencies=[];for(let i=0;i<100;i++){const t=performance.now();await api();latencies.push(performance.now()-t);}latencies.sort((a,b)=>a-b);metrics.warm_p95_ms=latencies[94];assert.ok(metrics.warm_p95_ms<=250,`warm p95 ${metrics.warm_p95_ms.toFixed(1)} ms exceeds 250 ms`);
   if(fs.existsSync(path.join(target,'authorities/feature-mapping.json'))){const feature=await api('q='+encodeURIComponent('Выпущенный aif-feature'));assert.equal(feature.cards.length,1);assert.equal(feature.cards[0].lane,'plan');assert.equal(feature.cards[0].phase.mapped,true);metrics.shipped_feature_mapped=true;}
   const board=await context.request.get(base+'api/light/board'),etag=board.headers().etag;const unchanged=await context.request.get(base+'api/light/board',{headers:{'If-None-Match':etag}});assert.equal(unchanged.status(),304);assert.equal((await unchanged.body()).length,0);
   await page.locator('[name=q]').fill('Задача 0999');await until(async()=>await page.locator('.light-card').count()===1,'search outside first page');assert.match(await page.locator('.light-card').innerText(),/Задача 0999/);

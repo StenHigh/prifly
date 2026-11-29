@@ -1,0 +1,57 @@
+header nav,.ep-heading,.ep-links,.ep-facts,.ep-filters,.ep-deps{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header nav a{font-weight:600;text-decoration:none;padding:6px 8px;border-radius:4px}
+header nav a[aria-current]{background:var(--tint)}
+.theme-picker{margin-left:auto}
+#catalogue,#detail{min-width:0}
+.ep-heading{justify-content:space-between;gap:8px 20px;margin:13px 0}
+.ep-heading h1,.ep-heading h2,.ep-heading h3{margin:0;overflow-wrap:anywhere}
+.ep-filters{align-items:end;margin:20px 0}
+.ep-filters label{display:grid;gap:4px;color:var(--muted);font-size:13px}
+.ep-filters input{width:min(24rem,78vw)}
+.ep-table{width:100%;border-collapse:collapse;background:var(--panel);font-size:14px}
+.ep-table td,.ep-table th{text-align:left;border-bottom:1px solid var(--line);padding:11px 14px;white-space:normal;overflow-wrap:anywhere}
+.ep-table thead{color:var(--muted)}
+.ep-table th{font-weight:600}
+.ep-table tr[aria-current=true]{background:var(--tint)}
+.ep-table a{text-decoration:underline;text-underline-offset:3px}
+.ep-table td small,.ep-table th small{margin-top:3px;font-weight:400}
+.ep-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:7px}
+.ep-facts{color:var(--muted);margin:10px 0 18px;gap:8px 20px}
+.ep-facts b{color:var(--ink);font-weight:600}
+.ep-facts>*,#task-info code{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ep-facts code,#task-info code{white-space:normal}
+#tasks .ep-scroll{max-height:50vh;scrollbar-gutter:stable}
+#tasks thead{position:sticky;top:0;background:var(--panel)}
+.ep-status{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+.ep-status::before{content:"";width:8px;height:8px;border:1.5px solid currentColor;border-radius:50%;flex:none}
+.ep-status.good{color:var(--good)}.ep-status.good::before{background:currentColor}
+.ep-status.active{color:var(--accent)}.ep-status.attention{color:var(--wait)}.ep-status.bad{color:var(--bad)}
+.ep-status.attention::before,.ep-status.bad::before{border-radius:1px;transform:rotate(45deg)}
+.ep-meta{font-family:var(--mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.ep-links a,.ep-deps a{display:inline-flex;padding:4px 0}
+.ep-subsection{margin:12px 0;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.ep-subsection summary{cursor:pointer;font-weight:600}
+.ep-map{overflow:auto;padding-top:10px}
+.ep-edges{fill:none;stroke:var(--graph-edge);stroke-width:1.5}
+#ep-arrow{fill:var(--graph-edge)}
+.ep-node{--stroke:var(--node-line)}.ep-node.good{--stroke:var(--good)}.ep-node.bad{--stroke:var(--bad)}.ep-node.attention{--stroke:var(--wait)}.ep-node.active{--stroke:var(--accent)}
+.ep-node rect{fill:var(--raised);stroke:var(--stroke);stroke-width:2}.ep-node[aria-current=true] rect,.ep-node:focus rect{fill:var(--tint);stroke-width:3}
+.ep-node text{font:13px var(--mono);fill:var(--ink)}
+.ep-callout{border-left:3px solid var(--wait);padding:8px 12px;background:var(--panel);overflow-wrap:anywhere}
+#task-reader{margin-top:24px;scroll-margin-top:1rem}
+#task-info p{overflow-wrap:anywhere}
+#run-reader iframe{width:100%;height:clamp(460px,76vh,1100px);display:block;border:1px solid var(--line);background:var(--bg);border-radius:6px;margin-top:12px}
+.ep-empty{padding:20px;border:1px dashed var(--line);border-radius:6px;color:var(--muted);background:var(--panel)}
+#detail-status:empty,#failures:empty{display:none}
+@media(max-width:650px){header{gap:8px;flex-wrap:wrap;padding:10px 14px}header nav{gap:2px}.theme-picker{margin-left:0}main{padding:16px 10px}.ep-table{font-size:13px}.ep-table th,.ep-table td{padding:8px}.ep-table .ep-description{max-width:13rem}.ep-scroll{max-width:100%}}
+
+#selected-title{scroll-margin-top:5rem}
+@media(max-width:650px){
+ .ep-task-table,.ep-task-table tbody{display:block}
+ #tasks .ep-task-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .ep-task-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;padding:10px;border-bottom:1px solid var(--line)}
+ .ep-task-table tr th,.ep-task-table tr td{min-width:0;border:0;padding:0;overflow-wrap:break-word}
+ .ep-task-table th[scope=row]{grid-column:1/-1}
+ .ep-task-table td::before{content:attr(data-label);display:block;font-size:12px;color:var(--muted)}
+ .ep-task-table .ep-status{overflow-wrap:normal}
+}

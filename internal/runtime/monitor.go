@@ -186,17 +186,30 @@ type MonitorRunView struct {
 }
 
 func (e *Engine) MonitorView(ctx context.Context, id string) (MonitorRunView, error) {
+	return e.MonitorViewAt(ctx, id, -1)
+}
+
+// MonitorViewAt reconstructs the Run at one committed authority cut. Historical
+// timers use its last observation and never probe the present driver.
+func (e *Engine) MonitorViewAt(ctx context.Context, id string, cut int64) (MonitorRunView, error) {
 	if _, err := e.readAccess(ctx); err != nil {
 		return MonitorRunView{}, err
 	}
-	r, read, err := e.load(ctx, id)
+	read, err := e.Store.ReadAt(ctx, id, cut, 0, 1)
+	if err != nil {
+		return MonitorRunView{}, err
+	}
+	r, err := e.decodeSnapshot(read.Snapshot)
 	if err != nil {
 		return MonitorRunView{}, err
 	}
 	if err = e.hydrateTransitions(ctx, &r, read.Snapshot.EventSeq); err != nil {
 		return MonitorRunView{}, err
 	}
-	asOf, live := e.clock.now(), e.driverLiveFor(id)
+	asOf, live := r.LastObserved, false
+	if cut == -1 {
+		asOf, live = e.clock.now(), e.driverLiveFor(id)
+	}
 	timing := Timing(r, asOf, live)
 	r.Executors = nil
 	for _, a := range r.Attempts {

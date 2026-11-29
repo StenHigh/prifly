@@ -66,3 +66,26 @@ func TestMonitorPageKeepsSnapshotIntegrity(t *testing.T) {
 		t.Fatalf("corrupt snapshot was served: %v", err)
 	}
 }
+
+func TestMonitorHistoryIndexesCommittedSnapshotsAcrossPublications(t *testing.T) {
+	t.Parallel()
+	s, _ := testStore(t)
+	ctx := context.Background()
+	cmd := storeChange(`{"value":1}`)
+	cmd.Events = append(cmd.Events, cmd.Events[0])
+	first := applyChange(t, s, storeCommand("first", "run-a", 0), cmd)
+	publication := storeCommand("publish", "run-a", 0)
+	publication.Mode, publication.ExpectedVersion = CommandPublication, nil
+	pub := storeChange(`{"value":2}`)
+	pub.Events[0].Type = "step.publication"
+	second := applyChange(t, s, publication, pub)
+	index, err := s.RunHistory(ctx, "run-a", 0, -1, 1)
+	if err != nil || !index.More || len(index.Cuts) != 1 || index.Cuts[0] != first.Receipt.Cut || index.After != 2 {
+		t.Fatalf("first history page: %+v %v", index, err)
+	}
+	applyChange(t, s, storeCommand("third", "run-a", 1), cmd)
+	tail, err := s.RunHistory(ctx, "run-a", index.After, index.Through, 1)
+	if err != nil || tail.More || len(tail.Cuts) != 1 || tail.Cuts[0] != second.Receipt.Cut || tail.After != 3 {
+		t.Fatalf("fixed history lost publication or included later command: %+v %v", tail, err)
+	}
+}
