@@ -1160,7 +1160,7 @@ func (c *cli) projectLocal(args []string) error {
 		return refusal("project_local_invalid", ".prifly/local.yaml does not name prifly_executable")
 	}
 	updated := strings.Join(lines, "\n")
-	if err := replaceProjectRunner(filepath.Join(root, ".prifly", "local.yaml"), updated); err != nil {
+	if _, err := c.replaceProjectLocal(root, []byte(updated)); err != nil {
 		return err
 	}
 	return c.emit(map[string]any{"schema_version": "prifly-project-local/1", "repository": root, "prifly_executable": *executable})
@@ -3479,18 +3479,18 @@ func updateProjectRunners(root string, hosts ...projectHost) (updated, missing [
 	return updated, missing, nil
 }
 
-func replaceProjectRunner(path, contents string) error {
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".prifly-runner-")
+func replaceProjectFile(path string, contents []byte, mode os.FileMode) error {
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".prifly-profile-")
 	if err != nil {
 		return err
 	}
 	temporaryName := temporary.Name()
 	defer os.Remove(temporaryName)
-	if err := temporary.Chmod(0644); err != nil {
+	if _, err := temporary.Write(contents); err != nil {
 		_ = temporary.Close()
 		return err
 	}
-	if _, err := temporary.WriteString(contents); err != nil {
+	if err := temporary.Chmod(mode); err != nil {
 		_ = temporary.Close()
 		return err
 	}
@@ -3551,10 +3551,13 @@ func writeProjectProfile(profile, authority, executable string, hosts ...project
 	}
 	for _, file := range []struct {
 		name, content string
-	}{{"project.yaml", profileSource}, {".gitignore", "local.yaml\n"}, {"local.example.yaml", projectLocalExample}, {"local.yaml", projectLocalSource(authority, executable)}} {
+	}{{"project.yaml", profileSource}, {".gitignore", "local.yaml\n"}, {"local.example.yaml", projectLocalExample}} {
 		if err := os.WriteFile(filepath.Join(temporary, file.name), []byte(file.content), 0644); err != nil {
 			return err
 		}
+	}
+	if err := writeProjectLocal(temporary, authority, executable); err != nil {
+		return err
 	}
 	// Mkdir is the no-overwrite commit point. Rename could replace an empty
 	// profile directory another developer or process created after validation.
@@ -3578,14 +3581,16 @@ func writeProjectProfile(profile, authority, executable string, hosts ...project
 
 func writeProjectLocal(profile, authority, executable string) error {
 	path := filepath.Join(profile, "local.yaml")
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
 		return refusal("project_local_conflict", "existing .prifly/local.yaml was not overwritten")
 	}
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	_, err = file.WriteString(projectLocalSource(authority, executable))
-	return err
+	if _, err := file.WriteString(projectLocalSource(authority, executable)); err != nil {
+		_ = file.Close()
+		return err
+	}
+	return file.Close()
 }

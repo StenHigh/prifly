@@ -761,7 +761,7 @@ func writeProjectProfileNode(root string, document *yaml.Node) error {
 	if err := encoder.Close(); err != nil {
 		return err
 	}
-	return replaceProjectRunner(filepath.Join(root, ".prifly", "project.yaml"), buffer.String())
+	return replaceProjectFile(filepath.Join(root, ".prifly", "project.yaml"), buffer.Bytes(), 0644)
 }
 
 func registerProjectWorkflow(root, name string, origin projectWorkflowOrigin, launch projectLaunch) error {
@@ -1409,7 +1409,11 @@ func (c *cli) projectWorkflowsUpdate(ctx context.Context, args []string) error {
 		// settings and its model profile defaults, so following this advice
 		// destroyed decisions nobody meant to discard.
 		advice := "; copy extend.yaml and the project/ subtree aside, then remove and add the folder again, or keep maintaining it by hand"
-		if len(projectWorkflowTeamFiles(folder)) == 0 {
+		team, err := projectWorkflowTeamFiles(folder)
+		if err != nil {
+			return err
+		}
+		if len(team) == 0 {
 			advice = "; remove and add the folder again, or keep maintaining it by hand"
 		}
 		return refusal("project_workflow_modified", "local changes in "+strings.Join(projectWorkflowDriftPaths(ctx, origin, folder), ", ")+advice)
@@ -1616,12 +1620,18 @@ func (c *cli) projectWorkflowsRemove(ctx context.Context, args []string) error {
 		}
 	}
 	sort.Strings(launchIDs)
+	team, err := projectWorkflowTeamFiles(folder)
+	if err != nil {
+		return err
+	}
 	if err := unregisterProjectWorkflow(root, name, launchIDs); err != nil {
 		return err
 	}
-	team := projectWorkflowTeamFiles(folder)
 	if err := os.RemoveAll(folder); err != nil {
 		return err
+	}
+	if c.format == "text" && os.Getenv("LOG_LEVEL") == "debug" {
+		fmt.Fprintf(c.errout, "[FIX] removed workflow folder with %d team files\n", len(team))
 	}
 	return c.emit(projectWorkflowRemoveResult{SchemaVersion: "project-workflow-remove/1", Repository: root, Name: name, Folder: pkg.Source, RemovedLaunches: launchIDs, RemovedTeamFiles: team})
 }
@@ -1630,17 +1640,24 @@ func (c *cli) projectWorkflowsRemove(ctx context.Context, args []string) error {
 // team rather than upstream. It exists so a removal can say what it takes with
 // it: extend.yaml carries the settings and the model profile defaults, and a
 // folder deleted without naming them loses decisions silently.
-func projectWorkflowTeamFiles(folder string) []string {
-	digests, err := projectWorkflowFileDigests(folder)
-	if err != nil {
-		return nil
-	}
-	team := []string{}
-	for name := range digests {
-		if projectOwnedPath(name) {
+func projectWorkflowTeamFiles(folder string) ([]string, error) {
+	var team []string
+	err := fs.WalkDir(os.DirFS(folder), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if name != "." && !projectOwnedPath(name) {
+				return fs.SkipDir
+			}
+		} else if projectOwnedPath(name) {
 			team = append(team, name)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, refusal("project_workflow_folder_invalid", "cannot list team files: "+err.Error())
 	}
 	sort.Strings(team)
-	return team
+	return team, nil
 }
