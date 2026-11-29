@@ -350,6 +350,10 @@ type DeliverEventRequest struct {
 // that matches nothing is recorded with its reason. "We never got it" and "we
 // got it and would not use it" must not look the same afterwards.
 func (e *Engine) DeliverEvent(ctx context.Context, request DeliverEventRequest) (InboxEvent, error) {
+	return e.deliverEvent(ctx, request, "")
+}
+
+func (e *Engine) deliverEvent(ctx context.Context, request DeliverEventRequest, epicOutcome string) (InboxEvent, error) {
 	loaded, view, err := e.load(ctx, request.RunID)
 	if err != nil {
 		return InboxEvent{}, err
@@ -386,7 +390,20 @@ func (e *Engine) DeliverEvent(ctx context.Context, request DeliverEventRequest) 
 		return InboxEvent{}, err
 	}
 	var stored InboxEvent
-	_, err = e.apply(ctx, e.owner, commandID, loaded.ID, "wait.event_received", map[string]any{
+	var authorityGuards []local.AuthorityGuard
+	if registration.InvocationID == loaded.RootInvocationID {
+		authorityGuards = []local.AuthorityGuard{{Key: epicKey(loaded.ID), Check: func(snapshot local.AuthoritySnapshot) error {
+			epic, err := e.decodeEpic(snapshot)
+			if err != nil {
+				return err
+			}
+			if epic.Plan.CompletionStage == registration.TargetStageID && (epicOutcome == "" || epic.Status != epicOutcome) {
+				return local.Reject("managed_source", "only the settled epic can deliver its completion event")
+			}
+			return nil
+		}}}
+	}
+	_, err = e.applyWithAuthorityGuards(ctx, nil, nil, nil, nil, authorityGuards, e.owner, commandID, loaded.ID, "wait.event_received", map[string]any{
 		"wait_registration_id": request.RegistrationID, "event_id": request.EventID, "event_type": request.EventType,
 		"wait_generation": request.Generation, "payload_ref": artifact.Ref(),
 	}, &view.Snapshot.Version, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {

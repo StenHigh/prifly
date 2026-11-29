@@ -26,8 +26,8 @@ def digest(content):
     return hashlib.sha256(content).hexdigest()
 
 
-def run(argv, **kwargs):
-    return subprocess.check_output([str(x) for x in argv], cwd=ROOT, **kwargs)
+def run(argv, *, cwd=ROOT, **kwargs):
+    return subprocess.check_output([str(x) for x in argv], cwd=cwd, **kwargs)
 
 
 def objects(content):
@@ -39,14 +39,22 @@ def objects(content):
         rest = rest.lstrip()[end:]
 
 
-def source_manifest(root):
+def source_manifest(root, go="go"):
     source = {}
-    for directory in ("cmd", "internal", "examples", "test"):
+    for directory in ("assets", "cmd", "internal", "examples", "test"):
         for path in sorted((root / directory).rglob("*")):
             if path.is_file() and path.suffix in (".go", ".json"):
                 source[str(path.relative_to(root))] = digest(path.read_bytes())
     for name in ("go.mod", "go.sum", "Makefile", "scripts/release.py", "scripts/check-schema.py"):
         source[name] = digest((root / name).read_bytes())
+    # Let Go resolve the actual embed patterns for the binary's native build.
+    for package in objects(run([go, "list", "-deps", "-json", "./cmd/prifly"], cwd=root)):
+        if not package.get("Module", {}).get("Main"):
+            continue
+        directory = Path(package["Dir"])
+        for name in package.get("EmbedFiles", ()):
+            path = directory / name
+            source[str(path.relative_to(root))] = digest(path.read_bytes())
     return source
 
 
@@ -55,7 +63,7 @@ def main():
     parser.add_argument("--go", default=str(ROOT / ".tools/go/bin/go"))
     parser.add_argument("--binary", default="bin/prifly")
     args = parser.parse_args()
-    source = source_manifest(ROOT)
+    source = source_manifest(ROOT, args.go)
     binary = (ROOT / args.binary).resolve()
     content = binary.read_bytes()
     identity = json.loads(run([binary, "version", "--json"]))
@@ -89,7 +97,7 @@ def main():
         if parts and parts[0] == "dep":
             modules.append(parts[1])
     metadata = list(objects(run([args.go, "list", "-m", "-json", *modules])))
-    if source_manifest(ROOT) != source:
+    if source_manifest(ROOT, args.go) != source:
         raise SystemExit("Source changed during the build; freeze edits and rebuild before packaging")
     source_bytes = json.dumps(source, sort_keys=True, separators=(",", ":")).encode()
     revision, dirty = None, None
@@ -114,7 +122,7 @@ def main():
             shutil.copytree(original, packaged_source / name_in_source, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         else:
             shutil.copy2(original, packaged_source / name_in_source)
-    if source_manifest(ROOT) != source or source_manifest(packaged_source) != source:
+    if source_manifest(ROOT, args.go) != source or source_manifest(packaged_source, args.go) != source:
         raise SystemExit("Source changed during packaging; do not publish this incomplete directory")
     notices = output / "third-party"
     notices.mkdir()

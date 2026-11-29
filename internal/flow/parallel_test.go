@@ -251,3 +251,54 @@ func TestParallelChargesEveryBranch(t *testing.T) {
 		t.Fatal("a fan-out compiled under a budget that covers only one branch")
 	}
 }
+
+func TestParallelEnforcesDepthOfNewInvocations(t *testing.T) {
+	t.Parallel()
+	root, registry := parallelFixture(t, nil)
+	limits := root["limits"].(map[string]any)
+	limits["max_child_depth"] = 0
+	_, err := compileParallel(t, root, registry)
+	expectProblem(t, err, "limit_exceeded")
+	for _, resources := range []ContextResources{nil, {}} {
+		pinned, err := CompilePinned(encoded(t, root), registry, CoreProfile, resources)
+		if err != nil {
+			t.Fatalf("a sealed Run still loads its exact plan: %v", err)
+		}
+		if len(pinned.Branches["fan"]) != 2 {
+			t.Fatal("the sealed parallel plan lost its branches")
+		}
+	}
+
+	limits["max_child_depth"] = 1
+	if _, err := compileParallel(t, root, registry); err != nil {
+		t.Fatalf("a parallel stage with leaf branches requires depth one: %v", err)
+	}
+	pinned, err := CompilePinned(encoded(t, root), registry, CoreProfile, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pinned.bounds.depth != 1 {
+		t.Fatalf("a sealed plan that meets current rules retained legacy depth %d", pinned.bounds.depth)
+	}
+	nested, _ := parallelFixture(t, nil)
+	nested["id"] = "test:workflow/nested-fanout"
+	data, err := Canonical(encoded(t, nested))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := Digest(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := Ref{ID: "test:workflow/nested-fanout", Version: "1.0.0", Digest: digest}
+	registry[ref] = data
+	fan := stages(root)["fan"].(map[string]any)
+	fan["branches"].([]any)[1].(map[string]any)["workflow_ref"] = ref
+	limits["max_control_transitions"] = 64
+	_, err = compileParallel(t, root, registry)
+	expectProblem(t, err, "limit_exceeded")
+	limits["max_child_depth"] = 2
+	if _, err := compileParallel(t, root, registry); err != nil {
+		t.Fatalf("a nested parallel stage requires depth two: %v", err)
+	}
+}

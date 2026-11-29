@@ -2130,7 +2130,7 @@ func (c *cli) ref(args []string) error {
 		var data []byte
 		var err error
 		if format == "yaml" {
-			data, err = flow.WorkflowJSONBytes(b, format)
+			data, err = flow.ReferenceYAMLJSONBytes(b)
 		} else {
 			data, err = flow.JSONBytes(b, format)
 		}
@@ -2704,6 +2704,12 @@ Global: --project DIR  --json  --format text|json|csv
                                    examples/troubleshooting.md of the Pri-Fly repository has the worked pair and the refusal each half produces alone
   project compile --repository DIR --package NAME [--host codex-cli|codex-app|claude-code] --output DIR [--value NAME=JSON]
                                    Seal one declared YAML package; import remains a separate owner decision
+  project epic open --file PLAN.json --command-id ID [--repository DIR]
+  project epic show --run RUN_ID [--repository DIR]
+  project epic command --file COMMAND.json [--repository DIR]
+  project epic answer --file ANSWER.json [--repository DIR]
+  project epic host --run RUN_ID [--watch] [--adapter ABSOLUTE_PATH --allow-execution] [--repository DIR]
+                                   Observe an epic and resume eligible existing Runs; an approved adapter handles chats
   project start --repository DIR --launch ID [--host codex-cli|codex-app|claude-code] [--brief FILE] [--input PORT=FILE] [--input-ref PORT=REF.json] [--workspace worktree|checkout]
                 [--package-profile NAME] [--preflight-answer ID=JSON] [--decision-policy attended|autonomous] [--expected-decision-catalog-digest DIGEST]
                 [--runtime-answer ID=JSON] [--allow-execution] [--expected-launch-digest DIGEST]
@@ -2715,6 +2721,8 @@ Global: --project DIR  --json  --format text|json|csv
                                    A launch's preflight: program in project.yaml runs in the repository before anything is taken; a non-zero exit refuses the launch with its output
                                    Answer the declared questions up front with repeated --preflight-answer; project questionnaire lists them and returns the digest
                                    Profile /3: get --expected-launch-digest from project questionnaire --prepare with the same start arguments
+                                   Epic launch: pass --epic-run RUN_ID --epic-task TASK --epic-chat CHAT --host HOST to prepare and start
+                                   Reviewed epic start requires --command-id ID and accepts --workspace-commit COMMIT for a worktree
                                    A package profile is chosen once: with --package-profile, do not also answer the decision that selects it
   project continue --repository DIR --launch ID --source-run RUN_ID --prepare [--host HOST] [--workspace worktree|checkout] [--workspace-commit COMMIT] [--from-stage STAGE] [--allow-duplicate-continuation]
   project continue --repository DIR --launch ID --source-run RUN_ID --expected-launch-digest DIGEST [the same reviewed options]

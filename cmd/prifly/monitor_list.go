@@ -36,63 +36,25 @@ type monitorBranchTip struct {
 
 func monitorRunKey(run monitorRun) string { return run.Source + "\x00" + run.ID }
 
+type monitorLineage struct {
+	parent          string
+	pendingChildren int
+	matches         int
+	matched         bool
+	visibleChildren int
+	descendants     int
+	latest          string
+	observed        time.Time
+}
+
+func monitorRunTime(value string) time.Time {
+	instant, _ := time.Parse(time.RFC3339Nano, value)
+	return instant
+}
+
 // relatedRuns works from the complete catalog, then exposes one bounded level.
 // A matching descendant keeps its ancestor path even when the parent fails a filter.
 func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string, source string, newestFirst bool) ([]monitorRelatedRun, int, bool) {
-	parents := map[string]string{}
-	children := map[string][]string{}
-	for key, run := range all {
-		if run.ForkSourceRunID == "" {
-			continue
-		}
-		candidate := run.Source + "\x00" + run.ForkSourceRunID
-		if _, ok := all[candidate]; !ok || candidate == key {
-			continue
-		}
-		// Malformed provenance must not turn catalog traversal into a cycle.
-		seen := map[string]bool{key: true}
-		for at := candidate; at != ""; at = parents[at] {
-			if seen[at] {
-				candidate = ""
-				break
-			}
-			seen[at] = true
-		}
-		if candidate != "" {
-			parents[key] = candidate
-		}
-	}
-	for key, parentKey := range parents {
-		children[parentKey] = append(children[parentKey], key)
-	}
-	match := map[string]bool{}
-	include := map[string]bool{}
-	counts := map[string]int{}
-	for _, run := range matched {
-		key := monitorRunKey(run)
-		match[key] = true
-		for at := key; at != "" && !include[at]; at = parents[at] {
-			include[at] = true
-		}
-		for at := key; at != ""; at = parents[at] {
-			counts[at]++
-		}
-	}
-	latestDescendant := map[string]string{}
-	for key, run := range all {
-		for at := parents[key]; at != ""; at = parents[at] {
-			previous := latestDescendant[at]
-			if previous == "" || run.LastObserved > all[previous].LastObserved || run.LastObserved == all[previous].LastObserved && key > previous {
-				latestDescendant[at] = key
-			}
-		}
-	}
-	descendants := map[string]int{}
-	for key := range include {
-		for at := parents[key]; at != ""; at = parents[at] {
-			descendants[at]++
-		}
-	}
 	root := ""
 	if parent != "" {
 		root = source + "\x00" + parent
@@ -100,48 +62,121 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 			return nil, len(matched), false
 		}
 	}
-	keys := []string{}
-	if root != "" {
-		for _, key := range children[root] {
-			if include[key] {
-				keys = append(keys, key)
+	lineage := make(map[string]*monitorLineage, len(all))
+	for key, run := range all {
+		lineage[key] = &monitorLineage{observed: monitorRunTime(run.LastObserved)}
+	}
+	for key, run := range all {
+		if run.ForkSourceRunID == "" {
+			continue
+		}
+		parentKey := run.Source + "\x00" + run.ForkSourceRunID
+		if candidate := lineage[parentKey]; candidate != nil && parentKey != key {
+			lineage[key].parent = parentKey
+			candidate.pendingChildren++
+		}
+	}
+	for _, run := range matched {
+		if node := lineage[monitorRunKey(run)]; node != nil {
+			node.matched = true
+			node.matches++
+		}
+	}
+	later := func(candidate, previous string) bool {
+		if previous == "" {
+			return true
+		}
+		order := lineage[candidate].observed.Compare(lineage[previous].observed)
+		return order > 0 || order == 0 && candidate > previous
+	}
+	// Each node contributes to its parent once, after all children have
+	// contributed. Branch tips include descendants hidden by the filter.
+	collect := func(key string) {
+		for node := lineage[key]; node.pendingChildren == 0 && node.parent != ""; node = lineage[key] {
+			parentKey := node.parent
+			target := lineage[parentKey]
+			target.pendingChildren--
+			if node.matches != 0 {
+				target.visibleChildren++
+				target.matches += node.matches
+				target.descendants += node.descendants + 1
+			}
+			tip := key
+			if node.latest != "" && later(node.latest, key) {
+				tip = node.latest
+			}
+			if later(tip, target.latest) {
+				target.latest = tip
+			}
+			key = parentKey
+		}
+	}
+	leaves := make([]string, 0, len(lineage))
+	for key, node := range lineage {
+		if node.pendingChildren == 0 {
+			leaves = append(leaves, key)
+		}
+	}
+	for _, key := range leaves {
+		collect(key)
+	}
+	// The remaining nodes form cycles. Drop the parent edge of the smallest
+	// key in each cycle so malformed provenance has a stable root.
+	for key, node := range lineage {
+		if node.pendingChildren == 0 {
+			continue
+		}
+		cut := key
+		for at := node.parent; at != key; at = lineage[at].parent {
+			if at < cut {
+				cut = at
 			}
 		}
-	} else {
-		for key := range include {
-			if parents[key] == "" {
-				keys = append(keys, key)
-			}
+		head := lineage[cut].parent
+		lineage[cut].parent = ""
+		lineage[head].pendingChildren--
+		collect(head)
+	}
+	keys := []string{}
+	created := map[string]time.Time{}
+	for key, node := range lineage {
+		if node.parent == root && node.matches != 0 {
+			keys = append(keys, key)
+			created[key] = monitorRunTime(all[key].Created)
 		}
 	}
 	sort.Slice(keys, func(i, j int) bool {
-		a, b := all[keys[i]], all[keys[j]]
-		av, bv := a.Created, b.Created
-		if av == bv {
+		order := created[keys[i]].Compare(created[keys[j]])
+		if order == 0 {
 			return keys[i] < keys[j]
 		}
 		if newestFirst {
-			return av > bv
+			return order > 0
 		}
-		return av < bv
+		return order < 0
 	})
 	result := make([]monitorRelatedRun, 0, len(keys))
 	for _, key := range keys {
-		run := all[key]
-		visibleChildren := 0
-		for _, child := range children[key] {
-			if include[child] {
-				visibleChildren++
-			}
-		}
-		row := monitorRelatedRun{monitorRun: run, Children: visibleChildren, Descendants: descendants[key], Matches: counts[key], Context: !match[key], MissingParent: run.ForkSourceRunID != "" && parents[key] == ""}
-		if descendant := latestDescendant[key]; descendant != "" {
-			last := all[descendant]
-			row.LatestDescendant = &monitorBranchTip{ID: last.ID, Status: last.Status, Outcome: last.Outcome, LastObserved: last.LastObserved}
+		run, node := all[key], lineage[key]
+		row := monitorRelatedRun{monitorRun: run, Children: node.visibleChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
+		if node.latest != "" {
+			tip := all[node.latest]
+			row.LatestDescendant = &monitorBranchTip{ID: tip.ID, Status: tip.Status, Outcome: tip.Outcome, LastObserved: tip.LastObserved}
 		}
 		result = append(result, row)
 	}
 	return result, len(matched), true
+}
+
+func awaitsMonitorAnswer(run monitorRun) bool {
+	if run.Board != nil {
+		for _, reason := range run.Board.Reasons {
+			if reason.Code == "decision" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
@@ -206,6 +241,9 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 			if q.Get("project") != "" && q.Get("project") != run.Project {
 				continue
 			}
+			if q.Get("attention") == "decision" && !awaitsMonitorAnswer(run) {
+				continue
+			}
 			if q.Get("status") != "" && q.Get("status") != run.Status {
 				continue
 			}
@@ -227,7 +265,7 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 			if from != "" && day < from || to != "" && day > to {
 				continue
 			}
-			if !strings.Contains(strings.ToLower(strings.Join([]string{run.ID, run.Subject, run.WorkflowID, run.Project, run.Root, strings.Join(run.Executors, " ")}, " ")), search) {
+			if !strings.Contains(strings.ToLower(strings.Join([]string{run.ID, run.Subject, run.WorkflowID, run.Project, run.ProjectTitle, run.ProjectFallback, run.Root, strings.Join(run.Executors, " ")}, " ")), search) {
 				continue
 			}
 			rows = append(rows, run)
@@ -265,8 +303,7 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return av < bv
 		}
-		at, _ := time.Parse(time.RFC3339Nano, av)
-		bt, _ := time.Parse(time.RFC3339Nano, bv)
+		at, bt := monitorRunTime(av), monitorRunTime(bv)
 		if at.Equal(bt) {
 			return a.Source+a.ID < b.Source+b.ID
 		}

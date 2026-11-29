@@ -391,6 +391,91 @@ func TestBuildRefusesIncompleteOrDuplicatePlatformAssets(t *testing.T) {
 	}
 }
 
+func TestBuildCanRetryAfterMissingBinaryWithoutPartialAssets(t *testing.T) {
+	t.Parallel()
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := t.TempDir()
+	darwin := filepath.Join(inputs, "darwin")
+	linux := filepath.Join(inputs, "linux")
+	if err := os.WriteFile(darwin, []byte("darwin binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	options := BuildOptions{
+		Assets: []BuildAsset{{Binary: darwin, OS: "darwin", Arch: "arm64"}, {Binary: linux, OS: "linux", Arch: "amd64"}},
+		Output: t.TempDir(), Version: "1.0.0",
+		PrivateKeyHex: hex.EncodeToString(private), PublicKeyHex: hex.EncodeToString(public),
+	}
+	if _, err := Build(options); err == nil {
+		t.Fatal("missing linux binary was accepted")
+	}
+	entries, err := os.ReadDir(options.Output)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("failed build left a partial release: %v, %v", entries, err)
+	}
+	if err := os.WriteFile(linux, []byte("linux binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := Build(options)
+	if err != nil || len(manifest.Assets) != 2 {
+		t.Fatalf("retry did not build both platforms: %+v, %v", manifest, err)
+	}
+}
+
+func TestBuildPreservesExistingCanonicalSignature(t *testing.T) {
+	t.Parallel()
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(t.TempDir(), BinaryName)
+	if err := os.WriteFile(binary, []byte("binary"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	output := t.TempDir()
+	signature := filepath.Join(output, "release-manifest.jcs.sig")
+	const existing = "user's existing signature"
+	if err := os.WriteFile(signature, []byte(existing), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build(BuildOptions{Assets: buildAssets(binary), Output: output, Version: "1.0.0", PrivateKeyHex: hex.EncodeToString(private), PublicKeyHex: hex.EncodeToString(public)}); err == nil {
+		t.Fatal("existing signature was overwritten")
+	}
+	entries, err := os.ReadDir(output)
+	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(signature) {
+		t.Fatalf("failed publication changed the output directory: %v, %v", entries, err)
+	}
+	if got, err := os.ReadFile(signature); err != nil || string(got) != existing {
+		t.Fatalf("failed publication changed the signature: %q, %v", got, err)
+	}
+}
+
+func TestReleasePublicationRollsBackOnlyItsOwnLinks(t *testing.T) {
+	t.Parallel()
+	staged, output := t.TempDir(), t.TempDir()
+	paths := []string{"prifly-darwin-arm64.tar.gz", "release-manifest.json"}
+	for _, name := range paths {
+		if err := os.WriteFile(filepath.Join(staged, name), []byte("staged"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifestPath := filepath.Join(output, paths[1])
+	if err := os.WriteFile(manifestPath, []byte("existing"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishReleaseAssets(staged, output, paths); err == nil {
+		t.Fatal("publication replaced an existing manifest")
+	}
+	if _, err := os.Lstat(filepath.Join(output, paths[0])); !os.IsNotExist(err) {
+		t.Fatalf("publication did not roll back its archive: %v", err)
+	}
+	if contents, err := os.ReadFile(manifestPath); err != nil || string(contents) != "existing" {
+		t.Fatalf("publication changed an existing manifest: %q, %v", contents, err)
+	}
+}
+
 func TestStableManifestRejectsPrerelease(t *testing.T) {
 	t.Parallel()
 	raw := []byte(`{"schema_version":"prifly-release/1","version":"1.0.0-rc.1","stable":true,"assets":[{"os":"linux","arch":"amd64","archive":"prifly-linux-amd64.tar.gz","binary":"prifly","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}]}`)

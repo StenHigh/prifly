@@ -213,6 +213,9 @@ type Command struct {
 	// it must be pure just like the Run transform. Receipt-only retries never
 	// invoke it, so a consumed decision cannot be spent twice.
 	ControlMutation func(AuthoritySnapshot) (json.RawMessage, error)
+	// AuthorityMutations lets a Run command publish related authority facts in
+	// the same transaction, even when ControlMutation already binds a claim.
+	AuthorityMutations []AuthorityMutation
 	// AuthorityGuards check current scoped authority facts before commit.
 	// They are pure, never write, and are skipped on receipt-only retries.
 	AuthorityGuards []AuthorityGuard
@@ -553,25 +556,28 @@ func (s *Store) open(dir string, readOnly bool) error {
 			return err
 		}
 	}
-	currentCut, err := readCut(ctx, conn, -1)
-	if err != nil {
-		return err
-	}
 	if readOnly && s.requestedReadVerification != nil {
+		head, err := currentCut(ctx, conn)
+		if err != nil {
+			return err
+		}
 		file, statErr := os.Stat(filepath.Join(dir, "state.sqlite3"))
 		if statErr != nil {
 			return statErr
 		}
-		verified = max(verified, s.requestedReadVerification.through(dir, s.info, file, currentCut))
+		verified = max(verified, s.requestedReadVerification.through(dir, s.info, file, head))
 	}
-	if err := s.verifyFrom(ctx, conn, verified); err != nil {
+	checked, err := s.verifyFrom(ctx, conn, verified)
+	if err != nil {
 		return err
 	}
 	if readOnly {
-		s.readVerification = s.verifiedPrefix(dir, currentCut)
+		s.readVerification = s.verifiedPrefix(dir, checked)
 	}
 	if version >= 5 && !readOnly {
-		if _, err := conn.ExecContext(ctx, "UPDATE authority SET verified_cut=cut WHERE singleton=1"); err != nil {
+		// Another connection may have appended or verified records while this
+		// snapshot was read. Only record the prefix verified by either reader.
+		if _, err := conn.ExecContext(ctx, "UPDATE authority SET verified_cut=?1 WHERE singleton=1 AND verified_cut<?1", checked); err != nil {
 			return err
 		}
 	}
@@ -1100,6 +1106,13 @@ func (s *Store) Apply(ctx context.Context, cmd Command, transform func(Snapshot)
 			return out, errors.New("control mutation requires bounded valid authority state")
 		}
 	}
+	var authorityWrites []authorityWrite
+	if rejection == nil && !change.ReceiptOnly && len(cmd.AuthorityMutations) != 0 {
+		authorityWrites, err = prepareAuthorityWrites(ctx, conn, cmd.AuthorityMutations)
+		if err != nil && !errors.As(err, &rejection) {
+			return out, err
+		}
+	}
 	// A conflicting reserved identity must roll back even when a stale CAS or
 	// control pin already refused the wrong request; recording that refusal
 	// would consume the identity reserved for its actual caller.
@@ -1182,6 +1195,14 @@ func (s *Store) Apply(ctx context.Context, cmd Command, transform func(Snapshot)
 			limited = false
 		} else if _, err := conn.ExecContext(ctx, "SAVEPOINT storage_budget"); err != nil {
 			return out, err
+		}
+	}
+	if rejection == nil && !change.ReceiptOnly {
+		for _, write := range authorityWrites {
+			cut++
+			if err := write.apply(ctx, conn, cut); err != nil {
+				return out, err
+			}
 		}
 	}
 	cut++
@@ -1466,16 +1487,20 @@ func (s *Store) CreateLinkedRun(ctx context.Context, cmd LinkedRunCommand, trans
 		if err != nil {
 			return out, err
 		}
-		if _, err := conn.ExecContext(ctx, "INSERT INTO runs(run_id,version,event_seq,snapshot,snapshot_digest,snapshot_packed) VALUES(?,?,?,?,?,?)", cmd.NewRunID, version, sequence, []byte(linked), digestBytes(change.Data), linkedPacked); err != nil {
+		snapshotDigest := digestBytes(change.Data)
+		if _, err := conn.ExecContext(ctx, "INSERT INTO runs(run_id,version,event_seq,snapshot,snapshot_digest,snapshot_packed) VALUES(?,?,?,?,?,?)", cmd.NewRunID, version, sequence, []byte(linked), snapshotDigest, linkedPacked); err != nil {
 			return out, err
 		}
 		for i, event := range change.Events {
 			if event.Version == 0 {
 				event.Version = EventVersion
 			}
-			var after any = []byte(linked)
-			var afterDigest any = digestBytes(change.Data)
-			if _, err := conn.ExecContext(ctx, "INSERT INTO events(run_id,seq,run_version,cut,type,schema_version,actor,command_id,data,digest,state_after,state_digest,state_packed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", cmd.NewRunID, int64(i)+1, version, cut, event.Type, event.Version, cmd.Actor, cmd.ID, []byte(event.Data), digestBytes(event.Data), after, afterDigest, linkedPacked); err != nil {
+			var after, afterDigest any
+			var afterPacked bool
+			if i == len(change.Events)-1 {
+				after, afterDigest, afterPacked = []byte(linked), snapshotDigest, linkedPacked
+			}
+			if _, err := conn.ExecContext(ctx, "INSERT INTO events(run_id,seq,run_version,cut,type,schema_version,actor,command_id,data,digest,state_after,state_digest,state_packed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", cmd.NewRunID, int64(i)+1, version, cut, event.Type, event.Version, cmd.Actor, cmd.ID, []byte(event.Data), digestBytes(event.Data), after, afterDigest, afterPacked); err != nil {
 				return out, err
 			}
 		}
@@ -1787,6 +1812,9 @@ func commandDigest(cmd Command) (string, error) {
 	if _, err := orderedAuthorityGuards(cmd.AuthorityGuards); err != nil {
 		return "", err
 	}
+	if err := validateAuthorityMutations(cmd); err != nil {
+		return "", err
+	}
 	// Hash all protected request fields, not merely the business payload. Extra
 	// authority pins are current commit guards, not caller-requested semantics:
 	// excluding them preserves receipt retries made after an authority change.
@@ -1964,10 +1992,14 @@ func rollbackClose(conn *sql.Conn) error {
 }
 
 func loadSnapshot(ctx context.Context, conn *sql.Conn, runID string) (Snapshot, error) {
+	return loadSnapshotWithPacking(ctx, conn, runID, "snapshot_packed")
+}
+
+func loadSnapshotWithPacking(ctx context.Context, conn *sql.Conn, runID, packedColumn string) (Snapshot, error) {
 	state := Snapshot{RunID: runID}
 	var digest string
 	var packed bool
-	err := conn.QueryRowContext(ctx, "SELECT version,event_seq,snapshot,snapshot_digest,snapshot_packed FROM runs WHERE run_id=?", runID).Scan(&state.Version, &state.EventSeq, scanJSON{&state.Data}, &digest, &packed)
+	err := conn.QueryRowContext(ctx, "SELECT version,event_seq,snapshot,snapshot_digest,"+packedColumn+" FROM runs WHERE run_id=?", runID).Scan(&state.Version, &state.EventSeq, scanJSON{&state.Data}, &digest, &packed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, ErrNotFound
 	}

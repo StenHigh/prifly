@@ -30,6 +30,21 @@ var monitorCSS []byte
 //go:embed monitor.js
 var monitorJS []byte
 
+//go:embed monitor-history.js
+var monitorHistoryJS []byte
+
+//go:embed monitor-history.css
+var monitorHistoryCSS []byte
+
+//go:embed monitor-artifacts.js
+var monitorArtifactsJS []byte
+
+//go:embed monitor-artifacts.css
+var monitorArtifactsCSS []byte
+
+//go:embed monitor-graph.js
+var monitorGraphJS []byte
+
 //go:embed monitor-theme.js
 var monitorThemeJS []byte
 
@@ -142,6 +157,20 @@ func (c *cli) monitor(ctx context.Context, root string, args []string) error {
 	return nil
 }
 
+// Only raster image bytes from an exact artifact reference are served inline.
+func writeMonitorInlineImage(w http.ResponseWriter, data []byte) {
+	media := http.DetectContentType(data)
+	switch media {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		w.Header().Set("Content-Type", media)
+		w.Header().Set("Content-Disposition", "inline")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(data)
+	default:
+		http.Error(w, "artifact is not a supported image", http.StatusUnsupportedMediaType)
+	}
+}
+
 func monitorMux(catalog *monitorCatalog) http.Handler {
 	mux := http.NewServeMux()
 	monitorMaintenance(mux, catalog)
@@ -184,6 +213,26 @@ func monitorMux(catalog *monitorCatalog) http.Handler {
 	mux.HandleFunc("/monitor-theme.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = w.Write(monitorThemeJS)
+	})
+	mux.HandleFunc("/monitor-history.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write(monitorHistoryJS)
+	})
+	mux.HandleFunc("/monitor-history.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = w.Write(monitorHistoryCSS)
+	})
+	mux.HandleFunc("/monitor-artifacts.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write(monitorArtifactsJS)
+	})
+	mux.HandleFunc("/monitor-artifacts.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = w.Write(monitorArtifactsCSS)
+	})
+	mux.HandleFunc("/monitor-graph.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write(monitorGraphJS)
 	})
 	mux.HandleFunc("/monitor.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
@@ -228,8 +277,24 @@ func monitorMux(catalog *monitorCatalog) http.Handler {
 			http.Error(w, "id required", http.StatusBadRequest)
 			return
 		}
-		view, err := engine.MonitorView(r.Context(), id)
+		cut, ok := monitorHistoryCursor(w, r, "cut", -1)
+		if !ok {
+			return
+		}
+		view, err := engine.MonitorViewAt(r.Context(), id, cut)
 		write(w, view, err)
+	})
+	scoped("/api/history", func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
+		after, ok := monitorHistoryCursor(w, r, "after", 0)
+		if !ok {
+			return
+		}
+		through, ok := monitorHistoryCursor(w, r, "through", -1)
+		if !ok {
+			return
+		}
+		index, err := engine.Store.RunHistory(r.Context(), r.URL.Query().Get("id"), after, through, 200)
+		write(w, index, err)
 	})
 	scoped("/api/events", func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
 		id := r.URL.Query().Get("id")
@@ -246,7 +311,11 @@ func monitorMux(catalog *monitorCatalog) http.Handler {
 			http.Error(w, "id required", http.StatusBadRequest)
 			return
 		}
-		view, err := engine.Events(r.Context(), id, after, 200)
+		cut, ok := monitorHistoryCursor(w, r, "cut", -1)
+		if !ok {
+			return
+		}
+		view, err := engine.EventsAt(r.Context(), id, cut, after, 200)
 		if err != nil {
 			write(w, nil, err)
 			return
@@ -316,13 +385,24 @@ func monitorMux(catalog *monitorCatalog) http.Handler {
 	scoped("/api/artifact", func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
 		revision, _ := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64)
 		ref := prifly.ArtifactRef{ArtifactID: r.URL.Query().Get("artifact_id"), Revision: revision, Digest: r.URL.Query().Get("digest")}
-		if ref.ArtifactID == "" || ref.Digest == "" {
+		if ref.ArtifactID == "" || ref.Revision < 1 || ref.Digest == "" {
 			http.Error(w, "artifact_id, revision and digest required", http.StatusBadRequest)
 			return
 		}
 		artifact, data, err := engine.Artifact(ref)
 		if err != nil {
 			write(w, nil, err)
+			return
+		}
+		if r.URL.Query().Get("inline") == "1" {
+			writeMonitorInlineImage(w, data)
+			return
+		}
+		if r.URL.Query().Get("download") == "1" {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", "attachment")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			_, _ = w.Write(data)
 			return
 		}
 		// A monitor page is not the place to move a large blob through; the
@@ -333,6 +413,7 @@ func monitorMux(catalog *monitorCatalog) http.Handler {
 		}
 		write(w, map[string]any{"artifact": artifact, "bytes": len(data), "truncated": truncated, "content": body}, nil)
 	})
+	registerMonitorEpics(mux, catalog, scoped, write)
 	scoped("/api/tasks", func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
 		id := r.URL.Query().Get("id")
 		if id == "" {
@@ -395,7 +476,14 @@ func monitorHost(listen string) func(http.Handler) http.Handler {
 			}
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+			framePolicy := "frame-ancestors 'none'"
+			switch r.URL.Path {
+			case "/":
+				framePolicy = "frame-ancestors 'self'; frame-src 'self'"
+			case "/epics":
+				framePolicy += "; frame-src 'self'"
+			}
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "+framePolicy+"; base-uri 'none'")
 			next.ServeHTTP(w, r)
 		})
 	}
@@ -408,4 +496,17 @@ func loopbackOnly(addr string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+func monitorHistoryCursor(w http.ResponseWriter, r *http.Request, name string, fallback int64) (int64, bool) {
+	query := r.URL.Query()
+	if !query.Has(name) {
+		return fallback, true
+	}
+	n, err := strconv.ParseInt(query.Get(name), 10, 64)
+	if err != nil || n < 0 {
+		http.Error(w, "invalid "+name, http.StatusBadRequest)
+		return 0, false
+	}
+	return n, true
 }

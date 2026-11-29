@@ -176,16 +176,7 @@ func TestProjectCompositionEmittedContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema, err := prifly.PublicSchema("ProjectCompileV3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest, err := flow.Digest(schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref := flow.Ref{ID: "test:schema/composition-compile", Version: "1.0.0", Digest: digest}
-	if err := flow.ValidateSchema(flow.Registry{ref: schema}, ref, data); err != nil {
+	if err := prifly.ValidatePublicSchema("ProjectCompileV3", data); err != nil {
 		t.Fatal(err)
 	}
 	for _, marker := range []struct{ name, source string }{{"project-workflow-folder-v2", strings.Replace(extensionInputWorkflow, "prifly-project-workflow/1", "prifly-project-workflow/2", 1)}, {"extension-v3", "authoring: prifly-extension/3\nimports: {ui: review-library}\n"}} {
@@ -321,16 +312,7 @@ func TestProjectCompositionPrepareAndStartMatchPublishedViews(t *testing.T) {
 	}
 	validate := func(name string, data []byte) {
 		t.Helper()
-		schema, err := prifly.PublicSchema(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		digest, err := flow.Digest(schema)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ref := flow.Ref{ID: "test:schema/composition-view", Version: "1.0.0", Digest: digest}
-		if err := flow.ValidateSchema(flow.Registry{ref: schema}, ref, data); err != nil {
+		if err := prifly.ValidatePublicSchema(name, data); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -343,6 +325,20 @@ func TestProjectCompositionPrepareAndStartMatchPublishedViews(t *testing.T) {
 	}
 	started := command(append(append([]string{"project", "start"}, args...), "--expected-launch-digest", summary.ReviewDigest)...)
 	validate("ProjectStartV6", started)
+	var invalid map[string]json.RawMessage
+	if err := json.Unmarshal(started, &invalid); err != nil {
+		t.Fatal(err)
+	}
+	invalid["schema_version"] = json.RawMessage(`"project-start/999"`)
+	bad, err := json.Marshal(invalid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = prifly.ValidatePublicSchema("ProjectStartV6", bad)
+	var mismatch *flow.Problem
+	if !errors.As(err, &mismatch) || mismatch.Code != "schema_invalid" {
+		t.Fatalf("wrong response contract should be refused, got %v", err)
+	}
 }
 
 func TestProjectCompositionPackageProfileConflictHasNoParentOrder(t *testing.T) {

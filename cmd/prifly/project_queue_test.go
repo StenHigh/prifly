@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stenhigh/prifly/internal/flow"
 	"github.com/stenhigh/prifly/internal/projectwire"
 	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
@@ -50,16 +49,7 @@ func queueCLISummary(t *testing.T, raw string) prifly.QueueTaskSummary {
 }
 func validateQueueCLI(t *testing.T, name, raw string) {
 	t.Helper()
-	schema, err := prifly.PublicSchema(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest, err := flow.Digest(schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref := flow.Ref{ID: "test:schema/" + name, Version: "1.0.0", Digest: digest}
-	if err := flow.ValidateSchema(flow.Registry{ref: schema}, ref, []byte(raw)); err != nil {
+	if err := prifly.ValidatePublicSchema(name, []byte(raw)); err != nil {
 		t.Fatalf("actual %s response violates its schema: %v", name, err)
 	}
 }

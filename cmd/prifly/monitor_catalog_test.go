@@ -166,7 +166,10 @@ func TestMonitorSearchBeforePagination(t *testing.T) {
 		id := fmt.Sprintf("run:%03d", i)
 		m.runs["test"][id] = monitorRun{RunSummary: prifly.RunSummary{ID: id, Subject: fmt.Sprintf("task %03d", i), Status: "completed"}}
 	}
-	for _, tc := range []struct{ query, want string }{{"?page=5", `"run_id":"run:200"`}, {"?q=task+250", `"filtered":1`}, {"?q=task+250", `"run_id":"run:250"`}} {
+	asked := m.runs["test"]["run:250"]
+	asked.Board = &prifly.MonitorBoard{Reasons: []prifly.MonitorReason{{Code: "decision"}}}
+	m.runs["test"]["run:250"] = asked
+	for _, tc := range []struct{ query, want string }{{"?attention=decision", `"filtered":1`}, {"?attention=decision", `"run_id":"run:250"`}, {"?page=5", `"run_id":"run:200"`}, {"?q=task+250", `"filtered":1`}, {"?q=task+250", `"run_id":"run:250"`}} {
 		rec := httptest.NewRecorder()
 		m.listHTTP(rec, httptest.NewRequest("GET", "/api/runs"+tc.query, nil))
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), tc.want) {

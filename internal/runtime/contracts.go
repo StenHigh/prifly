@@ -198,8 +198,11 @@ var projectSchemaMigrationPublicContracts []byte
 //go:embed launch-schema-migration.schema.json
 var launchSchemaMigrationPublicContracts []byte
 
+//go:embed epic-orchestration.schema.json
+var epicOrchestrationPublicContracts []byte
+
 func publicBundles() [][]byte {
-	return append(historicalPublicBundles(), workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts)
+	return append(historicalPublicBundles(), workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts)
 }
 
 func historicalPublicBundles() [][]byte {
@@ -242,4 +245,14 @@ func PublicSchema(name string) ([]byte, error) {
 		return json.Marshal(bundle)
 	}
 	return nil, &flow.Problem{Code: "unsupported_contract", Message: "Unknown explicitly selected public contract"}
+}
+
+// ValidatePublicSchema validates a JSON response against a named schema from
+// the embedded public contract bundles.
+func ValidatePublicSchema(name string, data []byte) error {
+	schema, err := PublicSchema(name)
+	if err != nil {
+		return err
+	}
+	return flow.ValidateEmbeddedSchema(schema, data)
 }

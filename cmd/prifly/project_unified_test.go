@@ -541,23 +541,11 @@ stages:
 
 func validateUnifiedView(t *testing.T, name string, data []byte) {
 	t.Helper()
-	schema, err := prifly.PublicSchema(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	schema, err = flow.Canonical(schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest, err := flow.Digest(schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref := flow.Ref{ID: "test:schema/unified-view", Version: "1.0.0", Digest: digest}
-	if err = flow.ValidateSchema(flow.Registry{ref: schema}, ref, data); err != nil {
+	if err := prifly.ValidatePublicSchema(name, data); err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
 }
+
 func TestProjectUnifiedEmitsClosedCompileAndLaunchViews(t *testing.T) {
 	t.Parallel()
 	root, authority := writeUnifiedImportFixture(t)

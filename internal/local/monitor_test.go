@@ -4,6 +4,7 @@ package local
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -64,5 +65,62 @@ func TestMonitorPageKeepsSnapshotIntegrity(t *testing.T) {
 	}
 	if _, err := s.Read(context.Background(), page[0].RunID, 0, 1); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("corrupt snapshot was served: %v", err)
+	}
+}
+
+func TestMonitorHistoryIndexesCommittedSnapshotsAcrossPublications(t *testing.T) {
+	t.Parallel()
+	s, _ := testStore(t)
+	ctx := context.Background()
+	cmd := storeChange(`{"value":1}`)
+	cmd.Events = append(cmd.Events, cmd.Events[0])
+	first := applyChange(t, s, storeCommand("first", "run-a", 0), cmd)
+	publication := storeCommand("publish", "run-a", 0)
+	publication.Mode, publication.ExpectedVersion = CommandPublication, nil
+	pub := storeChange(`{"value":2}`)
+	pub.Events[0].Type = "step.publication"
+	second := applyChange(t, s, publication, pub)
+	index, err := s.RunHistory(ctx, "run-a", 0, -1, 1)
+	if err != nil || !index.More || len(index.Cuts) != 1 || index.Cuts[0] != first.Receipt.Cut || index.After != 2 {
+		t.Fatalf("first history page: %+v %v", index, err)
+	}
+	applyChange(t, s, storeCommand("third", "run-a", 1), cmd)
+	tail, err := s.RunHistory(ctx, "run-a", index.After, index.Through, 1)
+	if err != nil || tail.More || len(tail.Cuts) != 1 || tail.Cuts[0] != second.Receipt.Cut || tail.After != 3 {
+		t.Fatalf("fixed history lost publication or included later command: %+v %v", tail, err)
+	}
+}
+
+func TestMonitorHistorySkipsDuplicateLegacyForkSnapshots(t *testing.T) {
+	t.Parallel()
+	s, _ := testStore(t)
+	ctx := context.Background()
+	applyChange(t, s, storeCommand("create", "run:source", 0), storeChange(`{"source":true}`))
+	change := storeChange(`{"fork":true}`)
+	change.Events = append(change.Events, change.Events[0])
+	fork, err := s.CreateLinkedRun(ctx, LinkedRunCommand{ID: "fork", Actor: "owner", SourceRunID: "run:source", NewRunID: "run:fork", ExpectedVersion: 1, Payload: json.RawMessage(`{}`)}, func(Snapshot) (Change, error) {
+		return change, nil
+	})
+	if err != nil || fork.Receipt.Rejection != nil {
+		t.Fatalf("create fork: %+v %v", fork, err)
+	}
+	// A historical Fork attached the same recoverable state to both events.
+	if _, err := s.db.Exec(`UPDATE events SET
+state_after=(SELECT state_after FROM events WHERE run_id='run:fork' AND seq=2),
+state_digest=(SELECT state_digest FROM events WHERE run_id='run:fork' AND seq=2),
+state_packed=(SELECT state_packed FROM events WHERE run_id='run:fork' AND seq=2)
+WHERE run_id='run:fork' AND seq=1`); err != nil {
+		t.Fatal(err)
+	}
+	next := applyChange(t, s, storeCommand("update", "run:fork", 1), storeChange(`{"fork":false}`))
+	first, err := s.RunHistory(ctx, "run:fork", 0, -1, 1)
+	if err != nil || !first.More || first.After != 2 || len(first.Cuts) != 1 || first.Cuts[0] != fork.Receipt.Cut {
+		t.Fatalf("first fork history page: %+v %v", first, err)
+	}
+	for _, after := range []int64{1, first.After} {
+		tail, err := s.RunHistory(ctx, "run:fork", after, first.Through, 1)
+		if err != nil || tail.More || len(tail.Cuts) != 1 || tail.Cuts[0] != next.Receipt.Cut {
+			t.Fatalf("history duplicated a cut after sequence %d: %+v %v", after, tail, err)
+		}
 	}
 }

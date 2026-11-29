@@ -53,14 +53,18 @@ func CompileCore(data []byte, format string, registry Registry, resources Contex
 func CompileCoreExtended(data []byte, format string, registry Registry, resources ContextResources, raisedByInsertion bool) (*Plan, []string, error) {
 	shared := newCompilation()
 	shared.raisedByInsertion = raisedByInsertion
+	plan, err := compileContextWorkflow(data, format, registry, resources, shared)
+	return plan, shared.unclosedPackageStages, err
+}
+
+func compileContextWorkflow(data []byte, format string, registry Registry, resources ContextResources, shared *compilation) (*Plan, error) {
 	shared.availableResources = resources
 	shared.resources = make(ContextResources)
 	shared.expandedUses = make(map[referenceUse]bool)
 	// A returned plan owns only its selected copies, not the caller's complete
 	// mutable inventory (which may contain unrelated or oversized resources).
 	defer func() { shared.availableResources = nil }()
-	plan, err := compileWorkflow(data, format, registry, CoreProfile, shared)
-	return plan, shared.unclosedPackageStages, err
+	return compileWorkflow(data, format, registry, CoreProfile, shared)
 }
 
 func (p *Plan) isContextResource(ref Ref) bool {

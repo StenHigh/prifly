@@ -12,6 +12,16 @@ func (s *Store) Read(ctx context.Context, runID string, after int64, limit int) 
 	return s.ReadAt(ctx, runID, -1, after, limit)
 }
 
+// ReadCut returns the current boundary of durable authority observations.
+func (s *Store) ReadCut(ctx context.Context) (int64, error) {
+	conn, err := s.begin(ctx, false)
+	if err != nil {
+		return 0, err
+	}
+	defer rollbackClose(conn)
+	return currentCut(ctx, conn)
+}
+
 // ReadAt uses one SQLite read transaction. cut=-1 selects the current cut;
 // cut=0 is the actual empty authority, not an alias for the latest state.
 // Reading history never refreshes meters, runs a checkpoint or changes state.
@@ -89,6 +99,76 @@ func (s *Store) Revision(ctx context.Context, runID string) (int64, int64, error
 		return 0, 0, ErrNotFound
 	}
 	return version, sequence, err
+}
+
+// RunHistoryPage indexes recoverable frames by sequence. Several events may
+// share a cut, and publications can share a Run version. Index the last
+// snapshot in each cut, including cuts with several snapshots in older Runs.
+// Reading the index never loads the snapshot payload.
+type RunHistoryPage struct {
+	Cuts    []int64 `json:"cuts"`
+	Through int64   `json:"through"`
+	After   int64   `json:"after"`
+	More    bool    `json:"more"`
+}
+
+func (s *Store) RunHistory(ctx context.Context, id string, after, through int64, limit int) (RunHistoryPage, error) {
+	page := RunHistoryPage{Cuts: []int64{}, After: after, Through: through}
+	if !validIdentity(id) || after < 0 || through < -1 {
+		return page, errors.New("invalid Run history cursor")
+	}
+	limit, err := readLimit(limit)
+	if err != nil {
+		return page, err
+	}
+	conn, err := s.begin(ctx, false)
+	if err != nil {
+		return page, err
+	}
+	defer rollbackClose(conn)
+	var head int64
+	if err := conn.QueryRowContext(ctx, "SELECT event_seq FROM runs WHERE run_id=?", id).Scan(&head); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return page, ErrNotFound
+		}
+		return page, err
+	}
+	if through == -1 {
+		page.Through = head
+	}
+	if page.Through > head || after > page.Through {
+		return page, errors.New("history cursor outside run journal")
+	}
+	// Select the final snapshot in each cut within the pinned sequence range.
+	// A cursor issued by an older reader may point into a cut it already showed.
+	rows, err := conn.QueryContext(ctx, `
+SELECT snap.seq, snap.cut
+FROM events AS snap
+WHERE snap.run_id=?1 AND snap.seq>?2 AND snap.seq<=?3 AND snap.state_after IS NOT NULL
+  AND snap.cut IS NOT (
+    SELECT cut FROM events WHERE run_id=?1 AND seq<=?2 AND state_after IS NOT NULL ORDER BY seq DESC LIMIT 1
+  )
+  AND snap.cut IS NOT (
+    SELECT cut FROM events WHERE run_id=?1 AND seq>snap.seq AND seq<=?3 AND state_after IS NOT NULL ORDER BY seq LIMIT 1
+  )
+ORDER BY snap.seq LIMIT ?4`, id, after, page.Through, limit+1)
+	if err != nil {
+		return page, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if len(page.Cuts) == limit {
+			page.More = true
+			break
+		}
+		var seq, cut int64
+		if err := rows.Scan(&seq, &cut); err != nil {
+			return page, err
+		}
+		page.Cuts = append(page.Cuts, cut)
+		page.After = seq
+	}
+	return page, rows.Err()
 }
 
 // RevisionPage enumerates metadata without the full-snapshot telemetry ceiling.
@@ -313,7 +393,7 @@ func (s *Store) Slot(ctx context.Context) (id, runID string, err error) {
 
 // Slots reports every held admission slot with its owning run.
 func (s *Store) Slots(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT slot_id,run_id FROM slots")
+	rows, err := s.db.QueryContext(ctx, s.slotsQuery())
 	if err != nil {
 		return nil, err
 	}
@@ -327,6 +407,13 @@ func (s *Store) Slots(ctx context.Context) (map[string]string, error) {
 		held[slot] = run
 	}
 	return held, rows.Err()
+}
+
+func (s *Store) slotsQuery() string {
+	if s.info.StorageVersion < 3 {
+		return "SELECT slot_id,slot_run FROM authority WHERE singleton=1 AND (slot_id<>'' OR slot_run<>'')"
+	}
+	return "SELECT slot_id,run_id FROM slots"
 }
 
 // SlotResources reports, for each exclusive resource held now, the admitted
@@ -377,8 +464,15 @@ func (s *Store) SlotWaiters(ctx context.Context) (map[string]int64, error) {
 // SlotCapacity reports how many attempts this authority admits at once.
 func (s *Store) SlotCapacity(ctx context.Context) (int64, error) {
 	var capacity int64
-	err := s.db.QueryRowContext(ctx, "SELECT slot_capacity FROM authority WHERE singleton=1").Scan(&capacity)
+	err := s.db.QueryRowContext(ctx, s.slotCapacityQuery()).Scan(&capacity)
 	return capacity, err
+}
+
+func (s *Store) slotCapacityQuery() string {
+	if s.info.StorageVersion < 3 {
+		return "SELECT 1"
+	}
+	return "SELECT slot_capacity FROM authority WHERE singleton=1"
 }
 
 // packedColumn names the column that records whether a stored document was
@@ -449,11 +543,8 @@ func (s *Store) Verify(ctx context.Context) error {
 		return err
 	}
 	defer conn.Close()
-	return s.verify(ctx, conn)
-}
-
-func (s *Store) verify(ctx context.Context, conn *sql.Conn) error {
-	return s.verifyFrom(ctx, conn, 0)
+	_, err = s.verifyFrom(ctx, conn, 0)
+	return err
 }
 
 // verifyFrom checks everything recorded after a cut. Zero means the whole
@@ -462,14 +553,28 @@ func (s *Store) verify(ctx context.Context, conn *sql.Conn) error {
 // was written since, seeding each affected Run from the last event it already
 // verified, so opening an authority costs its new records rather than its
 // history.
-func (s *Store) verifyFrom(ctx context.Context, conn *sql.Conn, from int64) error {
+func (s *Store) verifyFrom(ctx context.Context, conn *sql.Conn, from int64) (int64, error) {
 	if _, err := conn.ExecContext(ctx, "BEGIN"); err != nil {
-		return err
+		return 0, err
 	}
 	defer conn.ExecContext(context.Background(), "ROLLBACK")
 	if err := storageHeader(ctx, conn); err != nil {
-		return err
+		return 0, err
 	}
+	cut, err := currentCut(ctx, conn)
+	if err != nil {
+		return 0, err
+	}
+	if from < 0 || from > cut {
+		return 0, ErrIntegrity
+	}
+	if err := s.verifyRecords(ctx, conn, from, cut); err != nil {
+		return 0, err
+	}
+	return cut, nil
+}
+
+func (s *Store) verifyRecords(ctx context.Context, conn *sql.Conn, from, cut int64) error {
 	if s.info.StorageVersion >= 10 {
 		if _, _, err := readStorageBudget(ctx, conn, s.softLimitBytes); err != nil {
 			return err
@@ -499,46 +604,43 @@ func (s *Store) verifyFrom(ctx context.Context, conn *sql.Conn, from int64) erro
 	if failed {
 		return ErrIntegrity
 	}
-	last := make(map[string]Snapshot)
-	lastCut := make(map[string]int64)
-	lastSeq := make(map[string]int64)
-	seeded := make(map[string]bool)
-	// seed continues a Run from the last event already verified, so an
-	// incremental check still knows what the new events must follow.
-	seed := func(runID string) error {
-		if from == 0 || seeded[runID] {
-			return nil
-		}
-		seeded[runID] = true
-		var seq, cut int64
-		err := conn.QueryRowContext(ctx, "SELECT seq,cut FROM events WHERE run_id=? AND cut<=? ORDER BY seq DESC LIMIT 1", runID, from).Scan(&seq, &cut)
+	// Keep snapshot identity and journal position without retaining payloads.
+	type verifiedRun struct {
+		sequence, cut        int64
+		snapshotSeq, version int64
+		digest               string
+	}
+	last := make(map[string]verifiedRun)
+	// Seed an affected Run with the last event and snapshot already verified.
+	seed := func(runID string) (verifiedRun, error) {
+		var run verifiedRun
+		err := conn.QueryRowContext(ctx, "SELECT seq,cut FROM events WHERE run_id=? AND cut<=? ORDER BY seq DESC LIMIT 1", runID, from).Scan(&run.sequence, &run.cut)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil
+			return run, nil
 		}
 		if err != nil {
-			return err
+			return run, err
 		}
-		lastSeq[runID], lastCut[runID] = seq, cut
-		var version int64
 		var state json.RawMessage
 		var digest sql.NullString
 		var packed bool
-		err = conn.QueryRowContext(ctx, "SELECT seq,run_version,state_after,state_digest,"+s.packedColumn("state_packed")+" FROM events WHERE run_id=? AND cut<=? AND state_after IS NOT NULL ORDER BY seq DESC LIMIT 1", runID, from).Scan(&seq, &version, scanJSON{&state}, &digest, &packed)
+		err = conn.QueryRowContext(ctx, "SELECT seq,run_version,state_after,state_digest,"+s.packedColumn("state_packed")+" FROM events WHERE run_id=? AND cut<=? AND state_after IS NOT NULL ORDER BY seq DESC LIMIT 1", runID, from).Scan(&run.snapshotSeq, &run.version, scanJSON{&state}, &digest, &packed)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil
+			return run, nil
 		}
 		if err != nil {
-			return err
+			return run, err
 		}
 		if state, err = restore(ctx, conn, state, packed, digest.String); err != nil {
-			return err
+			return run, err
 		}
 		if !digest.Valid || digestBytes(state) != digest.String {
-			return ErrIntegrity
+			return run, ErrIntegrity
 		}
-		last[runID] = Snapshot{RunID: runID, Version: version, EventSeq: seq, Data: state}
-		return nil
+		run.digest = digest.String
+		return run, nil
 	}
+
 	query := "SELECT run_id,seq,run_version,cut,type,schema_version,data,digest,state_after,state_digest," + s.packedColumn("state_packed") + " FROM events ORDER BY run_id,seq"
 	arguments := []any{}
 	if from > 0 {
@@ -565,15 +667,19 @@ func (s *Store) verifyFrom(ctx context.Context, conn *sql.Conn, from int64) erro
 			_ = rows.Close()
 			return fmt.Errorf("%w: %s/%d", ErrIncompatible, e.Type, e.Version)
 		}
-		if err := seed(e.RunID); err != nil {
-			_ = rows.Close()
-			return err
+		previous, seen := last[e.RunID]
+		if from > 0 && !seen {
+			previous, err = seed(e.RunID)
+			if err != nil {
+				_ = rows.Close()
+				return err
+			}
 		}
-		if e.Seq != lastSeq[e.RunID]+1 || e.Cut < lastCut[e.RunID] || !json.Valid(e.Data) || digestBytes(e.Data) != e.Digest {
+		if e.Seq != previous.sequence+1 || e.Cut < previous.cut || !json.Valid(e.Data) || digestBytes(e.Data) != e.Digest {
 			_ = rows.Close()
 			return ErrIntegrity
 		}
-		if e.Cut > lastCut[e.RunID] && lastSeq[e.RunID] != last[e.RunID].EventSeq {
+		if e.Cut > previous.cut && previous.sequence != previous.snapshotSeq {
 			_ = rows.Close()
 			return ErrIntegrity
 		}
@@ -582,22 +688,22 @@ func (s *Store) verifyFrom(ctx context.Context, conn *sql.Conn, from int64) erro
 				_ = rows.Close()
 				return ErrIntegrity
 			}
-			previous := last[e.RunID]
-			if e.RunVersion < previous.Version || e.RunVersion > previous.Version+1 || (previous.Version == 0 && e.RunVersion != 1) {
+			if e.RunVersion < previous.version || e.RunVersion > previous.version+1 || (previous.version == 0 && e.RunVersion != 1) {
 				_ = rows.Close()
 				return ErrIntegrity
 			}
-			last[e.RunID] = Snapshot{RunID: e.RunID, Version: e.RunVersion, EventSeq: e.Seq, Data: e.StateAfter}
+			previous.version, previous.snapshotSeq, previous.digest = e.RunVersion, e.Seq, stateDigest.String
 		}
-		lastSeq[e.RunID], lastCut[e.RunID] = e.Seq, e.Cut
+		previous.sequence, previous.cut = e.Seq, e.Cut
+		last[e.RunID] = previous
 	}
 	err = rows.Err()
 	_ = rows.Close()
 	if err != nil {
 		return err
 	}
-	for runID, seq := range lastSeq {
-		if last[runID].EventSeq != seq {
+	for _, run := range last {
+		if run.snapshotSeq != run.sequence {
 			return ErrIntegrity
 		}
 	}
@@ -610,7 +716,7 @@ func (s *Store) verifyFrom(ctx context.Context, conn *sql.Conn, from int64) erro
 			touched = append(touched, runID)
 		}
 		if len(touched) == 0 {
-			return s.verifyCommands(ctx, conn, from)
+			return s.verifyCommands(ctx, conn, from, cut)
 		}
 		query, arguments = "SELECT run_id,version,event_seq,snapshot,snapshot_digest,"+s.packedColumn("snapshot_packed")+" FROM runs WHERE run_id IN ("+placeholders(len(touched))+")", touched
 	}
@@ -631,7 +737,7 @@ func (s *Store) verifyFrom(ctx context.Context, conn *sql.Conn, from int64) erro
 			return err
 		}
 		e, ok := last[st.RunID]
-		if !ok || st.Version != e.Version || st.EventSeq != e.EventSeq || digestBytes(st.Data) != digest || string(st.Data) != string(e.Data) {
+		if !ok || st.Version != e.version || st.EventSeq != e.snapshotSeq || digest != e.digest || digestBytes(st.Data) != digest {
 			_ = rows.Close()
 			return ErrIntegrity
 		}
@@ -645,11 +751,11 @@ func (s *Store) verifyFrom(ctx context.Context, conn *sql.Conn, from int64) erro
 	if len(last) != 0 {
 		return ErrIntegrity
 	}
-	return s.verifyCommands(ctx, conn, from)
+	return s.verifyCommands(ctx, conn, from, cut)
 }
 
 // verifyCommands checks the receipts and authority records of one cut range.
-func (s *Store) verifyCommands(ctx context.Context, conn *sql.Conn, from int64) error {
+func (s *Store) verifyCommands(ctx context.Context, conn *sql.Conn, from, cut int64) error {
 	query, arguments := "SELECT actor,command_id,run_id,digest,cut,receipt,receipt_digest FROM commands", []any(nil)
 	if from > 0 {
 		query, arguments = "SELECT actor,command_id,run_id,digest,cut,receipt,receipt_digest FROM commands WHERE cut>?", []any{from}
@@ -757,10 +863,7 @@ func (s *Store) verifyCommands(ctx context.Context, conn *sql.Conn, from int64) 
 	if err != nil {
 		return err
 	}
-	var cut, maxCut, capacity int64
-	if err := conn.QueryRowContext(ctx, "SELECT cut,slot_capacity FROM authority WHERE singleton=1").Scan(&cut, &capacity); err != nil {
-		return err
-	}
+	var maxCut int64
 	maxCutSQL := "SELECT COALESCE(MAX(cut),0) FROM (SELECT cut FROM commands UNION ALL SELECT cut FROM samples)"
 	if s.info.StorageVersion >= 2 {
 		maxCutSQL = "SELECT COALESCE(MAX(cut),0) FROM (SELECT cut FROM commands UNION ALL SELECT cut FROM samples UNION ALL SELECT cut FROM authority_commands)"
@@ -774,7 +877,11 @@ func (s *Store) verifyCommands(ctx context.Context, conn *sql.Conn, from int64) 
 	// Every held slot belongs to a run that exists, and the set never exceeds
 	// the recorded capacity: an over-limit admission would otherwise be a
 	// storage fact nobody noticed.
-	slotRows, err := conn.QueryContext(ctx, "SELECT slot_id,run_id FROM slots")
+	var capacity int64
+	if err := conn.QueryRowContext(ctx, s.slotCapacityQuery()).Scan(&capacity); err != nil {
+		return err
+	}
+	slotRows, err := conn.QueryContext(ctx, s.slotsQuery())
 	if err != nil {
 		return err
 	}
@@ -813,7 +920,7 @@ func (s *Store) verifyCommands(ctx context.Context, conn *sql.Conn, from int64) 
 		}
 	}
 	for _, owner := range owners {
-		if _, err := loadSnapshot(ctx, conn, owner); err != nil {
+		if _, err := loadSnapshotWithPacking(ctx, conn, owner, s.packedColumn("snapshot_packed")); err != nil {
 			return ErrIntegrity
 		}
 	}

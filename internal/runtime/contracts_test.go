@@ -20,20 +20,11 @@ import (
 
 func validatePublic(t *testing.T, name string, value any) error {
 	t.Helper()
-	schema, err := PublicSchema(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest, err := flow.Digest(schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref := flow.Ref{ID: "test:schema/" + name, Version: "1.0.0", Digest: digest}
 	data, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return flow.ValidateSchema(flow.Registry{ref: schema}, ref, data)
+	return ValidatePublicSchema(name, data)
 }
 
 // validateInBundle validates against one named bundle. A contract name such as
@@ -52,16 +43,11 @@ func validateInBundle(t *testing.T, content []byte, name string, value any) erro
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest, err := flow.Digest(schema)
-	if err != nil {
-		t.Fatal(err)
-	}
 	data, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pinned := flow.Ref{ID: "test:schema/" + name, Version: "1.0.0", Digest: digest}
-	return flow.ValidateSchema(flow.Registry{pinned: schema}, pinned, data)
+	return flow.ValidateEmbeddedSchema(schema, data)
 }
 
 func TestPublicSchemasMatchActualReadViewsAndRejectExtensions(t *testing.T) {

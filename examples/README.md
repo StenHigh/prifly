@@ -67,6 +67,8 @@
 | `parallel` | `kind: parallel` с `branches` и `join` | workflow |
 | `map` | `kind: map` с запечатанной коллекцией | workflow |
 | `wait` | `kind: wait` с корреляцией | workflow |
+| `epic_orchestration` | Явный граф `epic-plan/1` и совместимый хост `epic-host/1` | [Граф эпика](authoring/epic-plan-guide.md) |
+| `epic_resource_wait` | Ресурсы стадий в `extend.yaml` и работающий хост связанного Run | [Ожидание ресурса](authoring/epic-plan-guide.md#ожидание-ресурса) |
 | `schedule` | `schedule` у ожидания; отдельной публичной команды schedule в этой сборке нет | workflow |
 | `live_guards` | объявляется при создании Run, не в графе | — |
 | `reported_cost` | `reported_costs` в отчёте хоста | — |
@@ -85,6 +87,7 @@
 | `run_fork` | `prifly run fork` | — |
 | `workspace_modes` | `workspace: worktree|checkout` в профиле проекта | project-profile |
 | `workspace_tree_artifacts` | `workspace_trees` с `output_port` | step |
+| `git_diff_artifacts` | выходы `diff` и `step_diff` со схемой `core:schema/git-diff@1.0.0` у assisted шага | step |
 | `decision_catalog` | `decisions` пакета; ответы проекта — `answers` | extension |
 | `neutral_start` | `project start` без RunBrief | project-profile |
 | `execution_bindings` | `execution_bindings` в корне пакета | execution-bindings |

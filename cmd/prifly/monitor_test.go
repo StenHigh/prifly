@@ -21,6 +21,11 @@ func TestMonitorServesDesignAssets(t *testing.T) {
 		body              []byte
 	}{
 		{"/monitor-theme.js", "text/javascript; charset=utf-8", monitorThemeJS},
+		{"/monitor-graph.js", "text/javascript; charset=utf-8", monitorGraphJS},
+		{"/monitor-history.js", "text/javascript; charset=utf-8", monitorHistoryJS},
+		{"/monitor-history.css", "text/css; charset=utf-8", monitorHistoryCSS},
+		{"/monitor-artifacts.js", "text/javascript; charset=utf-8", monitorArtifactsJS},
+		{"/monitor-artifacts.css", "text/css; charset=utf-8", monitorArtifactsCSS},
 		{"/monitor-logo.jpg", "image/jpeg", assets.MonitorLogo},
 		{"/monitor-hero.jpg", "image/jpeg", assets.MonitorHero},
 	} {
@@ -33,7 +38,7 @@ func TestMonitorServesDesignAssets(t *testing.T) {
 	if theme, css := bytes.Index(monitorPage, []byte("/monitor-theme.js")), bytes.Index(monitorPage, []byte("/monitor.css")); theme < 0 || css < theme {
 		t.Fatal("theme must load before the stylesheet")
 	}
-	for _, required := range []string{`id="theme"`, `src="/monitor-logo.jpg"`, `<h1 id="runs-title">Pri-Fly`, `url('/monitor-hero.jpg')`} {
+	for _, required := range []string{`id="theme"`, `src="/monitor-logo.jpg"`, `<h1 id="runs-title" tabindex="-1">Прогоны</h1>`} {
 		if !bytes.Contains(monitorPage, []byte(required)) && !bytes.Contains(monitorCSS, []byte(required)) {
 			t.Fatalf("design binding missing: %s", required)
 		}

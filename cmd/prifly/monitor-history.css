@@ -1,0 +1,22 @@
+.history-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;padding:.5rem .75rem;border:1px solid var(--line);border-radius:.4rem;background:var(--panel);color:var(--ink)}
+.history-controls>b,.history-controls>output{font-size:.85rem}
+.history-controls>output{color:var(--muted);font-variant-numeric:tabular-nums}
+.history-controls>input{flex:1 1 8rem;width:8rem;min-width:4rem;max-width:100%;accent-color:var(--accent)}
+.history-controls button{min-height:2rem}
+.history-controls button[data-h="prev"],.history-controls button[data-h="next"]{width:2rem;padding:0;font-size:1.2rem}
+#run-timeline{container-type:inline-size}
+.timeline-axis,.timeline-row{display:grid;grid-template-columns:minmax(8rem,1.05fr) minmax(6rem,2.2fr) minmax(6.3rem,.6fr);gap:1rem;align-items:center}
+.timeline-axis{color:var(--muted);font-size:.8rem;padding:.6rem .75rem;border-bottom:1px solid var(--line)}
+.timeline-axis>div{display:flex;justify-content:space-between;gap:.4rem}
+.timeline-axis time{min-width:0;overflow-wrap:anywhere}
+.timeline-axis time:last-child{text-align:end}
+.timeline-row{padding:.5rem .75rem;color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line)}
+.timeline-row:hover,.timeline-row:focus-visible{background:var(--tint)}
+.timeline-row strong,.timeline-row small{display:block;overflow-wrap:anywhere}
+.timeline-row small,.timeline-duration{color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums}
+.timeline-track{position:relative;min-width:0;height:1.1rem;border-inline:1px solid var(--line);background:repeating-linear-gradient(to right,transparent 0,transparent calc(25% - 1px),var(--line) calc(25% - 1px),var(--line) 25%);overflow:hidden}
+.timeline-bar{display:block;color:var(--accent);fill:currentColor}
+.timeline-bar line{stroke:currentColor;stroke-width:2}
+.timeline-bar.done{color:var(--good)}.timeline-bar.failed{color:var(--bad)}.timeline-bar.waiting{color:var(--wait)}.timeline-bar.idle{color:var(--muted)}
+@container(max-width:38rem){.timeline-axis,.timeline-row{grid-template-columns:minmax(6rem,1fr) minmax(5rem,1fr);gap:.35rem .6rem}.timeline-axis>span{display:none}.timeline-duration{grid-column:2;grid-row:2}.timeline-row>span:first-child{grid-row:span 2}}
+#detail.loading-history :is(#workflow,#overview-pane,#artifacts-pane,#timeline-pane,#executors-pane,#facts-pane,#journal){visibility:hidden}

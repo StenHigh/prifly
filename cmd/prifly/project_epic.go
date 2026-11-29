@@ -1,0 +1,153 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"time"
+
+	"github.com/stenhigh/prifly/internal/local"
+	prifly "github.com/stenhigh/prifly/internal/runtime"
+)
+
+func (c *cli) projectEpic(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return usageError("project epic requires open, show, command, answer or host")
+	}
+	operation := args[0]
+	flags := flags("project epic " + operation)
+	repository := flags.String("repository", ".", "directory that owns the shared Pri-Fly profile")
+	runID := flags.String("run", "", "coordinator Run")
+	commandID := flags.String("command-id", "", "stable command identity for open")
+	file := flags.String("file", "", "versioned epic plan or command JSON")
+	watch := flags.Bool("watch", false, "continue observing the epic until it settles")
+	adapterPath := flags.String("adapter", "", "absolute executable implementing epic-host/1")
+	allowExecution := flags.Bool("allow-execution", false, "approve the named host adapter executable")
+	if err := parse(flags, args[1:]); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return usageError("project epic takes named flags")
+	}
+	root, err := projectRoot(ctx, *repository)
+	if err != nil {
+		return err
+	}
+	profile, err := readProjectProfile(root)
+	if err != nil {
+		return err
+	}
+	if err := c.projectAuthority(root, profile); err != nil {
+		return err
+	}
+	engine, err := prifly.Open(c.project, operation == "show")
+	if err != nil {
+		return err
+	}
+	defer engine.Close()
+	switch operation {
+	case "show":
+		if *runID == "" {
+			return usageError("epic show requires --run")
+		}
+		view, err := engine.EpicView(ctx, *runID)
+		if err != nil {
+			return err
+		}
+		return c.emit(view)
+	case "open":
+		var plan prifly.EpicPlan
+		if err := readEpicJSON(root, *file, &plan); err != nil {
+			return err
+		}
+		if _, exists := profile.HostSkillsRoots[plan.Host]; !exists {
+			return refusal("epic_host_unsupported", "the host is not declared by the current Project profile")
+		}
+		for _, task := range plan.Tasks {
+			for _, candidate := range task.Launches {
+				launch, exists := profile.Launches[candidate]
+				if !exists || launch.Kind != "workflow" {
+					return refusal("epic_launch_incompatible", "undeclared workflow launch "+candidate)
+				}
+			}
+		}
+		result, err := engine.OpenEpic(ctx, *commandID, plan)
+		return c.emitEpicReceipt(result, err)
+	case "command":
+		var command prifly.EpicCommand
+		if err := readEpicJSON(root, *file, &command); err != nil {
+			return err
+		}
+		result, err := engine.ApplyEpic(ctx, command)
+		return c.emitEpicReceipt(result, err)
+	case "answer":
+		var answer prifly.EpicAnswer
+		if err := readEpicJSON(root, *file, &answer); err != nil {
+			return err
+		}
+		result, err := engine.AnswerEpic(ctx, answer)
+		if err != nil {
+			return err
+		}
+		if result.Receipt.Rejection != nil {
+			return recordedRejection(result.Receipt.Rejection, result.Receipt.ID)
+		}
+		return c.emit(result.Receipt)
+	case "host":
+		if *runID == "" {
+			return usageError("epic host requires --run")
+		}
+		adapter, err := newEpicHostAdapter(*adapterPath, root, *allowExecution)
+		if err != nil {
+			return err
+		}
+		for {
+			view, err := c.tickEpicHost(ctx, engine, *runID, adapter)
+			if err != nil {
+				return err
+			}
+			if !*watch || view.Status == "succeeded" || view.Status == "failed" || view.Status == "cancelled" {
+				return c.emit(view)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+	default:
+		return usageError("project epic requires open, show, command, answer or host")
+	}
+}
+
+func readEpicJSON(root, file string, value any) error {
+	if file == "" {
+		return usageError("an epic plan or command requires --file")
+	}
+	data, err := readFile(projectRequestFile(root, file), prifly.MaxDefinitionBytes)
+	if err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(value); err != nil {
+		return refusal("epic_command_invalid", err.Error())
+	}
+	var second json.RawMessage
+	if err := decoder.Decode(&second); !errors.Is(err, io.EOF) {
+		return refusal("epic_command_invalid", "expected one JSON document")
+	}
+	return nil
+}
+
+func (c *cli) emitEpicReceipt(result local.AuthorityApplyResult, err error) error {
+	if err != nil {
+		return err
+	}
+	if result.Receipt.Rejection != nil {
+		return recordedRejection(result.Receipt.Rejection, result.Receipt.ID)
+	}
+	return c.emit(result.Receipt)
+}

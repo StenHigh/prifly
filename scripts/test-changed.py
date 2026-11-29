@@ -13,6 +13,7 @@ released: `make ci-check`, then `make qualify`.
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 
@@ -28,7 +29,7 @@ READ_BY_PATH = {
 # A change here decides how everything is built or checked.
 RUN_ALL = ("Makefile", "go.mod", "go.sum", ".github/", "scripts/")
 # Read by no test.
-IGNORED = ("openspec/changes/", "README", "AGENTS.md", "CLAUDE.md", "CONTEXT_STATE.md", ".ai-factory/", ".claude/", ".agents/", "assets/", "docs/")
+IGNORED = ("openspec/changes/", "README", "AGENTS.md", "CLAUDE.md", "CONTEXT_STATE.md", ".ai-factory/", ".claude/", ".agents/", "docs/")
 
 
 def run(*args):
@@ -37,9 +38,9 @@ def run(*args):
 
 def changed_files(base):
     merge_base = run("git", "merge-base", base, "HEAD").strip()
-    names = set(run("git", "diff", "--name-only", merge_base).split())
-    names |= set(run("git", "ls-files", "--others", "--exclude-standard").split())
-    return sorted(names)
+    changed = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", merge_base])
+    untracked = subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "-z"])
+    return sorted({os.fsdecode(name) for name in (changed + untracked).split(b"\0") if name})
 
 
 def packages(go="go"):
@@ -53,20 +54,31 @@ def packages(go="go"):
             break
         pkg, index = decoder.raw_decode(out, index)
         imports = set(pkg.get("Imports", [])) | set(pkg.get("TestImports", [])) | set(pkg.get("XTestImports", []))
-        result[pkg["ImportPath"]] = {"dir": pkg["Dir"], "imports": imports}
+        embeds = {name for field in ("EmbedFiles", "TestEmbedFiles", "XTestEmbedFiles") for name in pkg.get(field, [])}
+        result[pkg["ImportPath"]] = {"dir": pkg["Dir"], "imports": imports, "embeds": embeds}
     return result
 
 
 def choose(files, graph, root, report=lambda *_: None):
     """The go test command and extra steps for these changed files."""
     by_dir = {info["dir"][len(root) + 1:]: path for path, info in graph.items()}
+    embed_owners = {}
+    for path, info in graph.items():
+        for name in info.get("embeds", ()):
+            relative = os.path.relpath(os.path.join(info["dir"], name), root)
+            embed_owners.setdefault(relative, set()).add(path)
     selected, reasons, extra, everything = set(), {}, [], None
 
+    ui_suites = set()
     for name in files:
         if name.startswith(RUN_ALL) or name in RUN_ALL:
             everything = name
             continue
-        if name.startswith(IGNORED):
+        owners = embed_owners.get(name, ())
+        for owner in owners:
+            selected.add(owner)
+            reasons.setdefault(owner, name)
+        if not owners and name.startswith(IGNORED):
             continue
         directory = name.rsplit("/", 1)[0] if "/" in name else ""
         if directory in by_dir:
@@ -75,10 +87,14 @@ def choose(files, graph, root, report=lambda *_: None):
             if name.endswith("_test.go"):
                 selected.add(MODULE + "/internal/testguard")
                 reasons.setdefault(MODULE + "/internal/testguard", name)
-            if name.startswith("cmd/prifly/monitor") and not name.endswith(".go"):
-                extra.append(["node", "cmd/prifly/monitor_ui_test.cjs"])
+            if not name.endswith(".go"):
+                for family in ("monitor", "light"):
+                    if name.startswith(f"cmd/prifly/{family}"):
+                        ui_suites.add(family)
+                if name == "cmd/prifly/monitor-theme.js":
+                    ui_suites.add("light")
             continue
-        matched = False
+        matched = bool(owners)
         for prefix, targets in READ_BY_PATH.items():
             if name.startswith(prefix):
                 matched = True
@@ -92,6 +108,7 @@ def choose(files, graph, root, report=lambda *_: None):
             everything = everything or name
 
     if everything:
+        ui_suites.update(("monitor", "light"))
         report(f"test-changed: {everything} decides how everything is built or checked -> all packages")
         command = ["go", "test", "./..."]
     else:
@@ -112,6 +129,7 @@ def choose(files, graph, root, report=lambda *_: None):
             return None, []
         command = ["go", "test"] + ["./" + path[len(MODULE) + 1:] for path in sorted(closure)] if closure else []
 
+    extra.extend(["node", f"cmd/prifly/{family}_ui_test.cjs"] for family in sorted(ui_suites))
     return command, extra
 
 

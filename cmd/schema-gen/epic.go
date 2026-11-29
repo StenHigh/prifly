@@ -1,0 +1,106 @@
+package main
+
+import (
+	"encoding/json"
+	"reflect"
+	"slices"
+
+	"github.com/stenhigh/prifly/internal/projectwire"
+	prifly "github.com/stenhigh/prifly/internal/runtime"
+)
+
+func epicOrchestrationSchema() ([]byte, error) {
+	base, err := prifly.PublicSchema("ProjectLaunchSummaryV10")
+	if err != nil {
+		return nil, err
+	}
+	var bundle map[string]any
+	if err := json.Unmarshal(base, &bundle); err != nil {
+		return nil, err
+	}
+	defs := bundle["$defs"].(map[string]any)
+	g := generator{defs: defs}
+	roots := map[string]reflect.Type{
+		"EpicPlanV1":         reflect.TypeFor[prifly.EpicPlan](),
+		"EpicStateV1":        reflect.TypeFor[prifly.Epic](),
+		"EpicReadV1":         reflect.TypeFor[prifly.EpicView](),
+		"EpicCommandV1":      reflect.TypeFor[prifly.EpicCommand](),
+		"EpicAnswerV1":       reflect.TypeFor[prifly.EpicAnswer](),
+		"EpicHostRequestV1":  reflect.TypeFor[prifly.EpicHostRequest](),
+		"EpicHostReplyV1":    reflect.TypeFor[prifly.EpicHostReply](),
+		"EpicResourceWaitV1": reflect.TypeFor[prifly.EpicResourceWait](),
+		"EpicRunBindingV1":   reflect.TypeFor[prifly.EpicRunBinding](),
+		"EpicLaunchReplayV1": reflect.TypeFor[projectwire.EpicLaunchReplay](),
+		"EpicLaunchReviewV1": reflect.TypeFor[projectwire.EpicLaunchReview](),
+	}
+	names := make([]string, 0, len(roots)+2)
+	for name, typ := range roots {
+		defs[name] = g.schema(typ)
+		names = append(names, name)
+	}
+	for name, version := range map[string]string{
+		"runtime_EpicPlan":             prifly.EpicPlanVersion,
+		"runtime_Epic":                 prifly.EpicStateVersion,
+		"runtime_EpicView":             prifly.EpicReadVersion,
+		"runtime_EpicCommand":          prifly.EpicCommandVersion,
+		"runtime_EpicAnswer":           prifly.EpicAnswerVersion,
+		"runtime_EpicHostRequest":      prifly.EpicHostVersion,
+		"runtime_EpicHostReply":        prifly.EpicHostVersion,
+		"runtime_EpicResourceWait":     prifly.EpicResourceWaitVersion,
+		"projectwire_EpicLaunchReplay": "epic-launch-replay/1",
+	} {
+		g.property(name, "schema_version", map[string]any{"const": version})
+	}
+	g.property("projectwire_LaunchSummary", "schema_version", map[string]any{"const": "project-launch-summary/11"})
+	g.property("projectwire_LaunchSummary", "epic_task", map[string]any{"$ref": "#/$defs/EpicLaunchReviewV1"})
+	summary := defs["projectwire_LaunchSummary"].(map[string]any)
+	summary["required"] = epicContractFields(summary["required"].([]any), "epic_task")
+	g.property("projectwire_StartResult", "schema_version", map[string]any{"const": "project-start/11"})
+	g.property("projectwire_StartResult", "launch_summary", map[string]any{"$ref": "#/$defs/ProjectLaunchSummaryV11"})
+	start := defs["projectwire_StartResult"].(map[string]any)
+	start["required"] = epicContractFields(start["required"].([]any), "launch_summary")
+	if err := includeEpicRunViews(defs, start); err != nil {
+		return nil, err
+	}
+	defs["ProjectLaunchSummaryV11"] = map[string]any{"$ref": "#/$defs/projectwire_LaunchSummary"}
+	defs["ProjectStartV11"] = map[string]any{"$ref": "#/$defs/projectwire_StartResult"}
+	names = append(names, "ProjectLaunchSummaryV11", "ProjectStartV11")
+	slices.Sort(names)
+	bundle["$id"], bundle["title"], bundle["x-prifly-contracts"] = "urn:prifly:epic-orchestration:1", "Pri-Fly epic orchestration", names
+	delete(bundle, "$ref")
+	pruneMigrationDefinitions(bundle)
+	return schemaBytes(bundle)
+}
+
+func includeEpicRunViews(defs map[string]any, start map[string]any) error {
+	previous, err := prifly.PublicSchema("ProjectStartV8")
+	if err != nil {
+		return err
+	}
+	var document struct {
+		Definitions map[string]any `json:"$defs"`
+	}
+	if err := json.Unmarshal(previous, &document); err != nil {
+		return err
+	}
+	for name, definition := range document.Definitions {
+		if _, exists := defs[name]; !exists {
+			defs[name] = definition
+		}
+	}
+	previousStart := document.Definitions["projectwire_StartResult"].(map[string]any)
+	previousRunView := previousStart["properties"].(map[string]any)["run"]
+	properties := start["properties"].(map[string]any)
+	properties["run"] = map[string]any{"oneOf": []any{previousRunView, properties["run"]}}
+	return nil
+}
+
+func epicContractFields(fields []any, mandatory string) []any {
+	fields = slices.DeleteFunc(fields, func(field any) bool {
+		return field == "schema_migration" || field == "schema_migration_choice"
+	})
+	if !slices.Contains(fields, any(mandatory)) {
+		fields = append(fields, mandatory)
+	}
+	return fields
+}

@@ -217,3 +217,54 @@ func FuzzValidateJSON(f *testing.F) {
 		}
 	})
 }
+
+func TestSchemaBudgetIncludesRefSiblingsAndScopedReferences(t *testing.T) {
+	t.Parallel()
+	defs := map[string]any{"base": map[string]any{"type": "integer"}}
+	for i := range 21 {
+		previous := "#/$defs/base"
+		if i > 0 {
+			previous = fmt.Sprintf("#/$defs/n%d", i-1)
+		}
+		ref := map[string]any{"$ref": previous}
+		defs[fmt.Sprintf("n%d", i)] = map[string]any{"allOf": []any{ref, ref}}
+	}
+	defs["expensive"] = map[string]any{"$anchor": "expensive", "$ref": "#/$defs/n20"}
+	for name, document := range map[string]any{
+		"siblings": map[string]any{
+			"$defs": defs, "$ref": "#/$defs/base", "allOf": []any{map[string]any{"$ref": "#/$defs/n20"}},
+		},
+		"named anchor": map[string]any{
+			"$defs": defs, "$ref": "#expensive",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			entry, err := compiledSchema(encoded(t, document))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if entry.evaluationBound < maxInProcessEvaluations {
+				t.Fatal("validation exceeded the evaluation budget and must use the helper")
+			}
+		})
+	}
+}
+
+func TestEmbeddedSchemaValidatesRecursiveShapeWithoutWorker(t *testing.T) {
+	t.Parallel()
+	schema := []byte(`{
+		"type":"object",
+		"required":["number"],
+		"properties":{"number":{"type":"integer"},"child":{"$ref":"#"}}
+	}`)
+	valid := []byte(`{"number":1,"child":{"number":2}}`)
+	invalid := []byte(`{"number":1,"child":{"number":"two"}}`)
+	if err, answered := checkSchemaInProcess(schema, valid, false); answered || err != nil {
+		t.Fatalf("recursive authored schema should still use the helper: answered %t, %v", answered, err)
+	}
+	if err := ValidateEmbeddedSchema(schema, valid); err != nil {
+		t.Fatalf("embedded schema refused a valid payload: %v", err)
+	}
+	expectProblem(t, ValidateEmbeddedSchema(schema, invalid), "schema_invalid")
+	expectProblem(t, ValidateEmbeddedSchema(schema, nil), "invalid_json")
+}

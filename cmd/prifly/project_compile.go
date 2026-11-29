@@ -218,6 +218,9 @@ func (c *cli) projectCompile(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if *explain && source.Composition == nil {
+		return refusal("project_composition_marker_required", "--explain requires a composed workflow")
+	}
 	for name := range compiledValues {
 		if source.CompileParameterNames[name] {
 			return refusal("project_compile_parameter_invalid", name+": use project/compile-values.yaml for a declared compile parameter")
@@ -257,13 +260,10 @@ func (c *cli) projectCompile(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	complete = true
 	if *explain {
-		if result.Composition == nil {
-			return refusal("project_composition_marker_required", "--explain requires a composed workflow")
-		}
 		result.Explanation = projectCompositionExplain(source, options, result.Components)
 	}
+	complete = true
 	return c.emit(result)
 }
 
