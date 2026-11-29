@@ -79,41 +79,49 @@ func readProjectLocalExecutionAll(root string) ([]byte, projectLocalSettings, er
 	if err != nil {
 		return nil, projectLocalSettings{}, refusal("project_local_invalid", "local.yaml must be a bounded regular file, not a symlink")
 	}
+	settings, err := parseProjectLocalExecution(root, data)
+	if err != nil {
+		return nil, projectLocalSettings{}, err
+	}
+	return data, settings, nil
+}
+
+func parseProjectLocalExecution(root string, data []byte) (projectLocalSettings, error) {
 	value, err := flow.Parse(data, "yaml")
 	if err != nil {
-		return nil, projectLocalSettings{}, refusal("project_local_invalid", err.Error())
+		return projectLocalSettings{}, refusal("project_local_invalid", err.Error())
 	}
 	object, ok := value.(map[string]any)
 	if !ok {
-		return nil, projectLocalSettings{}, refusal("project_local_invalid", "local.yaml must be an object")
+		return projectLocalSettings{}, refusal("project_local_invalid", "local.yaml must be an object")
 	}
 	for _, key := range []string{"authority_root", "prifly_executable"} {
 		path, ok := object[key].(string)
 		if !ok || !filepath.IsAbs(path) {
-			return nil, projectLocalSettings{}, refusal("project_local_invalid", key+" must be an absolute path")
+			return projectLocalSettings{}, refusal("project_local_invalid", key+" must be an absolute path")
 		}
 	}
 	authority, err := canonicalProjectPath(object["authority_root"].(string))
 	if err != nil {
-		return nil, projectLocalSettings{}, err
+		return projectLocalSettings{}, err
 	}
 	project, err := canonicalProjectPath(root)
 	if err != nil {
-		return nil, projectLocalSettings{}, err
+		return projectLocalSettings{}, err
 	}
 	if projectPathsOverlap(project, authority) {
-		return nil, projectLocalSettings{}, refusal("unsafe_authority_root", "local authority data must be outside the project")
+		return projectLocalSettings{}, refusal("unsafe_authority_root", "local authority data must be outside the project")
 	}
 	executables := make(map[string]string)
 	if raw, exists := object["executables"]; exists {
 		mapping, ok := raw.(map[string]any)
 		if !ok {
-			return nil, projectLocalSettings{}, refusal("project_local_invalid", "executables must be an object")
+			return projectLocalSettings{}, refusal("project_local_invalid", "executables must be an object")
 		}
 		for name, rawPath := range mapping {
 			path, ok := rawPath.(string)
 			if !projectLaunchID(name) || !ok || !filepath.IsAbs(path) {
-				return nil, projectLocalSettings{}, refusal("project_local_invalid", "executables must map simple names to absolute paths")
+				return projectLocalSettings{}, refusal("project_local_invalid", "executables must map simple names to absolute paths")
 			}
 			executables[name] = path
 		}
@@ -122,12 +130,12 @@ func readProjectLocalExecutionAll(root string) ([]byte, projectLocalSettings, er
 	if raw, exists := object["environment"]; exists {
 		mapping, ok := raw.(map[string]any)
 		if !ok {
-			return nil, projectLocalSettings{}, refusal("project_local_invalid", "environment must be an object")
+			return projectLocalSettings{}, refusal("project_local_invalid", "environment must be an object")
 		}
 		for name, rawValue := range mapping {
 			value, ok := rawValue.(string)
 			if !ok || name == "" || strings.ContainsAny(name, "=\x00") || strings.HasPrefix(name, "PRIFLY_") {
-				return nil, projectLocalSettings{}, refusal("project_local_invalid", "environment must map names to strings; PRIFLY_ names are the engine's")
+				return projectLocalSettings{}, refusal("project_local_invalid", "environment must map names to strings; PRIFLY_ names are the engine's")
 			}
 			environment[name] = value
 		}
@@ -136,21 +144,21 @@ func readProjectLocalExecutionAll(root string) ([]byte, projectLocalSettings, er
 	if raw, exists := object["environment_from"]; exists {
 		mapping, ok := raw.(map[string]any)
 		if !ok {
-			return nil, projectLocalSettings{}, refusal("project_local_invalid", "environment_from must be an object")
+			return projectLocalSettings{}, refusal("project_local_invalid", "environment_from must be an object")
 		}
 		for name, rawSource := range mapping {
 			fields, ok := rawSource.(map[string]any)
 			if !ok || name == "" || strings.ContainsAny(name, "=\x00") || strings.HasPrefix(name, "PRIFLY_") {
-				return nil, projectLocalSettings{}, refusal("project_local_invalid", "environment_from maps a name to one source object; PRIFLY_ names are the engine's")
+				return projectLocalSettings{}, refusal("project_local_invalid", "environment_from maps a name to one source object; PRIFLY_ names are the engine's")
 			}
 			if _, literal := environment[name]; literal {
-				return nil, projectLocalSettings{}, refusal("project_local_invalid", name+" is given both a value and a source; keep one")
+				return projectLocalSettings{}, refusal("project_local_invalid", name+" is given both a value and a source; keep one")
 			}
 			source := prifly.EnvironmentSource{}
 			for key, rawValue := range fields {
 				text, ok := rawValue.(string)
 				if !ok {
-					return nil, projectLocalSettings{}, refusal("project_local_invalid", "environment_from fields are strings")
+					return projectLocalSettings{}, refusal("project_local_invalid", "environment_from fields are strings")
 				}
 				switch key {
 				case "env":
@@ -162,13 +170,13 @@ func readProjectLocalExecutionAll(root string) ([]byte, projectLocalSettings, er
 				case "key":
 					source.Key = text
 				default:
-					return nil, projectLocalSettings{}, refusal("project_local_invalid", "environment_from has unknown field "+key)
+					return projectLocalSettings{}, refusal("project_local_invalid", "environment_from has unknown field "+key)
 				}
 			}
 			// A hand-edited file is checked here, once, rather than at the
 			// start of a Run that has already claimed a workspace.
 			if err := prifly.ValidateEnvironmentSource(source); err != nil {
-				return nil, projectLocalSettings{}, refusal("project_local_invalid", "environment_from "+name+": "+err.Error())
+				return projectLocalSettings{}, refusal("project_local_invalid", "environment_from "+name+": "+err.Error())
 			}
 			sources[name] = source
 		}
@@ -177,7 +185,7 @@ func readProjectLocalExecutionAll(root string) ([]byte, projectLocalSettings, er
 	if raw, exists := object["model_profiles"]; exists {
 		parsed, err := projectReadModelProfiles(raw)
 		if err != nil {
-			return nil, projectLocalSettings{}, err
+			return projectLocalSettings{}, err
 		}
 		profiles = parsed
 	}
@@ -185,13 +193,37 @@ func readProjectLocalExecutionAll(root string) ([]byte, projectLocalSettings, er
 	if raw, exists := object["resources"]; exists {
 		parsed, err := projectReadResources(raw, true)
 		if err != nil {
-			return nil, projectLocalSettings{}, err
+			return projectLocalSettings{}, err
 		}
 		for name, resource := range parsed {
 			limits[name] = resource.Limit
 		}
 	}
-	return data, projectLocalSettings{Authority: authority, Executables: executables, Environment: environment, EnvironmentFrom: sources, ModelProfiles: profiles, ResourceLimits: limits}, nil
+	return projectLocalSettings{Authority: authority, Executables: executables, Environment: environment, EnvironmentFrom: sources, ModelProfiles: profiles, ResourceLimits: limits}, nil
+}
+
+// Validate the full settings before publishing any part of the edit.
+func (c *cli) replaceProjectLocal(root string, data []byte) (projectLocalSettings, error) {
+	settings, err := parseProjectLocalExecution(root, data)
+	if err != nil {
+		return projectLocalSettings{}, err
+	}
+	path := filepath.Join(root, ".prifly", "local.yaml")
+	info, err := os.Lstat(path)
+	if err != nil {
+		return projectLocalSettings{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return projectLocalSettings{}, refusal("project_local_invalid", "local.yaml must be a regular file")
+	}
+	mode := info.Mode().Perm()
+	if err := replaceProjectFile(path, data, mode); err != nil {
+		return projectLocalSettings{}, err
+	}
+	if c.format == "text" && os.Getenv("LOG_LEVEL") == "debug" {
+		fmt.Fprintf(c.errout, "[FIX] validated and replaced local.yaml with permissions %04o\n", mode)
+	}
+	return settings, nil
 }
 
 // projectParseEnvironmentSource reads one NAME=SOURCE argument. The forms are
@@ -405,10 +437,7 @@ func (c *cli) projectLocalAllowExecutables(root string, current []byte, executab
 	if err := encoder.Close(); err != nil {
 		return err
 	}
-	if err := replaceProjectRunner(filepath.Join(root, ".prifly", "local.yaml"), buffer.String()); err != nil {
-		return err
-	}
-	_, settings, err := readProjectLocalExecutionAll(root)
+	settings, err := c.replaceProjectLocal(root, buffer.Bytes())
 	if err != nil {
 		return err
 	}
@@ -418,7 +447,7 @@ func (c *cli) projectLocalAllowExecutables(root string, current []byte, executab
 	for name, source := range settings.EnvironmentFrom {
 		sources[name] = source.Place()
 	}
-	// Both halves are read from the file, not from this call's arguments: a
+	// Both halves come from the validated document: a
 	// receipt that printed only what was passed read as "the rest is gone"
 	// after a call that touched one of them.
 	// A Run seals the environment of its programs when it starts, so a change
