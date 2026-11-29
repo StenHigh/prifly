@@ -123,6 +123,13 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		return usageError("project continuation or recovery requires --expected-launch-digest from --prepare")
 	}
 	epicSelected := *epicID != "" || *epicTask != "" || *epicChat != ""
+	var chatURL string
+	if !epicSelected {
+		chatURL = hostRunChatURL(*host)
+		if chatURL != "" && !prifly.ValidRunChatURL(chatURL) {
+			return refusal("run_chat_url_invalid", "expected an HTTPS chat URL or a Codex thread link")
+		}
+	}
 	if epicSelected && (*epicID == "" || *epicTask == "" || *epicChat == "" || *host == "" || queueFlags.present() || continuation || recovering) {
 		return usageError("epic launches require --epic-run, --epic-task, --epic-chat and --host together")
 	}
@@ -1170,6 +1177,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	startOptions.WorkspaceClaim = claim
 	startOptions.QueueTask = queueBinding
 	startOptions.EpicTask = epicBinding
+	startOptions.ChatURL = chatURL
 	if neutral {
 		startOptions.SchemaVersion, startOptions.ExecutionBindings = "2", execution
 		startOptions.Inputs, startOptions.InputValues = nil, inputValues

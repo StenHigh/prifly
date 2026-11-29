@@ -196,27 +196,99 @@ def items_in_chat(client, chat):
             if error.code == -32601 and thread.get("preview") == "" and thread["status"]["type"] == "idle":
                 return
             raise
-        for entry in page["data"]:
-            yield entry["item"]
+        while True:
+            for entry in page["data"]:
+                yield entry["item"]
+            cursor = page.get("nextCursor")
+            if not cursor:
+                break
+            page = client.call("thread/items/list", {"threadId": chat, "limit": 100,
+                               "sortDirection": "desc", "cursor": cursor})
         return
     thread = client.call("thread/read", {"threadId": chat, "includeTurns": True})["thread"]
     for turn in reversed(thread["turns"]):
         yield from reversed(turn["items"])
 
 
+def monitor_delivery(task, chat, participant):
+    raw = os.environ.get("PRIFLY_EPIC_MONITOR_ANSWER")
+    if not raw:
+        return None
+    delivery = json.loads(raw)
+    answer = delivery["decision"]
+    pending = task["pending_decision"]
+    if (delivery["chat_id"] != chat or participant not in delivery["answerers"]
+            or answer["schema_version"] != "decision-answer/1"
+            or answer["request_digest"] != task["pending_decision_digest"]
+            or answer["expected_run_version"] != task["run_version"]
+            or any(answer[k] != pending[k] for k in ("run_id", "decision_id", "definition_digest"))):
+        return None
+    return answer
+
+
+def deliver_monitor_answer(client, db, chat, answer):
+    digest, version = answer["request_digest"], answer["expected_run_version"]
+    key = hashlib.sha256(f"monitor-answer\0{chat}\0{digest}\0{version}".encode()).hexdigest()
+    if db.execute("SELECT 1 FROM operations WHERE id=?", (key,)).fetchone():
+        return
+    text = f"/prifly-answer {digest} @{version} " + json.dumps(answer["value"], ensure_ascii=False)
+    params = {"threadId": chat, "clientUserMessageId": key,
+              "input": [{"type": "text", "text": text, "text_elements": []}]}
+    thread = client.call("thread/read", {"threadId": chat})["thread"]
+    if thread["status"]["type"] == "notLoaded":
+        thread = client.call("thread/resume", {"threadId": chat, "excludeTurns": True})["thread"]
+    status = thread["status"]["type"]
+    method = "turn/start"
+    if status == "active":
+        if thread.get("historyMode") == "paginated":
+            turns = client.call("thread/turns/list", {"threadId": chat, "limit": 1, "sortDirection": "desc"})["data"]
+        else:
+            turns = client.call("thread/read", {"threadId": chat, "includeTurns": True})["thread"]["turns"][-1:]
+        if not turns or turns[0]["status"] != "inProgress":
+            return
+        method = "turn/steer"
+        params["expectedTurnId"] = turns[0]["id"]
+    elif status != "idle":
+        return
+    # After an ambiguous transport failure, wait for the actual message.
+    # A second host tick must never publish another copy.
+    if reserve(db, key):
+        try:
+            client.call(method, params)
+        except CodexRPCError as error:
+            # Invalid parameters or an unknown method never started a turn.
+            # An idle tick can use turn/start after an active turn finishes.
+            if error.code in (-32601, -32602):
+                db.execute("DELETE FROM operations WHERE id=?", (key,))
+                db.commit()
+        except (OSError, RuntimeError):
+            # The server may have stored the message before disconnecting.
+            # Keep the reservation and reconcile from history on the next tick.
+            return
+
+
 def read_answer(client, db, view, task, chat, participant):
     decision = task["pending_decision"]
     digest = task["pending_decision_digest"]
     prefix = f"/prifly-answer {digest} "
+    delivery = monitor_delivery(task, chat, participant)
     for item in items_in_chat(client, chat):
         if item["type"] != "userMessage" or len(item["content"]) != 1:
             continue
         content = item["content"][0]
         if content["type"] != "text" or not content["text"].startswith(prefix):
             continue
+        payload = content["text"][len(prefix):]
+        stamped = payload.startswith("@")
+        if stamped:
+            mark, _, payload = payload.partition(" ")
+            if delivery is None or mark != f"@{task['run_version']}":
+                continue
         try:
-            value = json.loads(content["text"][len(prefix):])
+            value = json.loads(payload)
         except ValueError:
+            continue
+        if stamped and json.dumps(value, sort_keys=True) != json.dumps(delivery["value"], sort_keys=True):
             continue
         message_id = hashlib.sha256(f"{prefix}\0{item['id']}".encode()).hexdigest()
         return reply("answered", answer={
@@ -227,6 +299,9 @@ def read_answer(client, db, view, task, chat, participant):
                          "decision_id": decision["decision_id"], "definition_digest": decision["definition_digest"],
                          "request_digest": digest, "expected_run_version": task["run_version"], "value": value},
         })
+    if delivery is not None:
+        deliver_monitor_answer(client, db, chat, delivery)
+        return reply("waiting")
     text = (f"Pri-Fly: Run {decision['run_id']} awaits the decision {decision['decision_id']}. "
             f"Ask the project operator to send a message in this chat with the text `{prefix}<JSON value>`. "
             "Keep the current Run ID. Do not answer the decision yourself.")

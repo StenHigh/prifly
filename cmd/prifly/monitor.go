@@ -174,6 +174,7 @@ func writeMonitorInlineImage(w http.ResponseWriter, data []byte) {
 func monitorMux(catalog *monitorCatalog) http.Handler {
 	mux := http.NewServeMux()
 	monitorMaintenance(mux, catalog)
+	monitorDecisionAnswer(mux, catalog)
 	write := func(w http.ResponseWriter, value any, err error) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -469,7 +470,7 @@ func monitorHost(listen string) func(http.Handler) http.Handler {
 				_ = json.NewEncoder(w).Encode(map[string]string{"error": "this monitor answers only for the address it listens on"})
 				return
 			}
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && r.URL.Path == "/api/maintenance") {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (r.URL.Path == "/api/maintenance" || r.URL.Path == "/api/decision-answer")) {
 				w.Header().Set("Allow", "GET, HEAD")
 				http.Error(w, "read-only monitor", http.StatusMethodNotAllowed)
 				return

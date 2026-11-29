@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stenhigh/prifly/internal/local"
@@ -20,6 +21,10 @@ type epicHostAdapter struct {
 }
 
 func (adapter epicHostAdapter) request(ctx context.Context, request prifly.EpicHostRequest) (prifly.EpicHostReply, error) {
+	return adapter.requestWithAnswer(ctx, request, nil)
+}
+
+func (adapter epicHostAdapter) requestWithAnswer(ctx context.Context, request prifly.EpicHostRequest, delivery *prifly.MonitorAnswerDelivery) (prifly.EpicHostReply, error) {
 	input, err := json.Marshal(request)
 	if err != nil {
 		return prifly.EpicHostReply{}, err
@@ -28,6 +33,20 @@ func (adapter epicHostAdapter) request(ctx context.Context, request prifly.EpicH
 	defer cancel()
 	process := exec.CommandContext(ctx, adapter.executable)
 	process.Dir, process.Stdin = adapter.repository, bytes.NewReader(input)
+	// Only a delivery loaded by the current host tick may reach this adapter.
+	const key = "PRIFLY_EPIC_MONITOR_ANSWER="
+	for _, item := range process.Environ() {
+		if !strings.HasPrefix(item, key) {
+			process.Env = append(process.Env, item)
+		}
+	}
+	if delivery != nil {
+		data, err := json.Marshal(delivery)
+		if err != nil {
+			return prifly.EpicHostReply{}, err
+		}
+		process.Env = append(process.Env, key+string(data))
+	}
 	// Collect only the promised small protocol reply. Ordinary diagnostics
 	// must stay on stderr, where they cannot become authority input.
 	var output boundedEpicReply
@@ -100,7 +119,11 @@ func (c *cli) tickEpicHost(ctx context.Context, engine *prifly.Engine, runID str
 			}
 		}
 		if task.Pending != nil && task.State.Chat != nil && (view.Status == "active" || view.Status == "paused") {
-			answer, err := adapter.request(ctx, prifly.EpicHostRequest{SchemaVersion: prifly.EpicHostVersion, Action: "read-answer", Epic: view, TaskID: task.Definition.ID})
+			delivery, err := engine.EpicMonitorAnswer(ctx, *task)
+			if err != nil {
+				return view, err
+			}
+			answer, err := adapter.requestWithAnswer(ctx, prifly.EpicHostRequest{SchemaVersion: prifly.EpicHostVersion, Action: "read-answer", Epic: view, TaskID: task.Definition.ID}, delivery)
 			if err != nil {
 				return view, err
 			}

@@ -164,7 +164,7 @@ function renderTasks(task) {
  detail.tasks.map(t=>'<tr aria-current="'+(task===t)+'"><th scope="row">'+taskLink(t.definition.id)+'<small class="ep-description">'+esc(t.definition.description)+'</small></th><td data-label="Состояние">'+badge(t.status)+'</td><td data-label="Чат">'+chatState(t)+'</td><td data-label="Run">'+runState(t)+'</td><td data-label="Зависит от" class="ep-dependency-cell">'+taskDependencies(t)+'</td></tr>').join('')+'</tbody></table></div>'+dependencyMap(task);
 }
 function reason(t) {
- if(t.pending_decision) return 'Нужен ответ на запрос '+t.pending_decision.decision_id+'.';
+ if(t.pending_decision) return 'Нужен ответ на запрос '+t.pending_decision.decision_id+'. Откройте вопрос или ответьте в привязанном чате задачи.';
  if(t.resource_wait) return 'Ожидает ресурсы · '+t.resource_wait.resources.map(r=>r.name+' (лимит '+r.limit+')').join(', ');
  if(t.state.wait_reason || t.state.closed_reason) return t.state.wait_reason || t.state.closed_reason;
  if(t.blocked_by?.length) return 'Для продолжения нужны подтверждённые результаты · '+t.blocked_by.join(', ');

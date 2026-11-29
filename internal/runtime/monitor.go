@@ -179,10 +179,14 @@ func (e *Engine) MonitorSummary(ctx context.Context, id string) (RunSummary, err
 // The ordinary public View keeps its existing redaction and wire behavior.
 type MonitorRunView struct {
 	RunView
-	SchemaVersion string                     `json:"schema_version"`
-	ReadVersion   string                     `json:"read_version"`
-	Choices       []ChoiceDecision           `json:"choices"`
-	InputValues   map[string]json.RawMessage `json:"input_values"`
+	ChatURL              string                     `json:"chat_url,omitempty"`
+	EpicTask             bool                       `json:"epic_task,omitempty"`
+	PendingRequestDigest string                     `json:"pending_request_digest,omitempty"`
+	AnswerQueued         bool                       `json:"answer_queued,omitempty"`
+	SchemaVersion        string                     `json:"schema_version"`
+	ReadVersion          string                     `json:"read_version"`
+	Choices              []ChoiceDecision           `json:"choices"`
+	InputValues          map[string]json.RawMessage `json:"input_values"`
 }
 
 func (e *Engine) MonitorView(ctx context.Context, id string) (MonitorRunView, error) {
@@ -246,7 +250,9 @@ func (e *Engine) MonitorViewAt(ctx context.Context, id string, cut int64) (Monit
 			break
 		}
 	}
-	return MonitorRunView{RunView: RunView{SchemaVersion: readVersionFor(r.SchemaVersion, r.Profile), RunVersion: read.Snapshot.Version, EventSequence: read.Snapshot.EventSeq, Cut: read.Cut, AsOf: asOf, DriverLive: live, Run: r, Timing: timing}, Choices: choices, InputValues: inputValues, SchemaVersion: "local-run-monitor/1", ReadVersion: readVersionFor(r.SchemaVersion, r.Profile)}, nil
+	view := MonitorRunView{RunView: RunView{SchemaVersion: readVersionFor(r.SchemaVersion, r.Profile), RunVersion: read.Snapshot.Version, EventSequence: read.Snapshot.EventSeq, Cut: read.Cut, AsOf: asOf, DriverLive: live, Run: r, Timing: timing}, Choices: choices, InputValues: inputValues, SchemaVersion: "local-run-monitor/1", ReadVersion: readVersionFor(r.SchemaVersion, r.Profile)}
+	err = e.monitorChat(ctx, &view, cut == -1)
+	return view, err
 }
 
 func (e *Engine) MonitorAccess(ctx context.Context) error {

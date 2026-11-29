@@ -473,7 +473,7 @@ function questionNotice(run,source,attemptID){
  const href=reasonLink(source,run.id,{action:'facts',question});
  return `<div class="question-notice"><span><b>Нужен ответ${stage?' · '+esc(stage):''}</b> ${esc(title)}</span><a href="${esc(href)}" data-focus="question:${esc(question.decision_attempt)}">Открыть вопрос</a></div>`;
 }
-function decisionDetailsHTML(run,requested,historical=false){
+function decisionDetailsHTML(run,requested,historical=false,epic=false){
  const identity=requested || pendingDecisionTarget(run);
  if(!identity && !run.pending_decision)return '';
  const record=identity && exactDecision(run,identity);
@@ -483,7 +483,7 @@ function decisionDetailsHTML(run,requested,historical=false){
  const status=({pending:'Ожидается ответ',answered:'Ответ записан',closed:'Вопрос закрыт',excluded:'Не применяется'})[record.status] || 'Состояние вопроса не установлено';
  const answer=record.status==='answered'?(choiceTitle(definition,record.value) || JSON.stringify(record.value)):null;
  const channel=record.status==='pending'
-  ? (historical?'Это сохранённый вопрос. Проверьте текущий Run перед ответом.':'Ответьте в чате, который ведёт этот Run, или через команду prifly run decision … answer.')
+  ? (historical?'Это сохранённый вопрос. Проверьте текущий Run перед ответом.':epic?'Выберите ответ ниже или ответьте в привязанном чате задачи. Pri-Fly примет ответ после подтверждения хоста.':'Ответьте ниже или через команду prifly run decision … answer.')
   : '';
  return `<section class="decision-target" id="decision-target" tabindex="-1"><h4>${esc(definition?.title || record.definition_id)}</h4><p><strong>${status}</strong>${answer?' · '+esc(answer):''}</p>${definition?.description?`<p>${esc(definition.description)}</p>`:''}${choices.length?`<p>Варианты ответа</p><ul>${choices.map(choice=>`<li>${esc(choice.title)}</li>`).join('')}</ul>`:''}${channel?`<p class="muted">${esc(channel)}</p>`:''}</section>`;
 }
@@ -1552,8 +1552,87 @@ function currentStages(run){
  const names=values(run.activations).filter(a=>ids.has(a.id) || ['ready','running','waiting'].includes(a.status)).map(a=>a.stage_id).filter(Boolean);
  return [...new Set(names)];
 }
+let answerKey='', sendingKey='', acknowledgedKey='';
+function resetAnswerControls(){
+ answerKey='';sendingKey='';acknowledgedKey='';
+ $('run-answer').reset();$('run-answer').hidden=true;$('answer-status').textContent='';
+}
+function renderChatControls(){
+ const link=$('run-chat'),url=state?.chat_url;
+ if(url){link.href=url;link.removeAttribute('aria-disabled');}
+ else{link.removeAttribute('href');link.setAttribute('aria-disabled','true');}
+ $('run-chat-note').textContent=url?(state.epic_task?'Чат задачи эпика':'Чат этого Run'):state?'Для этого Run адрес чата не записан.':'Загрузка ссылки…';
+ const run=state?.run, pending=run && pendingDecisionTarget(run), requested=decisionRoute(route());
+ const active=tab==='facts' && historyCut===null && pending && state.pending_request_digest &&
+  (!requested || Object.keys(pending).every(k=>requested[k]===pending[k]));
+ const form=$('run-answer'),status=$('answer-status');
+ form.hidden=!active;
+ if(!active){
+  if(answerKey && !pending && run){
+   const previous=JSON.parse(answerKey);
+   const record=(run.decision_ledger||[]).find(r=>r.definition_id===previous[5] && r.attempt_id===previous[6] && r.definition_digest===previous[7]);
+   status.textContent=record?.status==='answered'?'Pri-Fly принял ответ.':'';
+  }else if(tab==='facts' && !pending && !run)status.textContent='';
+  answerKey='';return;
+ }
+ const key=JSON.stringify([source,run.authority_id,run.id,state.run_version,state.pending_request_digest,pending.decision,pending.decision_attempt,pending.decision_digest]);
+ const definition=catalogDecision(run,pending.decision);
+ if(!definition){form.hidden=true;return;}
+ const choices=definition.choices||[], picker=$('answer-choice'),field=$('answer-value');
+ if(key!==answerKey){
+  answerKey=key;status.textContent='';
+  picker.replaceChildren(new Option('Выберите вариант',''),...choices.map(c=>new Option(c.title,c.id)));
+  picker.hidden=!choices.length;picker.required=!!choices.length;
+  field.hidden=!!choices.length;field.required=!choices.length;field.value='';
+  const label=$('answer-label');
+  label.htmlFor=choices.length?'answer-choice':'answer-value';
+  label.textContent=choices.length?'Вариант ответа':definition.value_schema?.type==='string'?'Текст ответа':'Значение в формате JSON';
+ }
+ form.querySelector('fieldset').disabled=selectedRead.stale || !!state.answer_queued || sendingKey===key || acknowledgedKey===key;
+ if(state.answer_queued)status.textContent='Ответ ожидает подтверждения хоста. Пока вопрос открыт, можно ответить в привязанном чате.';
+}
+$('run-answer').onsubmit=async event=>{
+ event.preventDefault();
+ const key=answerKey;
+ if(!key || sendingKey===key || acknowledgedKey===key || selectedRead.stale || state.answer_queued)return;
+ const run=state.run,pending=run.pending_decision,definition=catalogDecision(run,pending.decision_id);
+ const input={source,authority:run.authority_id,answer:{schema_version:'decision-answer/1',run_id:run.id,
+  decision_id:pending.decision_id,definition_digest:pending.definition_digest,request_digest:state.pending_request_digest,expected_run_version:state.run_version}};
+ const status=$('answer-status');
+ if(definition.choices?.length){
+  input.choice_id=$('answer-choice').value;
+  if(!input.choice_id)return;
+ }else{
+  const raw=$('answer-value').value;
+  const value=definition.value_schema?.type==='string'?JSON.stringify(raw):raw;
+  try{JSON.parse(value);}catch{status.textContent='Введите корректное значение JSON.';return;}
+  // Keep the operator's exact JSON number. Parsing and re-encoding it in JS can round it.
+  input.value_json=value;
+ }
+ sendingKey=key;status.textContent='Отправка ответа…';renderChatControls();
+ try{
+  const token=await get('/api/decision-answer-token',{});
+  if(answerKey!==key || selectedRead.stale)return;
+  const response=await fetch(endpoint('/api/decision-answer'),{method:'POST',headers:{'Content-Type':'application/json','X-PriFly-Answer':token.token},body:JSON.stringify(input),signal:AbortSignal.timeout(20000)});
+  const result=await response.json().catch(()=>({}));
+  if(key!==answerKey)return;
+  if(!response.ok){
+   status.textContent=result.code==='object_access_denied'?'У текущего владельца нет права ответить на этот вопрос.':result.code==='decision_wait_expired'?'Время для ответа истекло. Откройте текущее состояние Run.':response.status===403?'Монитор отклонил запрос. Обновите страницу.':
+    result.code==='invalid_decision_answer'?'Проверьте значение ответа.':'Ответ не принят. Проверьте текущий вопрос и состояние Run.'+(result.code?' ('+result.code+')':'');
+  }else{
+   acknowledgedKey=key;
+   status.textContent=result.queued?'Ответ ожидает подтверждения хоста.':'Pri-Fly принял ответ.';
+  }
+ }catch{
+  if(answerKey===key)status.textContent='Связь прервана. Проверьте состояние вопроса перед повторной отправкой.';
+ }finally{
+  if(sendingKey===key)sendingKey='';
+  if(answerKey===key){renderChatControls();schedule();}
+ }
+};
 function renderDetailRead(){
  if(!state)return;
+ renderChatControls();
  const run=state.run,stages=terminalStatuses.includes(state.run.status)?[]:currentStages(state.run);
  const names=stages.slice(0,2).map(esc).join(', ');
  const stageSummary=stages.length?`<p class="run-current-stages"><b>Стадии</b> ${names}${stages.length>2?` · ещё ${stages.length-2}`:''}</p>`:'';
@@ -1597,7 +1676,8 @@ function renderDetail() {
  if(tab==='executors')renderExecutors(run);
  if(tab==='facts'){
   const costs=values(run.attempts).flatMap(a=>(a.reported_costs||[]).map(c=>({attempt_id:a.id,...c})));
-  preserve($('facts'),decisionDetailsHTML(run,decisionRoute(route()),historyCut!==null)+section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
+  preserve($('question'),decisionDetailsHTML(run,decisionRoute(route()),historyCut!==null,state.epic_task));
+  preserve($('facts'),section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
  }
  focusDetailRoute();
 }
@@ -1815,11 +1895,13 @@ function useRoute() {
   $('delete-run').disabled=true;
   $('detail').classList.add('loading-history');
   selected=next;source=nextSource;state=null;stamp='';selectedRead={at:null,stale:false};detailAux.clear();recentKey='';
+  resetAnswerControls();
+  renderChatControls();
   restoreTreeFocus='';
   artifactCache.clear();fileCache.clear();resetEvents('recent');
   renderStepArtifacts(null,null);
   delete $('graph').dataset.graphView;
-  for(const name of ['overview','activity','overview-metadata','recent-rows','tree','node','graph','facts'])preserve($(name),'');
+  for(const name of ['overview','activity','overview-metadata','recent-rows','tree','node','graph','question','facts'])preserve($(name),'');
   $('recent-events').hidden=true;
   $('overview').textContent='Загрузка прогона…';lastMarkup.delete($('overview'));
   $('detail-title').textContent='Загрузка прогона…';$('detail-id').textContent=selected;
@@ -1986,7 +2068,7 @@ function renderReadState(){
 }
 function updateDetail() {
  if(!state)return;
- const version=JSON.stringify([state.taskTitle,state.run_version,state.event_sequence,state.run.settled?null:executionProjection.monitorIntervalEnd(state),state.driver_live,state.capacity,state.progress?.attempts,state.progress?.as_of?.utc,state.output?.attempt_id,state.output?.state,(state.output?.streams||[]).map(x=>x.end_offset),selectedRead.stale,detailAux.has('progress')]);
+ const version=JSON.stringify([state.taskTitle,state.run_version,state.event_sequence,state.answer_queued,state.chat_url,state.run.settled?null:executionProjection.monitorIntervalEnd(state),state.driver_live,state.capacity,state.progress?.attempts,state.progress?.as_of?.utc,state.output?.attempt_id,state.output?.state,(state.output?.streams||[]).map(x=>x.end_offset),selectedRead.stale,detailAux.has('progress')]);
  if(stamp!==version){stamp=version;renderDetail();}
  else renderDetailRead();
  renderReadState();

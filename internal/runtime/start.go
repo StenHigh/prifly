@@ -32,6 +32,8 @@ func startGrantRefs(grantID string) []any {
 }
 
 type StartOptions struct {
+	// ChatURL is navigation metadata supplied by the launch host.
+	ChatURL               string
 	LaunchSchemaMigration *LaunchSchemaMigrationState
 	SavedLaunchReplay     *SavedLaunchSchemaMigrationReplay
 
@@ -702,6 +704,10 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 	if e.ReadOnly {
 		return local.ApplyResult{}, local.ErrReadOnly
 	}
+	chatURL := options.ChatURL
+	if options.EpicTask == nil && chatURL != "" && !ValidRunChatURL(chatURL) {
+		return local.ApplyResult{}, fault("run_chat_url_invalid", "expected an HTTPS chat URL or a Codex thread link")
+	}
 	if options.QueueTask == nil {
 		if err := e.checkUnboundQueueRun(ctx, e.IntendedRunID(options.CommandID)); err != nil {
 			return local.ApplyResult{}, err
@@ -1333,6 +1339,12 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 		}
 		startPayload = map[string]any{"start": startPayload, "epic_task": binding}
 		epicWrites = e.epicAdmissionWrites(*binding, options.CommandID, runID)
+		chatURL, err = e.boundRunChat(ctx, binding)
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+	} else if chatURL != "" {
+		startPayload = map[string]any{"start": startPayload, "chat_url": chatURL}
 	}
 	return e.applyWithReadCut(ctx, ownershipCut, pin, pins, sourcePin, controlMutation, queueGuards, e.owner, options.CommandID, runID, "run.created", startPayload, &zero, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		if blocked != nil {
@@ -1567,6 +1579,9 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 				return local.Change{}, err
 			}
 			pinned, err := canonical(map[string]any{"observation": obs, "state_version": r.SchemaVersion, "package_lock_ref": r.LockRef})
+			if err != nil {
+				return local.Change{}, err
+			}
 			events := []local.EventInput{{Type: "run.created", Version: 1, Data: created}, {Type: "run.context_pinned", Version: 1, Data: pinned}}
 			if provenance != nil {
 				recovered, encodeErr := canonical(map[string]any{"observation": obs, "recovery": provenance})
@@ -1576,7 +1591,20 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 				events = append(events, local.EventInput{Type: "run.recovery_created", Version: 1, Data: recovered})
 			}
 			change.Events = events
-			return change, err
+		}
+		if chatURL != "" {
+			if len(change.Events) == 0 {
+				data, err := canonical(map[string]any{"observation": obs, "status": r.Status})
+				if err != nil {
+					return local.Change{}, err
+				}
+				change.Events = append(change.Events, local.EventInput{Type: "run.created", Version: 1, Data: data})
+			}
+			data, err := canonical(map[string]string{"url": chatURL})
+			if err != nil {
+				return local.Change{}, err
+			}
+			change.Events = append(change.Events, local.EventInput{Type: "run.chat_linked", Version: 1, Data: data})
 		}
 		return change, nil
 	}, epicWrites...)

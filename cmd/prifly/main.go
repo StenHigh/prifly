@@ -850,7 +850,7 @@ func (c *cli) runCommand(ctx context.Context, e *prifly.Engine, args []string) e
 			}
 			refs[port] = ref
 		}
-		result, err := e.Start(ctx, prifly.StartOptions{CommandID: *id, WorkflowFile: *workflow, BriefFile: *brief, Inputs: inputs, InputRefs: refs, GrantID: *grant, SchemaMigrationID: *schemaMigration})
+		result, err := e.Start(ctx, prifly.StartOptions{ChatURL: hostRunChatURL(""), CommandID: *id, WorkflowFile: *workflow, BriefFile: *brief, Inputs: inputs, InputRefs: refs, GrantID: *grant, SchemaMigrationID: *schemaMigration})
 		if err != nil {
 			return err
 		}
