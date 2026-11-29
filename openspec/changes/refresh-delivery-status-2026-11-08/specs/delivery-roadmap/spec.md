@@ -30,10 +30,6 @@ Prerequisites и полные критерии каждого change сохра�
 | Запуск и решения | [`make-project-launch-workflow-neutral`](../../changes/make-project-launch-workflow-neutral/tasks.md) | 23/24 | Generic host guidance и отдельные Codex/Claude UI observations: 3.5 |
 | Продолжение и recovery | [`continue-existing-implementation`](../../changes/continue-existing-implementation/tasks.md) | 12/13 | Реальный Run до terminal quality outcome: 3.3 |
 | Продолжение и recovery | [`retry-failed-stage-with-new-package`](../../changes/retry-failed-stage-with-new-package/tasks.md) | 12/13 | Адресный pilot recovery с доказанным reuse и terminal outcome: 4.3 |
-| Монитор | [`make-monitor-list-human-readable`](../../changes/make-monitor-list-human-readable/tasks.md) | 4/4 | Checklist завершён; archive/sync отдельно |
-| Монитор | [`clarify-run-list-execution-counts`](../../changes/clarify-run-list-execution-counts/tasks.md) | 4/4 | Checklist завершён; archive/sync отдельно |
-| Монитор | [`explain-terminal-partial-runs`](../../changes/explain-terminal-partial-runs/tasks.md) | 4/4 | Checklist завершён; archive/sync отдельно |
-| Монитор | [`show-live-execution-ownership`](../../changes/show-live-execution-ownership/tasks.md) | 5/5 | Checklist завершён; archive/sync отдельно |
 | Монитор | [`observe-running-program-progress`](../../changes/observe-running-program-progress/tasks.md) | 10/11 | Отдельная адаптация SMSPlace tests-worker: 3.3 |
 | Recovery | [`fix-nested-preparation-recovery`](../../changes/fix-nested-preparation-recovery/tasks.md) | 9/9 | Checklist завершён; archive/sync отдельно |
 | Recovery | [`fix-reviewed-cancelled-writer-recovery`](../../changes/fix-reviewed-cancelled-writer-recovery/tasks.md) | 8/8 | Checklist завершён; archive/sync отдельно |
@@ -62,7 +58,12 @@ imports/layers и unified composition — в 0.13.85; открытые пунк�
 - 0.13.91: сохранённый выбор владельца для миграции общих схем конкретного launch и точной сборки; [задачи и границы](../../changes/archive/2026-11-10-remember-launch-schema-migration/tasks.md), [выпуск и проверка опубликованного binary](https://github.com/StenHigh/prifly/releases/tag/v0.13.91). Приёмка частной authority остаётся отдельной операцией владельца.
 Эти срезы не закрывают формальные P1/P2 gates и не являются поставкой новых consumer packages.
 
-Два поставленных изменения монитора перенесены в архив.
+Поставленные изменения монитора перенесены в архив.
+
+- [`make-monitor-list-human-readable`](../../changes/archive/2026-11-29-make-monitor-list-human-readable/tasks.md) — 4/4. Названия задач и проектов в каталоге Run.
+- [`clarify-run-list-execution-counts`](../../changes/archive/2026-11-29-clarify-run-list-execution-counts/tasks.md) — 4/4. Отдельные счётчики созданных шагов, попыток и учёта результатов.
+- [`explain-terminal-partial-runs`](../../changes/archive/2026-11-29-explain-terminal-partial-runs/tasks.md) — 4/4. Причина частичного итога завершённого Run по записанному маршруту.
+- [`show-live-execution-ownership`](../../changes/archive/2026-11-29-show-live-execution-ownership/tasks.md) — 5/5. Роль исполнителя, текущая работа и ожидания в Run.
 
 - [`show-step-artifacts-and-archived-diffs`](../../changes/archive/2026-11-29-show-step-artifacts-and-archived-diffs/tasks.md) — 4/4, Core [0.13.95](https://github.com/StenHigh/prifly/releases/tag/v0.13.95). Входы и выходы попытки, сохранённые diff после очистки рабочего дерева.
 - [`implement-run-monitor-workspace`](../../changes/archive/2026-11-29-implement-run-monitor-workspace/tasks.md) — 14/14, Core [0.13.97](https://github.com/StenHigh/prifly/releases/tag/v0.13.97). Граф, история Run, артефакты и задачи эпиков.
