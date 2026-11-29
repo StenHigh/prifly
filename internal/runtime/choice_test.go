@@ -267,6 +267,15 @@ func TestChoiceDurableSelection(t *testing.T) {
 			if err != nil || len(monitor.Choices) != 1 || monitor.Choices[0].ID != decision.ID {
 				t.Fatal("monitor lost recorded choice", err)
 			}
+			before, err := e.MonitorViewAt(context.Background(), runID, events[0].Cut-1)
+			if err != nil || len(before.Choices) != 0 || before.EventSequence >= events[0].Seq || before.AsOf != before.Run.LastObserved || before.DriverLive {
+				t.Fatalf("monitor did not isolate the historical choice: sequence=%d choices=%d err=%v", before.EventSequence, len(before.Choices), err)
+			}
+			journal, err := e.EventsAt(context.Background(), runID, before.Cut, before.EventSequence, 20)
+			if err != nil || len(journal.Events) != 0 || journal.More {
+				t.Fatalf("monitor journal crossed the snapshot boundary: events=%d err=%v", len(journal.Events), err)
+			}
+
 			if decision.Selection != tc.selection || decision.Route != tc.route || len(decision.Evaluations) != len(tc.results) {
 				t.Fatalf("wrong recorded choice rule/result: %+v", decision)
 			}

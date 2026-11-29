@@ -422,3 +422,64 @@ assert.equal(sameDocument(snapshot(inputPlan),snapshot(sameContent)),true);
 assert.equal(sameDocument(snapshot(inputPlan),snapshot(outputPlan)),false);
 assert.equal(safeArtifactURL('javascript:alert(1)'),'');
 assert.equal(safeArtifactURL('https://gitlab.com/project/-/merge_requests/1'),'https://gitlab.com/project/-/merge_requests/1');
+
+// A pending decision inside a call must be visible on the outer graph.
+{
+ const vm=require('node:vm');
+ const graphModule=require('node:fs').readFileSync(require('node:path').join(__dirname,'monitor-graph.js'),'utf8');
+ const ctx=vm.createContext({esc,label,values:o=>Object.values(o||{}),activationWorkflow:r=>r.workflow});
+ const graph=vm.runInContext(graphModule+'\nworkflowGraph',ctx);
+ const outer={id:'review',kind:'call',actual:[{id:'outerStage'}],title:'review',visual:'current'};
+ const inner={id:'check',kind:'step',title:'check',visual:'current'};
+ const run={workflow:{definition:{stages:{check:{technical_retries:1}}}},invocations:{child:{id:'child',parent_invocation_id:'root',caller_stage_activation_id:'outerStage'}},
+  activations:{outerStage:{id:'outerStage',workflow_invocation_id:'root',stage_id:'review'},s:{id:'s',workflow_invocation_id:'child',stage_id:'check'}},
+  steps:{one:{stage_activation_id:'s',attempt_ids:['a','b']}},attempts:{a:{id:'a',status:'failed',settled:{}},b:{id:'b',status:'running'}},
+  pending_decision:{attempt_id:'b',decision_id:'approve'},diagnostics:[{attempt_id:'a',phase:'dispatch',severity:'error',code:'spawn_failed'}]};
+ graph.mark({nodes:[outer]},run,'root');
+ assert.equal(outer.signals[0].tone,'answer');assert.equal(outer.signals[0].attempt,'b');
+ delete run.pending_decision;
+ graph.mark({nodes:[inner]},run,'child');
+ assert.equal(inner.signals[0].tone,'retry');
+ const completed={...inner,signals:undefined,state:'completed',visual:'completed'};
+ run.attempts.b.settled={};graph.mark({nodes:[completed]},run,'child');
+ assert.equal(graph.tone(completed),'done');
+ const nodes=Array.from({length:18},(_,i)=>({id:'stage'+i,title:'stage'+i,kind:'step',visual:'future'}));
+ const svg=graph.overview({nodes,edges:[]},'stage0',390,()=>false);
+ assert.equal((svg.match(/role="button"/g)||[]).length,18);
+ assert.ok(!svg.includes('undefined') && !svg.includes('NaN'));
+}
+
+
+// Recorded attempt order, parallel branch names and a pending decision must
+// survive the same projection used for an historical timeline.
+{
+ const {timelineRows}=require('./monitor-history.js');
+ const at=t=>({utc:'2026-01-01T00:00:0'+t+'Z'});
+ const attempt=(id,step,stage,start,end)=>({id,step_instance_id:step,stage_activation_id:stage,admitted:at(start),settled:end?at(end):null,status:end?'failed':'running'});
+ const run={invocations:{a:{id:'a',branch_id:'docs'},b:{id:'b',branch_id:'code'}},
+  activations:{ac:{id:'ac',stage_id:'verify',workflow_invocation_id:'a'},bc:{id:'bc',stage_id:'test',workflow_invocation_id:'b'}},
+  steps:{s:{id:'s',stage_activation_id:'ac',attempt_ids:['first','retry']},t:{id:'t',stage_activation_id:'bc',attempt_ids:['peer']}},
+  attempts:{retry:attempt('retry','s','ac',3),first:attempt('first','s','ac',1,3),peer:attempt('peer','t','bc',2)},
+  pending_decision:{attempt_id:'retry'}};
+ const rows=timelineRows(run);
+ assert.deepEqual(rows.map(r=>[r.id,r.branch,r.attemptNumber,r.tone]),[['first','docs',1,'failed'],['peer','code',1,'active'],['retry','docs',2,'waiting']]);
+ assert.equal(rows[2].status,'Нужен ответ');
+}
+
+{
+ const artifactReaders=require('node:vm').runInNewContext(
+  fs.readFileSync(path.join(__dirname,'monitor-artifacts.js'),'utf8')+';artifactReader',
+  {document:{addEventListener(){}},URLSearchParams}
+ );
+ const report=artifactReaders.report('project',{checks:[{id:'browser',evidence:[
+  {observation:{scenario:'before',observations:'Снимок /tmp/private/path.png.'}},
+  {screenshot:{name:'after.png',ref:{artifact_id:'screen',revision:2,digest:'sha256:sealed'}}}
+ ]}]});
+ assert.match(report,/Файл отсутствует в снимке/);
+ assert.match(report,/src="api\/artifact\?source=project&amp;artifact_id=screen&amp;revision=2&amp;digest=sha256%3Asealed&amp;inline=1"/);
+ assert.doesNotMatch(report,/src="(?:file:|\/tmp)/);
+ const changed=artifactReaders.diff({complete:true,files:[{new_path:'</template><img>',patch:'+<script>'}]});
+ assert.match(changed,/&lt;\/template&gt;&lt;img&gt;/);
+ assert.doesNotMatch(changed,/<script>|<img>/);
+ assert.match(artifactReaders.diff({complete:false,files:[]}),/В частичном diff нет сохранённых файлов/);
+}

@@ -101,6 +101,63 @@ func (s *Store) Revision(ctx context.Context, runID string) (int64, int64, error
 	return version, sequence, err
 }
 
+// RunHistoryPage indexes recoverable frames by sequence. Several events may
+// share a cut, and publications can share a Run version. Only the last event
+// of a command carries a snapshot. Reading the index never loads its payload.
+type RunHistoryPage struct {
+	Cuts    []int64 `json:"cuts"`
+	Through int64   `json:"through"`
+	After   int64   `json:"after"`
+	More    bool    `json:"more"`
+}
+
+func (s *Store) RunHistory(ctx context.Context, id string, after, through int64, limit int) (RunHistoryPage, error) {
+	page := RunHistoryPage{Cuts: []int64{}, After: after, Through: through}
+	if !validIdentity(id) || after < 0 || through < -1 {
+		return page, errors.New("invalid Run history cursor")
+	}
+	limit, err := readLimit(limit)
+	if err != nil {
+		return page, err
+	}
+	conn, err := s.begin(ctx, false)
+	if err != nil {
+		return page, err
+	}
+	defer rollbackClose(conn)
+	var head int64
+	if err := conn.QueryRowContext(ctx, "SELECT event_seq FROM runs WHERE run_id=?", id).Scan(&head); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return page, ErrNotFound
+		}
+		return page, err
+	}
+	if through == -1 {
+		page.Through = head
+	}
+	if page.Through > head || after > page.Through {
+		return page, errors.New("Run history cursor outside journal")
+	}
+	rows, err := conn.QueryContext(ctx, "SELECT seq,cut FROM events WHERE run_id=? AND seq>? AND seq<=? AND state_after IS NOT NULL ORDER BY seq LIMIT ?", id, after, page.Through, limit+1)
+	if err != nil {
+		return page, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if len(page.Cuts) == limit {
+			page.More = true
+			break
+		}
+		var seq, cut int64
+		if err := rows.Scan(&seq, &cut); err != nil {
+			return page, err
+		}
+		page.Cuts = append(page.Cuts, cut)
+		page.After = seq
+	}
+	return page, rows.Err()
+}
+
 // RevisionPage enumerates metadata without the full-snapshot telemetry ceiling.
 // Callers load changed snapshots through Read, retaining its integrity checks.
 func (s *Store) RevisionPage(ctx context.Context, after string, limit int) ([]Snapshot, string, error) {
