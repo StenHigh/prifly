@@ -782,3 +782,63 @@ func TestAMaterializeOnlyTreeSurvivesALaterStepContract(t *testing.T) {
 		t.Fatalf("a capturing tree on a v9 step was refused: %v", err)
 	}
 }
+
+func TestWorkflowAuthoringInfersBlockedContract(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../examples/authoring/workflow-authoring-reference.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	generate := func(version, verdict string) []byte {
+		t.Helper()
+		var source map[string]any
+		if err := yaml.Unmarshal(raw, &source); err != nil {
+			t.Fatal(err)
+		}
+		delete(source, "schema_version")
+		if version != "" {
+			source["schema_version"] = version
+		}
+		for _, stage := range source["stages"].(map[string]any) {
+			stage := stage.(map[string]any)
+			if stage["kind"] == "step" {
+				stage["impossible_verdicts"] = []any{verdict}
+			}
+		}
+		data, err := yaml.Marshal(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err = WorkflowJSONBytes(data, "yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	if explicit, inferred := generate("6", "blocked"), generate("", "blocked"); !bytes.Equal(explicit, inferred) {
+		t.Fatal("a blocked verdict must lower just as an explicit revision 6 does")
+	}
+}
+
+func TestWorkflowAuthoringRejectsNonStringSchemaVersion(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../examples/authoring/workflow-authoring-reference.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []any{6, nil, ""} {
+		var source map[string]any
+		if err := yaml.Unmarshal(raw, &source); err != nil {
+			t.Fatal(err)
+		}
+		source["schema_version"] = version
+		data, err := yaml.Marshal(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = WorkflowJSONBytes(data, "yaml")
+		if p := expectProblem(t, err, "schema_invalid"); p.Path != "/schema_version" {
+			t.Fatalf("invalid version reported at %s", p.Path)
+		}
+	}
+}

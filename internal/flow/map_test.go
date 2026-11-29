@@ -213,3 +213,31 @@ func TestAggregateSchemaSelectionIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+func TestMapRequiresBindingsForOtherRequiredBodyInputs(t *testing.T) {
+	t.Parallel()
+	parent, registry := mapFixture(t, nil)
+	plan, err := compileParallel(t, parent, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := plan.Maps["over"].Workflow
+	body.Version = "1.0.1"
+	body.Inputs["other"] = body.Inputs["item"]
+	stage := mapStage(parent)
+	stage["body_workflow_ref"] = registerCallWorkflow(t, registry, body)
+	_, err = compileParallel(t, parent, registry)
+	if p := expectProblem(t, err, "missing_binding"); p.Path != "/definition/stages/over/input_bindings/other" {
+		t.Fatalf("missing body input reported at %s", p.Path)
+	}
+	for _, resources := range []ContextResources{nil, {}} {
+		if _, err := CompilePinned(encoded(t, parent), registry, CoreProfile, resources); err != nil {
+			t.Fatalf("a sealed Run may keep its former map plan: %v", err)
+		}
+	}
+
+	stage["input_bindings"] = map[string]any{"other": map[string]any{"from": "workflow_input", "port": "items"}}
+	if _, err := compileParallel(t, parent, registry); err != nil {
+		t.Fatalf("both required body inputs are available: %v", err)
+	}
+}

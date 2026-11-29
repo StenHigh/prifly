@@ -87,12 +87,8 @@ func (p *Plan) checkJoin(stage Stage, id, path string) error {
 	return nil
 }
 
-// A parallel stage exposes no stage outputs yet: consuming branch results needs
-// an aggregate contract that is not settled. Referencing one is refused with
-// that reason rather than resolving to nothing.
-// checkParallelOutputReferences allows the one port a parallel stage produces
-// and refuses any other. A reference to a port the stage cannot produce must
-// fail by name rather than resolve to nothing at run time.
+// checkParallelOutputReferences checks references to the single output port
+// produced by a parallel or map stage.
 func (p *Plan) checkParallelOutputReferences() error {
 	stages := p.Workflow.Definition.Stages
 	refuse := func(binding Binding, path string) error {
@@ -146,6 +142,7 @@ func (p *Plan) checkCoreGraph() error {
 	edges := make(map[string][]graphEdge, len(stages))
 	indegree := make(map[string]int, len(stages))
 	referenced := make(map[outputKey]bool)
+	fanOutOutputsChecked := false
 	for _, id := range keys(stages) {
 		stage := stages[id]
 		path := "/definition/stages/" + escapePointer(id)
@@ -256,10 +253,11 @@ func (p *Plan) checkCoreGraph() error {
 				indegree[route.target]++
 			}
 		}
-		if stage.Kind == "parallel" || stage.Kind == "map" {
+		if !fanOutOutputsChecked && (stage.Kind == "parallel" || stage.Kind == "map") {
 			if err := p.checkParallelOutputReferences(); err != nil {
 				return err
 			}
+			fanOutOutputsChecked = true
 		}
 		for _, verdict := range keys(stage.On) {
 			if stage.Kind == "call" && !slices.Contains(p.Calls[id].Workflow.AllowedOutcomes, verdict) {
@@ -357,6 +355,7 @@ func (p *Plan) checkCoreGraph() error {
 	if work > 1_000_000 {
 		return problem("graph_validation_limit", "/definition", "nested graph proof exceeds one million work units")
 	}
+	strictAdmission := p.compilation == nil || !p.compilation.pinnedReplay
 	for _, id := range queue {
 		stage, facts := stages[id], available[id]
 		path := "/definition/stages/" + escapePointer(id)
@@ -384,6 +383,11 @@ func (p *Plan) checkCoreGraph() error {
 				branchPath := fmt.Sprintf("%s/branches/%d", path, i)
 				if err := checkChildInputBindings(branch.InputBindings, child.Workflow.Inputs, true, branchPath+"/input_bindings", check); err != nil {
 					return err
+				}
+				if strictAdmission {
+					if err := p.checkChildDepth(child); err != nil {
+						return err
+					}
 				}
 				summed, err := p.addCost(increment, child.bounds.prefix)
 				if err != nil {
@@ -422,7 +426,7 @@ func (p *Plan) checkCoreGraph() error {
 			// would be no bound at all, since the list is not known until run time.
 			body := p.Maps[id]
 			increment.transitions = 2
-			if err := checkChildInputBindings(stage.InputBindings, body.Workflow.Inputs, false, path+"/input_bindings", check); err != nil {
+			if err := checkChildInputBindings(stage.InputBindings, body.Workflow.Inputs, strictAdmission, path+"/input_bindings", check, stage.ItemInput); err != nil {
 				return err
 			}
 			if stage.Items != nil {
@@ -437,9 +441,8 @@ func (p *Plan) checkCoreGraph() error {
 				}
 				increment = summed
 			}
-			p.bounds.depth = max(p.bounds.depth, body.bounds.depth+1)
-			if p.bounds.depth > w.Limits.MaxChildDepth {
-				return problem("limit_exceeded", "/limits/max_child_depth", "child invocations exceed the workflow's descendant depth limit")
+			if err := p.checkChildDepth(body); err != nil {
+				return err
 			}
 		case "call", "repeat":
 			child := p.BodyPlan(id)
@@ -470,9 +473,8 @@ func (p *Plan) checkCoreGraph() error {
 					return err
 				}
 			}
-			p.bounds.depth = max(p.bounds.depth, child.bounds.depth+1)
-			if p.bounds.depth > w.Limits.MaxChildDepth {
-				return problem("limit_exceeded", "/limits/max_child_depth", "child invocations exceed the workflow's descendant depth limit")
+			if err := p.checkChildDepth(child); err != nil {
+				return err
 			}
 		case "finish":
 			if err := p.checkFinishBindings(stage, path, check); err != nil {

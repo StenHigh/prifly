@@ -1037,9 +1037,9 @@ func (r Run) plan() (*flow.Plan, error) {
 			if resourceErr != nil {
 				return nil, resourceErr
 			}
-			return flow.CompileCore(r.Workflow, "json", r.registry(), resources)
+			return flow.CompilePinned(r.Workflow, r.registry(), r.Profile, resources)
 		}
-		return flow.CompileProfile(r.Workflow, "json", r.registry(), r.Profile)
+		return flow.CompilePinned(r.Workflow, r.registry(), r.Profile, nil)
 	})
 	if err != nil {
 		return nil, err

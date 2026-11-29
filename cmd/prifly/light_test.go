@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stenhigh/prifly/internal/flow"
 	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
 
@@ -47,16 +46,7 @@ func lightGet(t *testing.T, s *lightService, path string) *httptest.ResponseReco
 }
 func lightValidate(t *testing.T, name string, body []byte) {
 	t.Helper()
-	schema, err := prifly.PublicSchema(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest, err := flow.Digest(schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref := flow.Ref{ID: "test:schema/" + name, Version: "1.0.0", Digest: digest}
-	if err := flow.ValidateSchema(flow.Registry{ref: schema}, ref, body); err != nil {
+	if err := prifly.ValidatePublicSchema(name, body); err != nil {
 		t.Fatalf("%s: %v\n%s", name, err, body)
 	}
 }

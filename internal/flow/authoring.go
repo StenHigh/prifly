@@ -127,8 +127,14 @@ func lowerWorkflowAuthoring(source map[string]any) (map[string]any, error) {
 	if _, exists := limits["max_child_depth"]; !exists {
 		limits["max_child_depth"] = json.Number("0")
 	}
-	version, _ := source["schema_version"].(string)
-	if version == "" {
+	version := ""
+	if raw, declared := source["schema_version"]; declared {
+		var ok bool
+		version, ok = raw.(string)
+		if !ok || version == "" {
+			return nil, problem("schema_invalid", "/schema_version", "schema_version must be a non-empty string")
+		}
+	} else {
 		version = authorSchemaVersion(source, inputs, stages)
 	}
 	title, _ := source["title"].(string)
@@ -878,25 +884,27 @@ func authorSchemaVersion(source, inputs, stages map[string]any) string {
 			return WorkflowRevisionContinuationVersion
 		}
 	}
+	version := ""
 	for _, raw := range stages {
 		stage := cloneObject(raw)
-		if stage == nil {
+		if stage == nil || stage["kind"] != "step" {
 			continue
 		}
-		// A retry budget is the one thing only v5 can express, and v5 carries
-		// the completeness v4 requires, so it answers for both.
+		routes, _ := stage["on"].(map[string]any)
+		impossible, _ := stage["impossible_verdicts"].([]any)
+		// Revision 6 is the first one that carries blocked. It includes the
+		// retry budget of revision 5 and completeness of revision 4.
+		if _, routed := routes["blocked"]; routed || slices.Contains(impossible, any("blocked")) {
+			return WorkflowRevisionBlockedVersion
+		}
 		if _, declared := stage["technical_retries"]; declared {
-			return WorkflowRevisionRetryVersion
+			version = WorkflowRevisionRetryVersion
+		} else if _, declared := stage["impossible_verdicts"]; declared && version == "" {
+			version = WorkflowRevisionVerdictVersion
 		}
 	}
-	for _, raw := range stages {
-		stage := cloneObject(raw)
-		if stage == nil {
-			continue
-		}
-		if _, declared := stage["impossible_verdicts"]; declared {
-			return WorkflowRevisionVerdictVersion
-		}
+	if version != "" {
+		return version
 	}
 	configured := false
 	for _, raw := range inputs {

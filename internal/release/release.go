@@ -412,10 +412,7 @@ func Build(options BuildOptions) (Manifest, error) {
 	if options.PublicKeyHex == "" || !strings.EqualFold(options.PublicKeyHex, hex.EncodeToString(public)) {
 		return Manifest{}, errors.New("release build public key does not match the signing key")
 	}
-	if err := os.MkdirAll(options.Output, 0755); err != nil {
-		return Manifest{}, err
-	}
-	paths := []string{filepath.Join(options.Output, "release-manifest.json"), filepath.Join(options.Output, "release-manifest.sig")}
+	var names []string
 	seen := map[string]bool{}
 	assets := append([]BuildAsset(nil), options.Assets...)
 	sort.Slice(assets, func(i, j int) bool {
@@ -430,29 +427,52 @@ func Build(options BuildOptions) (Manifest, error) {
 			return Manifest{}, errors.New("release build declares a platform twice")
 		}
 		seen[key] = true
-		paths = append(paths, filepath.Join(options.Output, fmt.Sprintf("prifly-%s-%s.tar.gz", asset.OS, asset.Arch)))
+		names = append(names, archiveName(asset))
 	}
 	if !seen["linux/amd64"] || !seen["darwin/arm64"] {
 		return Manifest{}, errors.New("release build requires linux/amd64 and darwin/arm64 assets")
 	}
-	if options.Installer != "" {
-		paths = append(paths, filepath.Join(options.Output, "install.sh"))
+	for _, asset := range assets {
+		info, err := os.Stat(asset.Binary)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > MaxBinaryBytes {
+			return Manifest{}, errors.New("release build binary is unavailable or exceeds the size limit")
+		}
 	}
-	for _, path := range paths {
-		if _, err := os.Stat(path); err == nil {
+	var installer []byte
+	if options.Installer != "" {
+		installer, err = os.ReadFile(options.Installer)
+		if err != nil || len(installer) == 0 {
+			return Manifest{}, errors.New("release installer is unavailable")
+		}
+		names = append(names, "install.sh")
+	}
+	// Publish the manifest last so readers can use it as the completion marker.
+	names = append(names, "release-manifest.sig", "release-manifest.jcs.sig", "release-manifest.json")
+	if err := os.MkdirAll(options.Output, 0755); err != nil {
+		return Manifest{}, err
+	}
+	for _, name := range names {
+		path := filepath.Join(options.Output, name)
+		if _, err := os.Lstat(path); err == nil {
 			return Manifest{}, fmt.Errorf("refusing to overwrite existing release asset %s", path)
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return Manifest{}, err
 		}
 	}
+	staged, err := os.MkdirTemp(options.Output, ".release-build-")
+	if err != nil {
+		return Manifest{}, err
+	}
+	defer os.RemoveAll(staged)
+
 	manifest := Manifest{SchemaVersion: ManifestVersion, Version: options.Version, Stable: true}
 	for _, asset := range assets {
 		binary, err := os.ReadFile(asset.Binary)
 		if err != nil || len(binary) == 0 || len(binary) > MaxBinaryBytes {
 			return Manifest{}, errors.New("release build binary is unavailable or exceeds the size limit")
 		}
-		archiveName := fmt.Sprintf("prifly-%s-%s.tar.gz", asset.OS, asset.Arch)
-		archivePath := filepath.Join(options.Output, archiveName)
+		name := archiveName(asset)
+		archivePath := filepath.Join(staged, name)
 		if err := writeArchive(archivePath, binary); err != nil {
 			return Manifest{}, err
 		}
@@ -460,7 +480,7 @@ func Build(options BuildOptions) (Manifest, error) {
 		if err != nil {
 			return Manifest{}, err
 		}
-		manifest.Assets = append(manifest.Assets, Asset{OS: asset.OS, Arch: asset.Arch, Archive: archiveName, Binary: BinaryName, SHA256: fmt.Sprintf("%x", sha256.Sum256(archiveBytes))})
+		manifest.Assets = append(manifest.Assets, Asset{OS: asset.OS, Arch: asset.Arch, Archive: name, Binary: BinaryName, SHA256: fmt.Sprintf("%x", sha256.Sum256(archiveBytes))})
 	}
 	canonical, err := json.Marshal(manifest)
 	if err != nil {
@@ -477,28 +497,56 @@ func Build(options BuildOptions) (Manifest, error) {
 		return Manifest{}, err
 	}
 	jcsSignature := base64.StdEncoding.EncodeToString(ed25519.Sign(ed25519.PrivateKey(private), jcs)) + "\n"
-	for _, asset := range []struct {
-		path, content string
-		mode          os.FileMode
-	}{
-		{filepath.Join(options.Output, "release-manifest.json"), string(append(canonical, '\n')), 0644},
-		{filepath.Join(options.Output, "release-manifest.sig"), signature, 0644},
-		{filepath.Join(options.Output, "release-manifest.jcs.sig"), jcsSignature, 0644},
+	for name, content := range map[string][]byte{
+		"release-manifest.json":    append(canonical, '\n'),
+		"release-manifest.sig":     []byte(signature),
+		"release-manifest.jcs.sig": []byte(jcsSignature),
 	} {
-		if err := writeNew(asset.path, []byte(asset.content), asset.mode); err != nil {
+		if err := writeNew(filepath.Join(staged, name), content, 0644); err != nil {
 			return Manifest{}, err
 		}
 	}
 	if options.Installer != "" {
-		installer, err := os.ReadFile(options.Installer)
-		if err != nil || len(installer) == 0 {
-			return Manifest{}, errors.New("release installer is unavailable")
-		}
-		if err := writeNew(filepath.Join(options.Output, "install.sh"), installer, 0755); err != nil {
+		if err := writeNew(filepath.Join(staged, "install.sh"), installer, 0755); err != nil {
 			return Manifest{}, err
 		}
 	}
+	if err := publishReleaseAssets(staged, options.Output, names); err != nil {
+		return Manifest{}, err
+	}
 	return manifest, nil
+}
+
+func archiveName(asset BuildAsset) string {
+	return fmt.Sprintf("prifly-%s-%s.tar.gz", asset.OS, asset.Arch)
+}
+
+// Hard links publish complete files in the output filesystem. They fail if
+// a concurrent publisher adds the destination after the preflight check.
+func publishReleaseAssets(staged, output string, names []string) error {
+	for i, name := range names {
+		target := filepath.Join(output, name)
+		if err := os.Link(filepath.Join(staged, name), target); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				err = fmt.Errorf("refusing to overwrite existing release asset %s: %w", target, err)
+			}
+			for _, published := range names[:i] {
+				source := filepath.Join(staged, published)
+				destination := filepath.Join(output, published)
+				sourceInfo, sourceErr := os.Lstat(source)
+				targetInfo, targetErr := os.Lstat(destination)
+				switch {
+				case errors.Is(targetErr, os.ErrNotExist):
+				case sourceErr != nil || targetErr != nil:
+					err = errors.Join(err, sourceErr, targetErr)
+				case os.SameFile(sourceInfo, targetInfo):
+					err = errors.Join(err, os.Remove(destination))
+				}
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 func writeArchive(path string, binary []byte) (err error) {

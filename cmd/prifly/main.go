@@ -2130,7 +2130,7 @@ func (c *cli) ref(args []string) error {
 		var data []byte
 		var err error
 		if format == "yaml" {
-			data, err = flow.WorkflowJSONBytes(b, format)
+			data, err = flow.ReferenceYAMLJSONBytes(b)
 		} else {
 			data, err = flow.JSONBytes(b, format)
 		}

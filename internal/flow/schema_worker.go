@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -151,66 +150,98 @@ const schemaWorkerVariable = "PRIFLY_SCHEMA_WORKER"
 // precision.
 const maxInProcessEvaluations = 1 << 20
 
-// schemaEvaluationBound counts how many subschema evaluations one value can
-// cost, memoized per referenced definition so that computing the bound is
-// itself linear. It saturates: the answer only has to say "over the budget".
-func schemaEvaluationBound(document any) int64 {
-	visiting := map[string]bool{}
-	memo := map[string]int64{}
-	var walk func(node any, path string) int64
-	resolve := func(ref string) (any, bool) {
-		if ref == "#" {
-			return document, true
+// schemaEvaluationBound counts assertion and applicator work per instance
+// node. Walk the compiled graph so refs resolve in the correct resource and
+// sibling keywords follow the selected draft. Each occurrence of an applicator
+// contributes its cost, even when several occurrences reuse one schema.
+func schemaEvaluationBound(root *jsonschema.Schema) int64 {
+	memo := make(map[*jsonschema.Schema]int64)
+	var walk func(*jsonschema.Schema, int) int64
+	walk = func(schema *jsonschema.Schema, depth int) int64 {
+		if schema == nil {
+			return 0
 		}
-		pointer, found := strings.CutPrefix(ref, "#")
-		if !found {
-			return nil, false
+		if cost, seen := memo[schema]; seen {
+			return cost
 		}
-		return JSONPointer(document, pointer)
+		// Recursive graphs and dynamic references cannot be bounded by this
+		// static walk. Content schemas can apply to newly decoded values.
+		if depth >= MaxDepth || schema.DynamicRef != nil || schema.RecursiveRef != nil ||
+			schema.ContentSchema != nil || len(schema.Extensions) != 0 {
+			return maxInProcessEvaluations
+		}
+		memo[schema] = maxInProcessEvaluations
+		total := int64(1 + len(schema.Required) + len(schema.PatternProperties) + len(schema.Dependencies) + len(schema.DependentSchemas))
+		if schema.Enum != nil {
+			total = saturatingAdd(total, int64(len(schema.Enum.Values)))
+		}
+		if schema.UniqueItems {
+			// The validator compares short lists pairwise and hashes longer
+			// lists. Include repeated comparisons as well as array traversal.
+			total = saturatingAdd(total, 20)
+		}
+		add := func(child *jsonschema.Schema) {
+			if total < maxInProcessEvaluations {
+				total = saturatingAdd(total, walk(child, depth+1))
+			}
+		}
+		for _, child := range []*jsonschema.Schema{schema.Ref, schema.If, schema.Then, schema.Else, schema.Not,
+			schema.Contains, schema.PropertyNames, schema.Items2020, schema.UnevaluatedProperties, schema.UnevaluatedItems} {
+			add(child)
+		}
+		for _, group := range [][]*jsonschema.Schema{schema.AllOf, schema.AnyOf, schema.OneOf, schema.PrefixItems} {
+			for _, child := range group {
+				add(child)
+			}
+		}
+		for _, group := range []map[string]*jsonschema.Schema{schema.Properties, schema.DependentSchemas} {
+			for _, child := range group {
+				add(child)
+			}
+		}
+		for _, child := range schema.PatternProperties {
+			add(child)
+		}
+		for _, required := range schema.DependentRequired {
+			total = saturatingAdd(total, int64(1+len(required)))
+		}
+		for _, dependency := range schema.Dependencies {
+			switch rule := dependency.(type) {
+			case []string:
+				total = saturatingAdd(total, int64(len(rule)))
+			case *jsonschema.Schema:
+				add(rule)
+			}
+		}
+		for _, keyword := range []any{schema.AdditionalProperties, schema.AdditionalItems, schema.Items} {
+			switch rule := keyword.(type) {
+			case *jsonschema.Schema:
+				add(rule)
+			case []*jsonschema.Schema:
+				for _, child := range rule {
+					add(child)
+				}
+			}
+		}
+		memo[schema] = total
+		return total
 	}
-	walk = func(node any, path string) int64 {
-		switch value := node.(type) {
-		case map[string]any:
-			if ref, ok := value["$ref"].(string); ok {
-				if visiting[ref] {
-					// A reference back to an enclosing definition is recursion:
-					// its cost is paid per node of the value, which is already
-					// bounded, not per copy of the schema. What is charged here
-					// is duplication - the same definition reached along several
-					// paths - because that is what multiplies.
-					return 1
-				}
-				if cost, known := memo[ref]; known {
-					return cost
-				}
-				target, found := resolve(ref)
-				if !found {
-					return 1
-				}
-				visiting[ref] = true
-				cost := walk(target, ref)
-				delete(visiting, ref)
-				memo[ref] = cost
-				return cost
-			}
-			total := int64(1)
-			for key, child := range value {
-				if key == "$defs" || key == "definitions" {
-					continue // Reached through the references that use them.
-				}
-				total = saturatingAdd(total, walk(child, path+"/"+key))
-			}
-			return total
-		case []any:
-			total := int64(1)
-			for _, child := range value {
-				total = saturatingAdd(total, walk(child, path))
-			}
-			return total
+	return walk(root, 0)
+}
+
+func schemaInstanceNodes(value any) int64 {
+	nodes := int64(1)
+	switch value := value.(type) {
+	case map[string]any:
+		for _, child := range value {
+			nodes += schemaInstanceNodes(child)
 		}
-		return 1
+	case []any:
+		for _, child := range value {
+			nodes += schemaInstanceNodes(child)
+		}
 	}
-	return walk(document, "")
+	return nodes
 }
 
 func saturatingAdd(a, b int64) int64 {
@@ -229,11 +260,9 @@ var compiledSchemaCache = struct {
 	bytes   int
 }{entries: map[string]compiledSchemaEntry{}}
 
-// bounded says the schema's evaluation fits the in-process budget, so a value
-// may be checked here rather than in the helper.
 type compiledSchemaEntry struct {
-	schema  *jsonschema.Schema
-	bounded bool
+	schema          *jsonschema.Schema
+	evaluationBound int64
 }
 
 const maxCompiledSchemas = 64
@@ -260,7 +289,7 @@ func compiledSchema(schema []byte) (compiledSchemaEntry, error) {
 	if err != nil {
 		return compiledSchemaEntry{}, problem("invalid_schema", "", "schema cannot be compiled without external resources")
 	}
-	entry := compiledSchemaEntry{schema: compiled, bounded: schemaEvaluationBound(value) < maxInProcessEvaluations}
+	entry := compiledSchemaEntry{schema: compiled, evaluationBound: schemaEvaluationBound(compiled)}
 	compiledSchemaCache.Lock()
 	if len(compiledSchemaCache.entries) >= maxCompiledSchemas || compiledSchemaCache.bytes+len(schema) > maxCompiledSchemaBytes {
 		compiledSchemaCache.entries, compiledSchemaCache.bytes = map[string]compiledSchemaEntry{}, 0
@@ -271,10 +300,17 @@ func compiledSchema(schema []byte) (compiledSchemaEntry, error) {
 	return entry, nil
 }
 
-// checkSchemaInProcess reports whether it answered. It declines a value whose
-// schema can expand beyond the in-process budget, leaving that check to the
-// helper process that can be stopped.
-func checkSchemaInProcess(schema, value []byte) (error, bool) {
+// ValidateEmbeddedSchema checks bounded JSON using a contract built into the
+// executable. Callers must select the schema from their embedded catalog.
+// Workflow-supplied definitions use ValidateSchema and its helper deadline.
+func ValidateEmbeddedSchema(schema, value []byte) error {
+	err, _ := checkSchemaInProcess(schema, value, true)
+	return err
+}
+
+// checkSchemaInProcess reports whether it answered. It declines an authored
+// schema that could exceed the in-process budget, leaving it to the helper.
+func checkSchemaInProcess(schema, value []byte, embedded bool) (error, bool) {
 	if len(schema) == 0 || len(schema) > MaxDocumentBytes || len(value) > MaxDocumentBytes {
 		return problem("document_too_large", "", "schema/value exceeds the document byte allowance"), true
 	}
@@ -282,15 +318,18 @@ func checkSchemaInProcess(schema, value []byte) (error, bool) {
 	if err != nil {
 		return err, true
 	}
-	if value == nil {
+	if value == nil && !embedded {
 		return nil, true
 	}
-	if !entry.bounded {
+	if !embedded && entry.evaluationBound >= maxInProcessEvaluations {
 		return nil, false
 	}
 	parsed, err := Parse(value, "json")
 	if err != nil {
 		return err, true
+	}
+	if !embedded && entry.evaluationBound >= maxInProcessEvaluations/schemaInstanceNodes(parsed) {
+		return nil, false
 	}
 	return validationProblem(entry.schema.Validate(parsed), "", ""), true
 }
@@ -305,7 +344,7 @@ func checkSchema(schema, value []byte) error {
 		return ValidateProtocol("StepResult", value)
 	}
 	if os.Getenv(schemaWorkerVariable) != "1" {
-		if err, answered := checkSchemaInProcess(schema, value); answered {
+		if err, answered := checkSchemaInProcess(schema, value, false); answered {
 			return err
 		}
 	}

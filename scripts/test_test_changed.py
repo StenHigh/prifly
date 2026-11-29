@@ -27,6 +27,18 @@ class Selection(unittest.TestCase):
         command, _ = module.choose(["internal/local/store.go"], GRAPH, ROOT)
         self.assertEqual(packages(command), ["./cmd/prifly", "./internal/local", "./internal/runtime"])
 
+    def test_a_nested_embedded_file_runs_its_package_and_importers(self):
+        graph = {
+            **GRAPH,
+            M + "/assets": {"dir": ROOT + "/assets", "imports": set(), "embeds": {"readme/logo.jpg"}},
+            M + "/cmd/prifly": {
+                "dir": ROOT + "/cmd/prifly", "imports": {M + "/internal/runtime", M + "/assets"},
+            },
+        }
+        command, extra = module.choose(["assets/readme/logo.jpg"], graph, ROOT)
+        self.assertEqual(command, ["go", "test", "./assets", "./cmd/prifly"])
+        self.assertEqual(extra, [])
+
     def test_a_file_read_by_path_runs_the_tests_that_read_it(self):
         # The author index test opens examples/README.md; it names no Go file.
         command, _ = module.choose(["examples/README.md"], GRAPH, ROOT)
