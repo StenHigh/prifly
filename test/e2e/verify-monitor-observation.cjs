@@ -48,6 +48,13 @@ async function verify(){
   }
  });
  for(const event of ['requestfinished','requestfailed'])page.on(event,request=>inFlight.delete(request));
+ const setProgress=async enabled=>{
+  await page.locator('#personal-settings').click();
+  await page.waitForFunction(()=>document.querySelector('#personal-blocks')?.inert===false);
+  const block=page.locator('#personal-blocks [name=progress]');
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.ok()),block.setChecked(enabled)]);
+  await page.locator('#personal-dialog button[value=close]').click();
+ };
  const api=async(endpoint,params='')=>{
   const response=await context.request.get(`${base}/api/${endpoint}?${params}`);
   assert.ok(response.ok(),`${endpoint}: ${response.status()}`);
@@ -93,11 +100,7 @@ async function verify(){
   }finally{await page.unroute(progressRoute,failProgress);}
   await node.getByText(/Сейчас: build-a/).waitFor();
   for(const enabled of [false,true]){
-   await page.locator('#personal-settings').click();
-   await page.waitForFunction(()=>document.querySelector('#personal-blocks')?.inert===false);
-   const block=page.locator('#personal-blocks [name=progress]');
-   await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.ok()),block.setChecked(enabled)]);
-   await page.locator('#personal-dialog button[value=close]').click();
+   await setProgress(enabled);
    await node.getByText('Прогресс программы',{exact:true}).waitFor({state:enabled?'visible':'hidden',timeout:7000});
   }
   await page.goto(base);
@@ -123,11 +126,7 @@ async function verify(){
   await page.locator('#observe-link').click();
   await phase('a','build-a').waitFor();await phase('b','compare-b').waitFor();
   for(const enabled of [false,true]){
-   await page.locator('#personal-settings').click();
-   await page.waitForFunction(()=>document.querySelector('#personal-blocks')?.inert===false);
-   const box=page.locator('#personal-blocks [name=progress]');
-   await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.ok()),box.setChecked(enabled)]);
-   await page.locator('#personal-dialog button[value=close]').click();
+   await setProgress(enabled);
    if(enabled){
     await phase('a','build-a').waitFor();await phase('b','compare-b').waitFor();
    }else{

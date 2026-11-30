@@ -47,7 +47,7 @@ window.priflyPersonal = (() => {
  const input=(type,name)=>{const el=document.createElement('input');el.type=type;el.name=name;return el;};
  for(const [k,label] of Object.entries(blocks)){
   const row=document.createElement('label'),box=input('checkbox',k);row.append(box,label);byId('personal-blocks').append(row);
-  box.onchange=async()=>{box.disabled=true;try{await request({action:'view',block:k,value:box.checked});announce('Вид сохранён.');}catch(e){box.checked=views[k];announce(e.message);}finally{box.disabled=false;}};
+  box.onchange=async()=>{box.disabled=true;try{await request({action:'view',block:k,value:box.checked});announce('Вид сохранён.');}catch(e){announce(e.message);}finally{box.checked=views[k];box.disabled=false;}};
  }
  for(const [k,label] of Object.entries(kinds)){
   const row=document.createElement('label'),select=document.createElement('select');select.name=k;
@@ -56,7 +56,7 @@ window.priflyPersonal = (() => {
  }
  function render(){
   if(!state)return;
-  for(const box of byId('personal-blocks').querySelectorAll('input'))box.checked=views[box.name];
+  for(const box of byId('personal-blocks').querySelectorAll('input'))if(!box.disabled)box.checked=views[box.name];
   const p=state.policy;for(const [k,v] of Object.entries(p.modes))form.elements[k].value=v;
   form.elements.enabled.checked=p.enabled;form.elements.enabled.disabled=!state.subscribed;
   form.elements.detailed.checked=p.detailed;form.elements.success.value=p.success;form.elements.waitMinutes.value=p.waitMinutes;

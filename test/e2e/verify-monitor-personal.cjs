@@ -63,7 +63,22 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
    assert.ok(saved.timeline&&saved.journal,'rapid independent changes persist in the displayed view');
   }finally{releaseFirst();await page.unroute(settingsRoute);}
   const modes=page.locator('#personal-policy');await modes.locator('[name=success]').selectOption('all');
-  await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.status()===200),modes.locator('[type=submit]').click()]);
+  let finishDevice,deviceStored;
+  const deviceRelease=new Promise(resolve=>{finishDevice=resolve;});
+  const deviceWritten=new Promise(resolve=>{deviceStored=resolve;});
+  await page.route(settingsRoute,async route=>{
+   if(route.request().method()==='POST'&&route.request().postDataJSON()?.action==='device'){
+    const response=await route.fetch();deviceStored();await deviceRelease;await route.fulfill({response});
+   }else await route.continue();
+  });
+  const pendingBlocks=['sources','storage'];
+  try{
+   await modes.locator('[type=submit]').click();await deviceWritten;
+   for(const name of pendingBlocks)await page.locator('#personal-blocks [name='+name+']').check();
+   finishDevice();
+   await page.waitForFunction(keys=>keys.every(k=>!document.querySelector('#personal-blocks [name='+k+']').disabled),pendingBlocks);
+   for(const name of pendingBlocks)assert.ok(await page.locator('#personal-blocks [name='+name+']').isChecked(),'saving the device reverted '+name+' in the open dialog');
+  }finally{finishDevice();await page.unroute(settingsRoute);}
   const other=await desktop.newPage();await other.goto(base);await other.locator('#personal-settings').click();
   await other.waitForFunction(()=>document.querySelector('#personal-blocks [name=timeline]').checked);
   assert.equal(await other.locator('#personal-policy [name=success]').inputValue(),'marked');await desktop.close();
