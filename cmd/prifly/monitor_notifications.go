@@ -57,7 +57,7 @@ func (n personalNotice) route() string {
 	return "/#" + p.Encode()
 }
 func (d *personalDevice) mode(n personalNotice) string {
-	if !d.Policy.Enabled || d.Subscription == nil || (!slices.Contains(d.Policy.Projects, n.Source) && len(d.Policy.Projects) > 0) {
+	if !d.Policy.Enabled || d.Subscription == nil || !d.Policy.includes(n.Source) {
 		return "off"
 	}
 	if n.Kind == "succeeded" {
@@ -236,12 +236,12 @@ func (m *personalMonitor) scanNoticeRow(ctx context.Context, id string, d *perso
 	if row.Events <= after && !checkWait {
 		return
 	}
-	if len(d.Policy.Projects) > 0 && !slices.Contains(d.Policy.Projects, row.Source) {
+	if !d.Policy.includes(row.Source) {
 		return
 	}
 	_ = m.withNoticeRun(ctx, row.Source, authority, row.ID, func(e *prifly.Engine, v prifly.MonitorRunView) error {
 		// Once the Run is known, its committed sequence orders events across clock changes.
-		cutoff := d.Since
+		cutoff := d.sourceSince(row.Source)
 		if known {
 			cutoff = time.Time{}
 		}
@@ -255,32 +255,37 @@ func (m *personalMonitor) scanNoticeRow(ctx context.Context, id string, d *perso
 					continue
 				}
 				n := personalNotice{Kind: "wait", Source: row.Source, Authority: authority, Run: row.ID, Attempt: a.ID, Detail: row.Subject, Delivery: waitDelivery(a), At: pushTime(a.Session.Handed.UTC).Add(time.Duration(d.Policy.WaitMinutes) * time.Minute)}
-				if n.At.After(d.Since) && !n.At.After(now) && d.Waits[key+"/"+a.ID] != n.Delivery {
+				if n.At.After(d.sourceSince(row.Source)) && !n.At.After(now) && d.Waits[key+"/"+a.ID] != n.Delivery {
 					notices = append(notices, n)
 				}
 			}
 		}
 		return m.state(func(s *personalState) (bool, error) {
-			current := s.Devices[id]
-			if current == nil || !current.Since.Equal(d.Since) || !current.Policy.Enabled || current.Cursors[key] != after {
-				return false, nil
-			}
-			changed := current.Cursors[key] != v.EventSequence
-			current.Cursors[key] = v.EventSequence
-			for _, n := range notices {
-				if current.mode(n) == "off" {
-					continue
-				}
-				if n.Kind == "wait" {
-					current.Waits[key+"/"+n.Attempt] = n.Delivery
-				}
-				n.QueuedAt = now
-				current.Pending[n.key()] = n
-				changed = true
-			}
-			return changed, nil
+			return s.Devices[id].enqueue(d, key, v.EventSequence, notices, now), nil
 		})
 	})
+}
+func (current *personalDevice) enqueue(scanned *personalDevice, key string, sequence int64, notices []personalNotice, now time.Time) bool {
+	if current == nil || !current.Since.Equal(scanned.Since) || current.PolicyRevision != scanned.PolicyRevision || !current.Policy.Enabled || current.Cursors[key] != scanned.Cursors[key] {
+		return false
+	}
+	changed := current.Cursors[key] != sequence
+	current.Cursors[key] = sequence
+	for _, n := range notices {
+		if current.mode(n) == "off" {
+			continue
+		}
+		if n.Kind == "wait" {
+			current.Waits[key+"/"+n.Attempt] = n.Delivery
+		}
+		n.QueuedAt = now
+		current.Pending[n.key()] = n
+		changed = true
+	}
+	return changed
+}
+func (d *personalDevice) hasDelivery(previous *personalDevice, key string, n personalNotice) bool {
+	return d != nil && d.Since.Equal(previous.Since) && d.Pending[key] == n
 }
 func (m *personalMonitor) deliverNotice(ctx context.Context, id, key string, now time.Time) {
 	var n personalNotice
@@ -312,6 +317,21 @@ func (m *personalMonitor) deliverNotice(ctx context.Context, id, key string, now
 		}
 	}
 	if !discard {
+		// The source read can overlap a change of subscription, threshold or privacy mode.
+		var live *personalDevice
+		err := m.state(func(s *personalState) (bool, error) {
+			if current := s.Devices[id]; current.hasDelivery(d, key, n) {
+				live = current
+			}
+			return false, nil
+		})
+		if err != nil || live == nil {
+			return
+		}
+		d = live
+		discard = d.mode(n) == "off"
+	}
+	if !discard {
 		urgency := webpush.UrgencyHigh
 		if d.mode(n) == "silent" {
 			urgency = webpush.UrgencyLow
@@ -328,7 +348,7 @@ func (m *personalMonitor) deliverNotice(ctx context.Context, id, key string, now
 	}
 	_ = m.state(func(s *personalState) (bool, error) {
 		curr := s.Devices[id]
-		if curr == nil || curr.Pending[key].Kind == "" || !curr.Since.Equal(d.Since) {
+		if !curr.hasDelivery(d, key, n) {
 			return false, nil
 		}
 		if code == http.StatusGone || code == http.StatusNotFound {

@@ -430,3 +430,60 @@ func TestPersonalInspectionTracksTheRecordedObligation(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonalPolicyChangeDuringScan(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	d := newPersonalDevice()
+	d.baseline(now)
+	d.Policy.Enabled = true
+	d.Policy.Modes["wait"] = "normal"
+	d.Subscription = &webpush.Subscription{}
+	scanned := *d
+	next := d.Policy
+	next.WaitMinutes = 60
+	d.setPolicy(next, now.Add(time.Minute), nil)
+	n := personalNotice{Kind: "wait", Source: "source", Run: "run", Attempt: "attempt", Delivery: "handoff"}
+	key := personalRunKey("installation", n.Source, n.Run)
+	if d.enqueue(&scanned, key, 1, []personalNotice{n}, now.Add(21*time.Minute)) || len(d.Pending) != 0 || d.Cursors[key] != 0 {
+		t.Fatal("a scan with the old threshold advanced the cursor or enqueued an early alert")
+	}
+	n.QueuedAt = now
+	d.Pending[n.key()] = n
+	replacement := n
+	replacement.QueuedAt = now.Add(time.Hour)
+	d.Pending[n.key()] = replacement
+	if d.hasDelivery(&scanned, n.key(), n) || !d.hasDelivery(d, n.key(), replacement) {
+		t.Fatal("a stale response could consume a replacement delivery")
+	}
+}
+
+func TestPersonalRestoreExcludedSource(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	d := newPersonalDevice()
+	d.baseline(now)
+	d.Policy.Enabled = true
+	d.Subscription = &webpush.Subscription{}
+	kept := personalRunKey("installation", "a", "run:kept")
+	restored := personalRunKey("installation", "b", "run:old")
+	d.Cursors[kept], d.Cursors[restored] = 5, 9
+	next := d.Policy
+	next.Projects = []string{"a"}
+	d.setPolicy(next, now.Add(time.Minute), nil)
+	next.Projects = nil
+	d.setPolicy(next, now.Add(time.Hour), nil) // Source b is inaccessible when added back.
+	if _, ok := d.Cursors[restored]; ok || d.Cursors[kept] != 5 {
+		t.Fatal("an unavailable restored source reused its old cursor")
+	}
+	if !d.sourceSince("a").Equal(now) || !d.sourceSince("b").Equal(now.Add(time.Hour)) || !d.sourceSince("previously unknown").Equal(now.Add(time.Hour)) {
+		t.Fatal("restoring all projects lost a retained or new source baseline")
+	}
+	next.Projects = []string{"b"}
+	d.setPolicy(next, now.Add(2*time.Hour), nil)
+	next.Projects = []string{"b", "a"}
+	d.setPolicy(next, now.Add(3*time.Hour), nil)
+	if !d.sourceSince("b").Equal(now.Add(time.Hour)) || !d.sourceSince("a").Equal(now.Add(3*time.Hour)) {
+		t.Fatal("restoring one project changed the baseline of a retained project")
+	}
+}

@@ -39,6 +39,9 @@ type pushPolicy struct {
 func defaultPushPolicy() pushPolicy {
 	return pushPolicy{Modes: map[string]string{"question": "normal", "inspection": "normal", "failed": "normal", "partial": "silent", "rejected": "silent", "wait": "off"}, Success: "marked", WaitMinutes: 20, Projects: []string{}}
 }
+func (p pushPolicy) includes(source string) bool {
+	return len(p.Projects) == 0 || slices.Contains(p.Projects, source)
+}
 func (p pushPolicy) valid() bool {
 	defaults := defaultPushPolicy()
 	if len(p.Modes) != len(defaults.Modes) || p.WaitMinutes < 1 || p.WaitMinutes > 1440 || !slices.Contains([]string{"never", "marked", "all"}, p.Success) || len(p.Projects) > 256 {
@@ -59,13 +62,16 @@ func (p pushPolicy) valid() bool {
 func personalSourceID(v string) bool { b, e := hex.DecodeString(v); return e == nil && len(b) == 32 }
 
 type personalDevice struct {
-	Policy       pushPolicy                `json:"policy"`
-	Subscription *webpush.Subscription     `json:"subscription,omitempty"`
-	Since        time.Time                 `json:"since"`
-	Watched      map[string]bool           `json:"watched"`
-	Cursors      map[string]int64          `json:"cursors"`
-	Pending      map[string]personalNotice `json:"pending"`
-	Waits        map[string]string         `json:"waits"`
+	Policy         pushPolicy                `json:"policy"`
+	Subscription   *webpush.Subscription     `json:"subscription,omitempty"`
+	Since          time.Time                 `json:"since"`
+	PolicyRevision uint64                    `json:"policyRevision,omitempty"`
+	AllSince       time.Time                 `json:"allSince,omitempty"`
+	ProjectSince   map[string]time.Time      `json:"projectSince,omitempty"`
+	Watched        map[string]bool           `json:"watched"`
+	Cursors        map[string]int64          `json:"cursors"`
+	Pending        map[string]personalNotice `json:"pending"`
+	Waits          map[string]string         `json:"waits"`
 }
 
 func newPersonalDevice() *personalDevice {
@@ -73,6 +79,8 @@ func newPersonalDevice() *personalDevice {
 }
 func (d *personalDevice) baseline(now time.Time) {
 	d.Since = now.UTC()
+	d.AllSince = d.Since
+	d.ProjectSince = nil
 	d.Cursors = map[string]int64{}
 	d.Pending = map[string]personalNotice{}
 	d.Waits = map[string]string{}
@@ -120,22 +128,70 @@ func (m *personalMonitor) positions(ctx context.Context) []personalPosition {
 }
 func (d *personalDevice) capturePositions(positions []personalPosition, previous *pushPolicy) {
 	for _, pos := range positions {
-		if previous == nil || (len(previous.Projects) > 0 && !slices.Contains(previous.Projects, pos.source)) {
+		if d.Policy.includes(pos.source) && (previous == nil || !previous.includes(pos.source)) {
 			d.Cursors[pos.key] = pos.events
+		}
+	}
+}
+func (d *personalDevice) sourceSince(source string) time.Time {
+	if selected, ok := d.ProjectSince[source]; ok {
+		return selected
+	}
+	if !d.AllSince.IsZero() {
+		return d.AllSince
+	}
+	return d.Since
+}
+
+// Keep the original baseline for projects that stay selected. A restored or
+// newly discovered project starts at its own selection time even if offline.
+func (d *personalDevice) changeProjects(previous pushPolicy, now time.Time) {
+	next := d.Policy
+	selection := make(map[string]time.Time)
+	if len(next.Projects) == 0 {
+		for _, source := range previous.Projects {
+			selection[source] = d.sourceSince(source)
+		}
+		d.AllSince = now
+	} else {
+		for _, source := range next.Projects {
+			if previous.includes(source) {
+				selection[source] = d.sourceSince(source)
+			} else {
+				selection[source] = now
+			}
+		}
+	}
+	d.ProjectSince = selection
+	retained := func(key string) bool {
+		_, rest, _ := strings.Cut(key, "/")
+		source, _, ok := strings.Cut(rest, "/")
+		return ok && previous.includes(source) && next.includes(source)
+	}
+	for key := range d.Cursors {
+		if !retained(key) {
+			delete(d.Cursors, key)
+		}
+	}
+	for key := range d.Waits {
+		if !retained(key) {
+			delete(d.Waits, key)
 		}
 	}
 }
 func (d *personalDevice) setPolicy(next pushPolicy, now time.Time, positions []personalPosition) {
 	old := d.Policy
+	d.Policy = next
+	d.PolicyRevision++
 	if old.Enabled != next.Enabled {
 		d.baseline(now)
 		if next.Enabled {
 			d.capturePositions(positions, nil)
 		}
 	} else if next.Enabled && !slices.Equal(old.Projects, next.Projects) {
+		d.changeProjects(old, now.UTC())
 		d.capturePositions(positions, &old)
 	}
-	d.Policy = next
 	for key, n := range d.Pending {
 		waitChanged := n.Kind == "wait" && old.WaitMinutes != next.WaitMinutes
 		if d.mode(n) == "off" || waitChanged {
