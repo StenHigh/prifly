@@ -744,7 +744,10 @@ function validateDateRange(){
 function changeCatalogue(debounce=false){
  clearTimeout(filterTimer);filterTimer=null;
  generation++;
- if(!validateDateRange())return;
+ if(!validateDateRange()){
+  if(listSnapshot)updateMessage($('connection'),'Показана последняя корректная выборка.');
+  return;
+ }
  const apply=()=>{
   filterTimer=null;page=1;expandSearch=true;
   syncCatalogueAddress();prepareListRead(listParams());renderCatalogueControls();
@@ -2083,13 +2086,18 @@ function listParams(){
  params.set('page',page);
  return params;
 }
+function clearListSnapshot(){
+ listSnapshot='';
+ for(const id of ['runs','board','totals','matches','page','sources'])preserve($(id),'');
+}
 function prepareListRead(params){
  const key=params.toString();
  if(!validCatalogueDates(params.get('from'),params.get('to')) || key===listRequest)return;
  listRequest=key;
- listSnapshot='';
+ const previous=new URLSearchParams(listSnapshot);
+ for(const field of ['from','to'])previous.set(field,params.get(field));
+ if(previous.toString()!==key)clearListSnapshot();
  childCache.clear();currentRead=null;$('current').hidden=true;
- for(const id of ['runs','board','totals','matches','page','sources'])preserve($(id),'');
  updateMessage($('connection'),'Загрузка списка…');
  $('retry-list').hidden=true;
  for(const suffix of ['','-top']){$('next'+suffix).disabled=true;$('previous'+suffix).disabled=page<=1;}
@@ -2121,6 +2129,7 @@ async function refreshList(g){
   else finishReadRetry($('retry-list'),$('runs-title'));
  }catch{
   if(g!==generation)return;
+  if(listSnapshot && listSnapshot!==key)clearListSnapshot();
   updateMessage($('connection'),readStatus(listSnapshot===key,'список'));
   listFailed=true;$('retry-list').hidden=false;
  }

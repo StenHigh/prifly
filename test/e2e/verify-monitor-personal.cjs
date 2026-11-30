@@ -1,6 +1,11 @@
 'use strict';
 const assert = require('node:assert/strict');
 
+async function abortHeldRoute(route){
+ try{await route.abort();}
+ catch(error){if(!error.message.includes('Route is already handled'))throw error;}
+}
+
 async function setTechnicalViews(page) {
  await page.locator('#personal-settings').click();
  await page.waitForFunction(()=>document.querySelector('#personal-blocks')?.inert===false && document.querySelector('#personal-policy')?.inert===false && document.querySelector('#personal-status')?.textContent!=='Загрузка настроек…');
@@ -38,7 +43,7 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
   const historyRelease=new Promise(resolve=>{releaseHistory=resolve;});
   await page.route(historyRoute,async route=>{
    if(held)return route.continue();
-   held=true;began();await historyRelease;await route.abort().catch(()=>{});
+   held=true;began();await historyRelease;await abortHeldRoute(route);
   });
   try{
    await page.goto(base+'/#'+new URLSearchParams({source:row.source,run:row.run_id,cut}));
@@ -55,7 +60,7 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
   const artifactRoute=url=>url.pathname==='/api/artifact';
   await page.route(artifactRoute,async route=>{
    if(selectedURL)return route.continue();
-   selectedURL=route.request().url();artifactStarted();await releasedArtifact;await route.abort().catch(()=>{});
+   selectedURL=route.request().url();artifactStarted();await releasedArtifact;await abortHeldRoute(route);
   });
   try{
    await artifact.click();await startedArtifact;
@@ -97,7 +102,10 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
   const deviceWritten=new Promise(resolve=>{deviceStored=resolve;});
   await page.route(settingsRoute,async route=>{
    if(route.request().method()==='POST'&&route.request().postDataJSON()?.action==='device'){
-    const response=await route.fetch();deviceStored();await deviceRelease;await route.fulfill({response});
+    const response=await route.fetch(),saved=await response.json();
+    deviceStored();await deviceRelease;
+    // The same device was connected in a second tab after this form opened.
+    await route.fulfill({response,json:{...saved,subscribed:true}});
    }else await route.continue();
   });
   const pendingBlocks=['sources','storage'];
@@ -109,6 +117,7 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
    await page.waitForFunction(keys=>keys.every(k=>!document.querySelector('#personal-blocks [name='+k+']').disabled),pendingBlocks);
    for(const name of pendingBlocks)assert.ok(await page.locator('#personal-blocks [name='+name+']').isChecked(),'saving the device reverted '+name+' in the open dialog');
    assert.ok(await modes.locator('[name=detailed]').isChecked(),'saving the earlier policy discarded its next editable value');
+   assert.ok(await modes.locator('[name=enabled]').isEnabled(),'the connected device must be controllable without reopening the dialog');
   }finally{finishDevice();await page.unroute(settingsRoute);}
   const other=await desktop.newPage();await other.goto(base);await other.locator('#personal-settings').click();
   await other.waitForFunction(()=>document.querySelector('#personal-blocks [name=timeline]').checked);

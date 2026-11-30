@@ -420,9 +420,16 @@ async function verify(){
   const link=page.locator('#runs .run-title-cell a').first();
   await link.waitFor();
   await page.locator('#filter-summary').click();
+  const pendingDate=url=>url.pathname==='/api/runs' && url.searchParams.get('from')==='2026-11-29' && !url.searchParams.get('status');
+  let captureDateRead;
+  const dateRead=new Promise(resolve=>{captureDateRead=resolve;});
+  await page.route(pendingDate,captureDateRead,{times:1});
   await page.locator('[name=from]').fill('2026-11-29');
-  await page.locator('[name=to]').fill('2026-10-01');
-  await page.locator('#date-range-error').waitFor();
+  const heldDateRoute=await dateRead;
+  try{
+   await page.locator('[name=to]').fill('2026-10-01');
+   await page.locator('#date-range-error').waitFor();
+  }finally{await heldDateRoute.continue();}
   await page.clock.runFor(1600);
   assert.equal(await link.count(),1);
   assert.ok(!requests.some(req=>req.path==='/api/runs'&&req.query.from&&req.query.to&&req.query.from>req.query.to));

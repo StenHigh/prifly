@@ -58,12 +58,13 @@ window.priflyPersonal = (() => {
   if(!state)return;
   for(const box of byId('personal-blocks').querySelectorAll('input'))if(!box.disabled)box.checked=views[box.name];
   const p=state.policy;for(const [k,v] of Object.entries(p.modes))form.elements[k].value=v;
-  form.elements.enabled.checked=p.enabled;form.elements.enabled.disabled=!state.subscribed;
+  form.elements.enabled.checked=p.enabled;
   form.elements.detailed.checked=p.detailed;form.elements.success.value=p.success;form.elements.waitMinutes.value=p.waitMinutes;
   renderDelivery();
  }
  function renderDelivery(){
   const p=state.policy;
+  form.elements.enabled.disabled=!state.subscribed;
   const supported='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
   const denied=supported&&Notification.permission==='denied';
   byId('personal-delivery').textContent=!supported?'Этот браузер не поддерживает Web Push.':denied?'Показ заблокирован. Разрешите уведомления в настройках сайта.':state.subscribed?(p.enabled?'Устройство подключено.':'Доставка приостановлена.'):'После подключения браузер запросит разрешение.';
