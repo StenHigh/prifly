@@ -207,9 +207,10 @@ func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monito
 		selected[key] = true
 	}
 	type path struct {
-		key, owner string
-		count      int
-		leaving    bool
+		key, owner   string
+		count        int
+		leaving      bool
+		unknownScope bool
 	}
 	stack := []path{}
 	for _, key := range children[""] {
@@ -226,7 +227,7 @@ func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monito
 		if run.Branch != nil {
 			scope, used = run.Branch.RoundScope, run.Branch.Rounds
 		}
-		if used > 0 || scope != "" {
+		if scope != "" {
 			change := 1
 			if p.leaving {
 				change = -1
@@ -247,23 +248,19 @@ func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monito
 			stack = append(stack, path{key: p.key, leaving: true})
 		}
 		p.count++
+		p.unknownScope = p.unknownScope || scope == ""
 		if selected[p.key] {
 			p.owner = p.key
 		}
 		siblings := children[p.key]
 		for i := len(siblings) - 1; i >= 0; i-- {
-			stack = append(stack, path{key: siblings[i], owner: p.owner, count: p.count})
+			stack = append(stack, path{key: siblings[i], owner: p.owner, count: p.count, unknownScope: p.unknownScope})
 		}
 		if len(siblings) != 0 || p.owner == "" {
 			continue
 		}
 		total := rounds[scope]
-		if scope == "" && used == 0 && len(rounds) == 1 {
-			for _, n := range rounds {
-				total = n
-			}
-		}
-		if total.unknown > 0 {
+		if p.unknownScope || total.unknown > 0 {
 			total.sum = 0
 		}
 		tip := monitorBranchTip{ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved}

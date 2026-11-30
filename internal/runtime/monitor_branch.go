@@ -91,7 +91,7 @@ func monitorBranchFacts(r Run, choices []ChoiceDecision) *MonitorBranchFacts {
 		}
 		facts := MonitorBranchFacts{Reason: MonitorBranchReason{MonitorReason: MonitorReason{Code: "decision", Text: title, Action: "facts", AttemptID: pending.AttemptID}, Question: target}}
 		if target != nil && err == nil {
-			prior := trace.beforeQuestion(r.Activations[r.Attempts[target.Attempt].ActivationID])
+			prior := trace.precedingRepeat(r.Activations[r.Attempts[target.Attempt].ActivationID])
 			if prior != nil && prior.Limit > 0 {
 				facts.RoundScope, facts.Rounds, facts.Limit = prior.RoundScope, prior.Rounds, prior.Limit
 			}
@@ -171,6 +171,19 @@ func (t *monitorTrace) accepted(a *Activation, p *flow.Plan) *Attempt {
 }
 
 func (t *monitorTrace) terminal(inv *Invocation) *MonitorBranchFacts {
+	facts := t.terminalReason(inv)
+	// A final step can accept the output of an earlier repeat. Keep its own
+	// receipt as the cause and use the preceding repeat only for its count.
+	if facts != nil && facts.Reason.Code == "accepted_verdict" {
+		previous := t.precedingRepeat(t.run.Activations[facts.Reason.ActivationID])
+		if previous != nil {
+			facts.RoundScope, facts.Rounds = previous.RoundScope, previous.Rounds
+		}
+	}
+	return facts
+}
+
+func (t *monitorTrace) terminalReason(inv *Invocation) *MonitorBranchFacts {
 	if inv == nil {
 		return nil
 	}
@@ -189,7 +202,7 @@ func (t *monitorTrace) terminal(inv *Invocation) *MonitorBranchFacts {
 	reason := MonitorBranchReason{MonitorReason: MonitorReason{Action: "workflow", ActivationID: from.ID}, InvocationID: inv.ID}
 	switch from.Kind {
 	case "call":
-		return t.terminal(t.run.childForCall(from.ID))
+		return t.terminalReason(t.run.childForCall(from.ID))
 	case "repeat":
 		return t.repeat(from, p)
 	case "choice":
@@ -261,7 +274,7 @@ func (t *monitorTrace) roundCount(a *Activation, p *flow.Plan, bodies []*Invocat
 	}
 	ownerRef := planRef(owner)
 	count := func(inv *Invocation) (int, bool) {
-		facts := t.terminal(inv)
+		facts := t.terminalReason(inv)
 		if facts == nil {
 			return 0, false
 		}
@@ -337,9 +350,9 @@ func (t *monitorTrace) lastRound(body *Invocation, p *flow.Plan) *MonitorRoundRe
 	return result
 }
 
-// Walk backwards from the requesting activation. A question may be the entry
-// of a called workflow, immediately after a completed review in its parent.
-func (t *monitorTrace) beforeQuestion(at *Activation) *MonitorBranchFacts {
+// Follow recorded predecessors of a step. A question may be the entry of a
+// called workflow immediately after a completed repeat in its parent.
+func (t *monitorTrace) precedingRepeat(at *Activation) *MonitorBranchFacts {
 	seen := map[string]bool{}
 	for at != nil && !seen[at.ID] {
 		seen[at.ID] = true
@@ -353,7 +366,7 @@ func (t *monitorTrace) beforeQuestion(at *Activation) *MonitorBranchFacts {
 			case "repeat":
 				return t.repeat(prev, p)
 			case "call":
-				return t.terminal(t.run.childForCall(prev.ID))
+				return t.terminalReason(t.run.childForCall(prev.ID))
 			case "choice":
 				at = prev
 			default:

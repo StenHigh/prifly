@@ -7,6 +7,60 @@ import (
 	"github.com/stenhigh/prifly/internal/flow"
 )
 
+func TestMonitorCompletedStepKeepsPriorRounds(t *testing.T) {
+	t.Parallel()
+	plan := func(id string) *flow.Plan {
+		return &flow.Plan{Profile: flow.CoreProfile, Workflow: flow.WorkflowRevision{ID: id, Version: "1", AllowedOutcomes: []string{"succeeded"}}, Digest: "digest-" + id}
+	}
+	root, review, body := plan("root"), plan("review"), plan("body")
+	done := flow.Stage{Kind: "finish", Outcome: "succeeded"}
+	finalRef := flow.Ref{ID: "final"}
+	root.Workflow.Definition.Entry = "inspect"
+	root.Workflow.Definition.Stages = map[string]flow.Stage{
+		"inspect": {Kind: "call", WorkflowRef: planRef(review), On: map[string]string{"succeeded": "save"}},
+		"save":    {Kind: "step", StepRef: finalRef, On: map[string]string{"pass": "done"}},
+		"done":    done,
+	}
+	root.Calls = map[string]*flow.Plan{"inspect": review}
+	review.Workflow.Definition.Entry = "round"
+	review.Workflow.Definition.Stages = map[string]flow.Stage{
+		"round": {Kind: "repeat", BodyWorkflowRef: planRef(body), OnComplete: map[string]string{"succeeded": "clean"}},
+		"clean": done,
+	}
+	review.Repeats = map[string]*flow.Plan{"round": body}
+	outcome, seen, one := "succeeded", Observation{}, int64(1)
+	r := Run{ID: "run", SchemaVersion: "core-state/41", RootInvocationID: "root", WorkflowRef: planRef(root), Outcome: &outcome}
+	r.Invocations = map[string]*Invocation{
+		"root":   {ID: "root", RunID: r.ID, Status: "completed", Outcome: &outcome, WorkflowRef: planRef(root)},
+		"review": {ID: "review", RunID: r.ID, ParentInvocationID: "root", CallerActivationID: "inspect", Status: "completed", Outcome: &outcome, WorkflowRef: planRef(review)},
+		"body":   {ID: "body", RunID: r.ID, ParentInvocationID: "review", CallerActivationID: "round", Status: "completed", Outcome: &outcome, WorkflowRef: planRef(body), Iteration: &one, Settled: &seen},
+	}
+	d := &RepeatDecision{RunID: r.ID, InvocationID: "review", ActivationID: "round", StageID: "round", WorkflowRef: planRef(review), BodyInvocationID: "body", Iteration: 1, BodyStatus: "completed", BodyOutcome: &outcome, Route: "on_complete", NextStageID: "clean"}
+	r.Activations = map[string]*Activation{
+		"inspect": {ID: "inspect", StageID: "inspect", InvocationID: "root", Kind: "call", Status: "completed"},
+		"save":    {ID: "save", StageID: "save", InvocationID: "root", Kind: "step", StepID: "saved", Status: "completed"},
+		"done":    {ID: "done", StageID: "done", InvocationID: "root", Kind: "finish", Status: "completed"},
+		"round":   {ID: "round", StageID: "round", InvocationID: "review", Kind: "repeat", Status: "completed", Repeat: &RepeatProgress{IterationCount: 1, CurrentBodyInvocationID: "body", LastDecision: d}},
+		"clean":   {ID: "clean", StageID: "clean", InvocationID: "review", Kind: "finish", Status: "completed"},
+	}
+	r.Steps = map[string]*Step{"saved": {ID: "saved", ActivationID: "save", Ref: finalRef, Verdict: "pass", AttemptIDs: []string{"accepted"}}}
+	r.Attempts = map[string]*Attempt{"accepted": {ID: "accepted", StepID: "saved", ActivationID: "save", Settled: &seen, Accepted: &Result{RunID: r.ID, StepInstanceID: "saved", AttemptID: "accepted", Verdict: "pass"}}}
+	trace := monitorTrace{root: root, run: r}
+	local := trace.terminal(r.Invocations["review"])
+	if local == nil || local.Rounds != 1 || local.RoundScope == "" {
+		t.Fatalf("fixture lacks its completed review round: %+v", local)
+	}
+	final := trace.terminal(r.Invocations["root"])
+	if final == nil || final.Rounds != 1 || final.RoundScope != local.RoundScope || final.Reason.AttemptID != "accepted" || final.LastRound != nil || final.Limit != 0 {
+		t.Fatalf("final step lost its own reason or the preceding review count: %+v", final)
+	}
+	delete(r.Invocations, "body")
+	final = trace.terminal(r.Invocations["root"])
+	if final == nil || final.Rounds != 0 || final.Reason.AttemptID != "accepted" {
+		t.Fatalf("an incomplete review changed the final step's cause: %+v", final)
+	}
+}
+
 func TestMonitorSeriesCountsExecutedInnerRounds(t *testing.T) {
 	t.Parallel()
 	for _, more := range []bool{false, true} {
