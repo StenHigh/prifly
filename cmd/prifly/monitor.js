@@ -174,6 +174,23 @@ function safeArtifactURL(value) {
   return ['https:','http:'].includes(url.protocol)&&!url.username&&!url.password?url.href:'';
  } catch {return '';}
 }
+function runChatDevice(browser) {
+ const mobile=browser.userAgentData?.mobile;
+ if(typeof mobile==='boolean')return mobile?'phone':'desktop';
+ const agent=browser.userAgent || '';
+ if(/\b(iPhone|iPod|Windows Phone)\b|\bAndroid\b.*\bMobile\b/i.test(agent))return 'phone';
+ if(/\b(Windows NT|Macintosh|X11|CrOS)\b/i.test(agent))return 'desktop';
+ return 'unknown';
+}
+function runChatHref(saved,device) {
+ if(typeof saved!=='string' || saved.length>4096 || /[\s\\\p{Cc}]/u.test(saved))return '';
+ if(/^https:\/\/[^/?#@]+(?:[/?#]|$)/i.test(saved))return safeArtifactURL(saved)?saved:'';
+ // Match the raw path before URL parsing can collapse dot segments. The
+ // stored link may have an empty query or fragment under ValidRunChatURL.
+ const thread=/^([A-Za-z]+):\/\/threads\/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})\??#?$/.exec(saved);
+ if(!thread || thread[1].toLowerCase()!=='codex')return '';
+ return device==='phone'?'https://chatgpt.com/codex/remote/thread/'+thread[2]:saved;
+}
 function progressHTML(row,asOf,interrupted=false) {
  if(interrupted && row && !row.settled)row={...row,state:'read_stale'};
  const v=progressView(row,asOf);if(!v)return '';
@@ -377,12 +394,13 @@ function stepReceipt(run,attempt) {
  const reported=attempt.question_report?attempt.question_report.questions:null;
  return {stage:stageID,program:!session,inputs,decisions,texts,expects,asked,pending,reported,reportsKept:stateNumber(run)>=41};
 }
+const missingRunTaskTitle='Название задачи не записано';
 // Use the same saved title sources as the Run catalog.
-function runTaskTitle(inputValues,brief){
+function runTaskTitle(inputValues,brief,fallback=missingRunTaskTitle){
  const subject=brief?.subject;
  if(typeof subject==='string' && subject)return subject;
  const task=inputValues?.task?.title;
- return (typeof task==='string' && task.trim()) || 'Название задачи не записано';
+ return (typeof task==='string' && task.trim()) || fallback;
 }
 // Launch inputs and every decision of the sealed sheet, with who gave each
 // answer. A decision the profile excludes is named as such, not left out.
@@ -634,10 +652,11 @@ function positionNewGraph(box,key,active){
  box.scrollTop=pad+(Math.min(...ys)+Math.max(...ys)+78)/2-box.clientHeight/2;
  box.scrollLeft=pad+(Math.min(...xs)+Math.max(...xs)+230)/2-box.clientWidth/2;
 }
-if(typeof module !== 'undefined') module.exports = {stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
+if(typeof module !== 'undefined') module.exports = {stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
 if(typeof document !== 'undefined') {
 const $ = id => document.getElementById(id);
 const personalView=window.priflyPersonal;
+const chatDevice=runChatDevice(navigator);
 let visibleReads=new AbortController();
 function updateMessage(node,text){
  if(node.textContent!==text)node.textContent=text;
@@ -1609,11 +1628,37 @@ function resetAnswerControls(){
  answerKey='';sendingKey='';acknowledgedKey='';
  $('run-answer').reset();$('run-answer').hidden=true;$('answer-status').textContent='';
 }
+function renderRunChatLink(){
+ const link=$('run-chat'),help=$('run-chat-help'),saved=state?.chat_url;
+ const href=runChatHref(saved,chatDevice),converted=!!href && href!==saved;
+ const hadLink=link.hasAttribute('href');
+ let note='Загрузка ссылки…';
+ if(href){
+  link.setAttribute('href',href);
+  link.target=converted?'_self':'_blank';
+  link.removeAttribute('aria-disabled');
+  note=state.epic_task?'Чат задачи эпика':'Чат этого Run';
+ }else{
+  link.removeAttribute('href');
+  link.setAttribute('aria-disabled','true');
+  if(state)note=saved?'Не удалось определить адрес беседы для этого устройства.':'Для этого Run адрес чата не записан.';
+ }
+ updateMessage($('run-chat-note'),note);
+ const showHelp=!!state && (chatDevice==='unknown' || (chatDevice==='phone' && (!href || converted)));
+ // Preserve the reader's disclosure and text selection across polling.
+ if(help.hidden || !showHelp || hadLink!==!!href)help.open=showHelp && !href;
+ help.hidden=!showHelp;
+ const project=state?.run.project_title || state?.run.project_id || '';
+ const chatTitle=typeof state?.chat_title==='string'?state.chat_title.trim():'';
+ const title=chatTitle || state?.taskTitle || '';
+ updateMessage($('run-chat-project'),project);
+ $('run-chat-project').parentElement.hidden=!project;
+ updateMessage($('run-chat-title-label'),chatTitle?'Беседа':'Задача');
+ updateMessage($('run-chat-title'),title);
+ $('run-chat-title').parentElement.hidden=!title;
+}
 function renderChatControls(){
- const link=$('run-chat'),url=state?.chat_url;
- if(url){link.href=url;link.removeAttribute('aria-disabled');}
- else{link.removeAttribute('href');link.setAttribute('aria-disabled','true');}
- $('run-chat-note').textContent=url?(state.epic_task?'Чат задачи эпика':'Чат этого Run'):state?'Для этого Run адрес чата не записан.':'Загрузка ссылки…';
+ renderRunChatLink();
  const run=state?.run, pending=run && pendingDecisionTarget(run), requested=decisionRoute(route());
  const active=tab==='facts' && historyCut===null && pending && state.pending_request_digest &&
   (!requested || exactDecision(run,requested)===exactDecision(run,pending));
@@ -1710,7 +1755,7 @@ function renderDetail() {
  $('detail').classList.remove('loading-history');
  if(personalView.enabled('history')||historyCut!==null)monitorHistory.sync(state,JSON.stringify([source,selected]),historyCut);else if($('run-history').childElementCount)monitorHistory.reset();
  $('delete-run').disabled=historyCut!==null || maintenanceBusy || !run.settled || !terminalStatuses.includes(run.status);
- $('detail-title').textContent=state.taskTitle;
+ $('detail-title').textContent=state.taskTitle || missingRunTaskTitle;
  $('detail-workflow').textContent='План: '+(parseMaybe(run.workflow)?.title || run.workflow_ref?.id || 'Название не записано');
  $('detail-id').textContent=run.project_id+' · '+run.id;
  $('permalink').href=location.hash;
@@ -2195,14 +2240,14 @@ async function refreshDetail(g){
  const shown=tab==='workflow' && nodeID?receivedAttempt(run,nodeID):null;
  const brief=run.brief_ref,briefKey=brief && params.source+':'+artifactRefKey(brief);
  const briefArtifact=briefKey && artifactCache.get(briefKey);
- next.taskTitle=runTaskTitle(next.input_values,parseMaybe(briefArtifact?.content));
+ next.taskTitle=runTaskTitle(next.input_values,parseMaybe(briefArtifact?.content),'');
  next.capacity=previous?.capacity;
  next.progress=matchingProgress(previous?.progress,programs);
  if(shown && previous?.output?.attempt_id===shown.id)next.output=previous.output;
  state=next;selectedRead={at:new Date().toISOString(),stale:false};
  updateDetail();
  if(brief && !briefArtifact)readDetailPart('brief',g,signal=>get('/api/artifact',{source:params.source,...brief},signal),value=>{
-  artifactCache.set(briefKey,value);state.taskTitle=runTaskTitle(state.input_values,parseMaybe(value.content));
+  artifactCache.set(briefKey,value);state.taskTitle=runTaskTitle(state.input_values,parseMaybe(value.content),'');
  });
  if(historyCut===null && (tab==='overview' || tab==='facts') && (!terminalStatuses.includes(run.status) || (personalView.enabled('resources') && run.stage_resources)))readDetailPart('capacity',g,signal=>get('/api/capacity',{source:params.source},signal),value=>{state.capacity=value;});
  if(personalView.enabled('progress') && historyCut===null && programs.length && (tab==='overview' || (shown && !shown.session && shown.process)))readDetailPart('progress',g,signal=>get('/api/progress',params,signal),value=>{
@@ -2259,7 +2304,7 @@ $('invocation').onchange=e=>{
  const value=e.target.value;
  navigateNode('',value.startsWith('def:')?'':value,value.startsWith('def:')?value.slice(4):'');
 };
-$('pin-run').onclick=()=>togglePin(source,selected,state?.taskTitle||'');
+$('pin-run').onclick=()=>togglePin(source,selected,state ? state.taskTitle || missingRunTaskTitle : '');
 $('back-to-tree').onclick=()=>{restoreTreeFocus=nodeID;navigateNode('');};
 document.addEventListener('click',event=>{
  const pin=event.target.closest('[data-pin]');
