@@ -19,14 +19,18 @@ import (
 )
 
 type personalNotice struct {
-	Kind, Source, Authority, Run, Detail, Attempt, Decision, Digest, Delivery string
-	Seq, Cut                                                                  int64
-	At, Next                                                                  time.Time
-	Tries                                                                     int
+	Kind, Source, Authority, Run, Detail, Attempt, Check, Decision, Digest, Delivery string
+	Seq, Cut                                                                         int64
+	At, QueuedAt, Next                                                               time.Time
+	Tries                                                                            int
 }
 
 func (n personalNotice) key() string {
-	return personalHash(strings.Join([]string{n.Authority, n.Source, n.Run, n.Kind, strconv.FormatInt(n.Seq, 10), n.Delivery}, "/"))[:32]
+	parts := []string{n.Authority, n.Source, n.Run, n.Kind, strconv.FormatInt(n.Seq, 10), n.Delivery}
+	if n.Kind == "inspection" && (n.Attempt != "" || n.Check != "") {
+		parts = append(parts, n.Attempt, n.Check)
+	}
+	return personalHash(strings.Join(parts, "/"))[:32]
 }
 func (n personalNotice) route() string {
 	p := url.Values{"source": {n.Source}, "run": {n.Run}, "focus": {"1"}}
@@ -53,7 +57,7 @@ func (n personalNotice) route() string {
 	return "/#" + p.Encode()
 }
 func (d *personalDevice) mode(n personalNotice) string {
-	if !d.Policy.Enabled || d.Subscription == nil || (!slices.Contains(d.Policy.Projects, n.Source) && len(d.Policy.Projects) > 0) || !n.At.After(d.Since) {
+	if !d.Policy.Enabled || d.Subscription == nil || (!slices.Contains(d.Policy.Projects, n.Source) && len(d.Policy.Projects) > 0) {
 		return "off"
 	}
 	if n.Kind == "succeeded" {
@@ -95,7 +99,15 @@ func (n personalNotice) current(v prifly.MonitorRunView) bool {
 		}
 		return matches == 1
 	case "inspection":
-		return r.HasUnresolvedEffects || r.Status == "uncertain"
+		if n.Attempt != "" {
+			a := r.Attempts[n.Attempt]
+			return a != nil && a.Status == "uncertain" && a.Settled == nil
+		}
+		if n.Check != "" {
+			c := r.CheckExecutions[n.Check]
+			return c != nil && c.Status == "uncertain" && c.Settled == nil
+		}
+		return r.Status == "uncertain"
 	case "wait":
 		a := r.Attempts[n.Attempt]
 		return a != nil && a.Settled == nil && a.Session != nil && a.Session.HostState == prifly.SessionAwaiting && a.Session.Taken == nil && n.Delivery == waitDelivery(a)
@@ -122,7 +134,7 @@ func eventNotices(ctx context.Context, engine *prifly.Engine, row monitorRun, au
 					return nil, err
 				}
 				n := personalNotice{Source: row.Source, Authority: authority, Run: row.ID, Detail: row.Subject, Seq: e.Seq, Cut: e.Cut, At: pushTime(p.Observation.UTC)}
-				if !n.At.After(since) {
+				if !since.IsZero() && !n.At.After(since) {
 					continue
 				}
 				if kind == "decision.requested" {
@@ -135,9 +147,22 @@ func eventNotices(ctx context.Context, engine *prifly.Engine, row monitorRun, au
 					}
 					continue
 				}
-				// A nested invocation or check can become uncertain while the root still runs.
-				if v.Run.HasUnresolvedEffects && slices.ContainsFunc(p.Transitions, func(t prifly.StateChange) bool { return t.To == "uncertain" }) {
-					n.Kind = "inspection"
+				typedInspection := false
+				for _, t := range p.Transitions {
+					if t.To != "uncertain" || (t.Kind != "attempt" && t.Kind != "check_execution") {
+						continue
+					}
+					typedInspection = true
+					notice := n
+					notice.Kind = "inspection"
+					if t.Kind == "attempt" {
+						notice.Attempt = t.ID
+					} else {
+						notice.Check = t.ID
+					}
+					if notice.current(v) {
+						out = append(out, notice)
+					}
 				}
 				for _, t := range p.Transitions {
 					if t.Kind != "run" || t.ID != row.ID {
@@ -147,7 +172,9 @@ func eventNotices(ctx context.Context, engine *prifly.Engine, row monitorRun, au
 					case "failed":
 						n.Kind = "failed"
 					case "uncertain":
-						n.Kind = "inspection"
+						if !typedInspection {
+							n.Kind = "inspection"
+						}
 					case "completed":
 						outcome := v.Run.Outcome
 						if v.Run.Status != "completed" || v.Run.Settled == nil || v.Run.Settled.UTC != t.At.UTC {
@@ -198,19 +225,27 @@ func (m *personalMonitor) withNoticeRun(ctx context.Context, source, authority, 
 	}
 	return errors.New("source unavailable")
 }
-func noticeRowKey(row monitorRun, a string) string { return a + "/" + row.Source + "/" + row.ID }
+func personalRunKey(authority, source, run string) string {
+	return authority + "/" + source + "/" + run
+}
+func noticeRowKey(row monitorRun, a string) string { return personalRunKey(a, row.Source, row.ID) }
 func (m *personalMonitor) scanNoticeRow(ctx context.Context, id string, d *personalDevice, authority string, row monitorRun, now time.Time) {
 	key := noticeRowKey(row, authority)
-	after := d.Cursors[key]
+	after, known := d.Cursors[key]
 	checkWait := d.Policy.Modes["wait"] != "off" && row.AwaitingHosts > 0
-	if (row.Events <= after || !pushTime(row.LastObserved).After(d.Since)) && !checkWait {
+	if row.Events <= after && !checkWait {
 		return
 	}
 	if len(d.Policy.Projects) > 0 && !slices.Contains(d.Policy.Projects, row.Source) {
 		return
 	}
 	_ = m.withNoticeRun(ctx, row.Source, authority, row.ID, func(e *prifly.Engine, v prifly.MonitorRunView) error {
-		notices, err := eventNotices(ctx, e, row, authority, v, after, d.Since)
+		// Once the Run is known, its committed sequence orders events across clock changes.
+		cutoff := d.Since
+		if known {
+			cutoff = time.Time{}
+		}
+		notices, err := eventNotices(ctx, e, row, authority, v, after, cutoff)
 		if err != nil {
 			return err
 		}
@@ -220,7 +255,7 @@ func (m *personalMonitor) scanNoticeRow(ctx context.Context, id string, d *perso
 					continue
 				}
 				n := personalNotice{Kind: "wait", Source: row.Source, Authority: authority, Run: row.ID, Attempt: a.ID, Detail: row.Subject, Delivery: waitDelivery(a), At: pushTime(a.Session.Handed.UTC).Add(time.Duration(d.Policy.WaitMinutes) * time.Minute)}
-				if !n.At.After(now) && d.Waits[key+"/"+a.ID] != n.Delivery {
+				if n.At.After(d.Since) && !n.At.After(now) && d.Waits[key+"/"+a.ID] != n.Delivery {
 					notices = append(notices, n)
 				}
 			}
@@ -239,6 +274,7 @@ func (m *personalMonitor) scanNoticeRow(ctx context.Context, id string, d *perso
 				if n.Kind == "wait" {
 					current.Waits[key+"/"+n.Attempt] = n.Delivery
 				}
+				n.QueuedAt = now
 				current.Pending[n.key()] = n
 				changed = true
 			}
@@ -263,7 +299,11 @@ func (m *personalMonitor) deliverNotice(ctx context.Context, id, key string, now
 	if d == nil || n.Kind == "" || n.Next.After(now) {
 		return
 	}
-	discard := d.mode(n) == "off" || now.Sub(n.At) > 24*time.Hour
+	queuedAt := n.QueuedAt
+	if queuedAt.IsZero() {
+		queuedAt = n.At
+	}
+	discard := d.mode(n) == "off" || now.Sub(queuedAt) > 24*time.Hour
 	code := 0
 	if !discard {
 		err := m.withNoticeRun(ctx, n.Source, n.Authority, n.Run, func(_ *prifly.Engine, v prifly.MonitorRunView) error { discard = !n.current(v); return nil })

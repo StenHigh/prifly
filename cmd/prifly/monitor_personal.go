@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/sha256"
@@ -77,30 +78,62 @@ func (d *personalDevice) baseline(now time.Time) {
 	d.Waits = map[string]string{}
 }
 
-// Capture committed positions at activation. The time also fences historical
-// Runs discovered only after activation, when the catalog had no position yet.
-func (m *personalMonitor) capturePositions(d *personalDevice, previous *pushPolicy) {
-	m.catalog.mu.RLock()
-	defer m.catalog.mu.RUnlock()
-	for source, rows := range m.catalog.runs {
-		if previous != nil && (len(previous.Projects) == 0 || slices.Contains(previous.Projects, source)) {
+type personalPosition struct {
+	source, key string
+	events      int64
+}
+
+// Capture committed heads before locking preferences. The display catalog can
+// still be one refresh behind. Later discoveries use the activation time.
+func (m *personalMonitor) positions(ctx context.Context) []personalPosition {
+	m.catalog.engines.RLock()
+	defer m.catalog.engines.RUnlock()
+	var positions []personalPosition
+	for _, source := range m.catalog.sourceList() {
+		if source.Conflict || ctx.Err() != nil {
 			continue
 		}
-		authority := m.catalog.sources[source].Authority
-		for _, row := range rows {
-			d.Cursors[noticeRowKey(row, authority)] = row.Events
+		engine, err := m.catalog.open(source.ID)
+		if err != nil {
+			continue
+		}
+		if source.Authority == "" || source.Authority == engine.Installation.ID {
+			cursor := ""
+			for {
+				revisions, next, err := engine.MonitorRevisions(ctx, cursor)
+				if err != nil {
+					break
+				}
+				for _, rev := range revisions {
+					key := personalRunKey(engine.Installation.ID, source.ID, rev.RunID)
+					positions = append(positions, personalPosition{source.ID, key, rev.EventSeq})
+				}
+				if next == "" {
+					break
+				}
+				cursor = next
+			}
+		}
+		engine.Close()
+	}
+	return positions
+}
+func (d *personalDevice) capturePositions(positions []personalPosition, previous *pushPolicy) {
+	for _, pos := range positions {
+		if previous == nil || (len(previous.Projects) > 0 && !slices.Contains(previous.Projects, pos.source)) {
+			d.Cursors[pos.key] = pos.events
 		}
 	}
 }
-func (m *personalMonitor) setPolicy(d *personalDevice, next pushPolicy, now time.Time) {
+func (d *personalDevice) setPolicy(next pushPolicy, now time.Time, positions []personalPosition) {
 	old := d.Policy
 	if old.Enabled != next.Enabled {
 		d.baseline(now)
 		if next.Enabled {
-			m.capturePositions(d, nil)
+			d.capturePositions(positions, nil)
 		}
 	} else if next.Enabled && !slices.Equal(old.Projects, next.Projects) {
-		m.capturePositions(d, &old)
+		d.capturePositions(positions, &old)
 	}
 	d.Policy = next
 	for key, n := range d.Pending {
@@ -269,6 +302,11 @@ func (m *personalMonitor) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported method", http.StatusMethodNotAllowed)
 		return
 	}
+	started := time.Now()
+	var positions []personalPosition
+	if req.Action == "subscribe" || (req.Action == "device" && req.Policy != nil && req.Policy.Enabled) {
+		positions = m.positions(r.Context())
+	}
 	var reply map[string]any
 	err = m.state(func(s *personalState) (bool, error) {
 		d := s.Devices[id]
@@ -294,7 +332,7 @@ func (m *personalMonitor) serve(w http.ResponseWriter, r *http.Request) {
 				if req.Policy == nil || !req.Policy.valid() || (req.Policy.Enabled && d.Subscription == nil) {
 					return false, errPersonalInput
 				}
-				m.setPolicy(d, *req.Policy, time.Now())
+				d.setPolicy(*req.Policy, started, positions)
 			case "subscribe":
 				if !validPushSubscription(req.Subscription) {
 					return false, errPersonalInput
@@ -305,8 +343,8 @@ func (m *personalMonitor) serve(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				if !d.Policy.Enabled || d.Subscription == nil || d.Subscription.Endpoint != req.Subscription.Endpoint {
-					d.baseline(time.Now())
-					m.capturePositions(d, nil)
+					d.baseline(started)
+					d.capturePositions(positions, nil)
 				}
 				d.Subscription = req.Subscription
 				d.Policy.Enabled = true

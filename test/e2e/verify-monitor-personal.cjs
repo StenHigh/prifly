@@ -11,11 +11,17 @@ async function setTechnicalViews(page) {
  await page.locator('#personal-dialog button[value=close]').click();
 }
 
-async function verifyPersonal(browser,base,materialRun) {
+async function verifyPersonal(browser,base,materialRun,resourceRun) {
  const phone=await browser.newContext({viewport:{width:390,height:844},permissions:['notifications']});
  const desktop=await browser.newContext();
  try {
   const page=await phone.newPage();await page.goto(base);
+  const blocked=await (await phone.request.get(base+'/api/runs?view=flat&q='+encodeURIComponent(resourceRun))).json();
+  const waiting=blocked.runs?.[0]||blocked.items?.[0];
+  assert.equal(waiting?.run_id,resourceRun);
+  await page.goto(base+'/#'+new URLSearchParams({source:waiting.source,run:resourceRun}));
+  await page.locator('.detail-primary').getByText(/По данным о ресурсах занято:/).waitFor({timeout:7000});
+  assert.equal(await page.locator('#overview-metadata').isVisible(),false);
   const api=await (await phone.request.get(base+'/api/runs?view=flat&q='+encodeURIComponent(materialRun))).json();
   const row=api.runs?.[0]||api.items?.[0];assert.ok(row?.run_id,'fixture Run for a notification');
   const params=new URLSearchParams({source:row.source,id:row.run_id});

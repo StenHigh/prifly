@@ -17,7 +17,7 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
  await page.clock.install();
  const checks=[];
  try {
-  await require('./verify-monitor-personal.cjs').verifyPersonal(browser,base,cli.partial);
+  await require('./verify-monitor-personal.cjs').verifyPersonal(browser,base,cli.partial,ids.resource);
   checks.push('Compact views, exact notification route, two devices, hidden page and closed-window Web Push');
   await page.goto(base);await require('./verify-monitor-personal.cjs').setTechnicalViews(page);await page.locator('#filter-summary').click();await page.locator('[name=view]').selectOption('board');await until(async()=>await page.locator('.board-column').count()===6,'six board columns missing');
   await search(ids.parallel);

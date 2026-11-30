@@ -155,6 +155,12 @@ func decryptPersonalNotice(t *testing.T, payload []byte, key *ecdh.PrivateKey, a
 }
 func TestPersonalMonitorDeliversCommittedOutcomeAfterRestart(t *testing.T) {
 	t.Parallel()
+	for _, name := range []string{"new Run", "already indexed, clock moved backwards"} {
+		t.Run(name, func(t *testing.T) { t.Parallel(); testPersonalDelivery(t, name != "new Run") })
+	}
+}
+func testPersonalDelivery(t *testing.T, known bool) {
+	t.Helper()
 	root := filepath.Join(t.TempDir(), "authority")
 	monitorFixture(t, root)
 	c := newMonitorCatalog(t.TempDir(), nil)
@@ -203,8 +209,34 @@ func TestPersonalMonitorDeliversCommittedOutcomeAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if known {
+		c.refresh(ctx)
+		positions := m.positions(ctx)
+		err = m.state(func(s *personalState) (bool, error) {
+			d := s.Devices["phone"]
+			d.baseline(time.Now().Add(time.Hour))
+			d.capturePositions(positions, nil)
+			return true, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err = engine.Drive(ctx, start.Receipt.RunID); err != nil {
 		t.Fatal(err)
+	}
+	if known {
+		v, err := engine.MonitorView(ctx, start.Receipt.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		late := newPersonalDevice()
+		late.capturePositions(m.positions(ctx), nil)
+		source := c.sourceList()[0]
+		position := noticeRowKey(monitorRun{Source: source.ID, RunSummary: prifly.RunSummary{ID: start.Receipt.RunID}}, source.Authority)
+		if late.Cursors[position] != v.EventSequence {
+			t.Fatalf("new subscription captured stale catalogue head %d; committed head %d", late.Cursors[position], v.EventSequence)
+		}
 	}
 	engine.Close()
 	c.refresh(ctx)
@@ -240,6 +272,10 @@ func TestPersonalMonitorDeliversCommittedOutcomeAfterRestart(t *testing.T) {
 	})
 	m.client.Transport = transport
 	now := time.Now()
+	if known {
+		// The local delivery clock can be days ahead of the source that committed the event.
+		now = now.Add(48 * time.Hour)
+	}
 	m.tick(ctx, now)
 	if contacts != 1 {
 		t.Fatalf("expected one delivery attempt, got %d", contacts)
@@ -339,25 +375,23 @@ func TestPersonalNotificationPolicy(t *testing.T) {
 	if !strings.Contains(string(n.payload(d)), n.Detail) {
 		t.Fatal("detailed text omitted")
 	}
+	d.Pending[n.key()] = n
 	d.baseline(now.Add(time.Minute))
-	if d.mode(n) != "off" {
-		t.Fatal("past event delivered after resume")
+	if len(d.Pending) != 0 || !d.Since.Equal(now.Add(time.Minute)) {
+		t.Fatal("resume retained an old delivery")
 	}
 }
 
 func TestPersonalActivationStartsAtCatalogPosition(t *testing.T) {
 	t.Parallel()
-	catalog := newMonitorCatalog(t.TempDir(), nil)
 	row := monitorRun{Source: "source", RunSummary: prifly.RunSummary{ID: "run:existing", Events: 39}}
-	catalog.sources[row.Source] = monitorSource{ID: row.Source, Authority: "installation"}
-	catalog.runs[row.Source] = map[string]monitorRun{row.ID: row}
-	m := personalMonitor{catalog: catalog}
+	positions := []personalPosition{{row.Source, noticeRowKey(row, "installation"), row.Events}}
 	d := newPersonalDevice()
 	d.Subscription = &webpush.Subscription{}
 	policy := d.Policy
 	policy.Enabled = true
 	now := time.Now()
-	m.setPolicy(d, policy, now)
+	d.setPolicy(policy, now, positions)
 	if d.Cursors[noticeRowKey(row, "installation")] != 39 || !d.Since.Equal(now) {
 		t.Fatal("activation must fence the recorded head")
 	}
@@ -367,8 +401,32 @@ func TestPersonalActivationStartsAtCatalogPosition(t *testing.T) {
 	waitKey := noticeRowKey(row, "installation") + "/" + n.Attempt
 	d.Waits[waitKey] = "issued"
 	policy.WaitMinutes = 60
-	m.setPolicy(d, policy, now)
+	d.setPolicy(policy, now, positions)
 	if _, ok := d.Pending[key]; ok || d.Waits[waitKey] != "" {
 		t.Fatal("changed wait threshold must be evaluated again")
+	}
+}
+
+func TestPersonalInspectionTracksTheRecordedObligation(t *testing.T) {
+	t.Parallel()
+	var v prifly.MonitorRunView
+	v.Run.Status = "uncertain"
+	v.Run.HasUnresolvedEffects = true
+	v.Run.Attempts = map[string]*prifly.Attempt{"first": {Status: "failed"}, "other": {Status: "uncertain"}}
+	v.Run.CheckExecutions = map[string]*prifly.CheckExecution{"checked": {Status: "failed"}, "unknown": {Status: "uncertain"}}
+	if (personalNotice{Kind: "inspection", Attempt: "same"}).key() == (personalNotice{Kind: "inspection", Check: "same"}).key() {
+		t.Fatal("two obligations in one committed event shared a notification")
+	}
+	for _, tc := range []struct {
+		data string
+		want bool
+	}{{`{"Kind":"inspection","Attempt":"first"}`, false}, {`{"Kind":"inspection","Attempt":"other"}`, true}, {`{"Kind":"inspection","Check":"checked"}`, false}, {`{"Kind":"inspection","Check":"unknown"}`, true}} {
+		var n personalNotice
+		if err := json.Unmarshal([]byte(tc.data), &n); err != nil {
+			t.Fatal(err)
+		}
+		if n.current(v) != tc.want {
+			t.Errorf("%s: expected current=%v", tc.data, tc.want)
+		}
 	}
 }

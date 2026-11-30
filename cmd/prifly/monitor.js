@@ -29,7 +29,7 @@ function executionRole(object,stage,status=object?.status) {
 }
 // A Run in the admission queue is the authority's fact, not the Run's: it is
 // read from the capacity answer, and only when that answer was fetched.
-function activityRows(run,capacity,progress) {const rows=[];const queue=Object.entries(capacity?.waiting||{}).sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0])),place=queue.findIndex(([id])=>id===run.id);if(place>=0)rows.push({title:'Ожидает допуска',detail:`место ${place+1} из ${queue.length} в очереди authority · capacity ${capacity.capacity}`});for(const a of values(run.attempts).filter(a=>!a.settled)){const r=executionRole(a),p=progressView(progress?.attempts?.find(x=>x.attempt_id===a.id),progress?.as_of?.utc);rows.push({node:a.id,title:r.kind,detail:r.detail+' · '+r.state+(p?.phase?` · ${p.lead==='Сейчас'?'фаза':'последняя фаза, не текущая:'} ${p.phase}${p.counted?` ${p.counted.current}${p.counted.total?'/'+p.counted.total:''}`:''}`:'')});}for(const a of values(run.activations).filter(a=>a.status==='ready'))rows.push({node:a.id,title:'Готово к выдаче',detail:a.stage_id});if(run.pending_decision)rows.push({node:run.pending_decision.attempt_id,title:'Ожидается решение',detail:run.pending_decision.decision_id});for(const w of values(run.wait_registrations).filter(w=>w.status==='active'))rows.push({node:w.activation_id,title:'Ожидается сигнал',detail:w.target_stage_id});if(run.recovery)rows.push({run:run.recovery.source_run_id,title:'Восстановлен от Run',detail:`${run.recovery.reused.length} узлов взято из источника · ${run.recovery.frontier_stage_id}: ${run.recovery.frontier_action==='revalidate'?'перепроверен без запуска':'новое исполнение'}`});else if(run.fork)rows.push({run:run.fork.source_run_id,title:run.fork.reason==='project continuation'?'Продолжение от Run':'Run создан как fork',detail:run.fork.source_run_id});return rows;}
+function activityRows(run,capacity,progress) {const rows=[];const queue=Object.entries(capacity?.waiting||{}).sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0])),place=queue.findIndex(([id])=>id===run.id);if(place>=0)rows.push({title:'Ожидает допуска',detail:`место ${place+1} из ${queue.length} в очереди authority · capacity ${capacity.capacity}`});for(const a of values(run.attempts).filter(a=>!a.settled)){const r=executionRole(a),p=progressView(progress?.attempts?.find(x=>x.attempt_id===a.id),progress?.as_of?.utc);rows.push({node:a.id,title:r.kind,detail:r.detail+' · '+r.state+(p?.phase?` · ${p.lead==='Сейчас'?'фаза':'последняя фаза, не текущая:'} ${p.phase}${p.counted?` ${p.counted.current}${p.counted.total?'/'+p.counted.total:''}`:''}`:'')});}for(const a of values(run.activations).filter(a=>a.status==='ready')){const resource=readyStageResource(run,a,capacity);rows.push({node:a.id,title:resource?.text||'Готово к выдаче',detail:a.stage_id});}if(run.pending_decision)rows.push({node:run.pending_decision.attempt_id,title:'Ожидается решение',detail:run.pending_decision.decision_id});for(const w of values(run.wait_registrations).filter(w=>w.status==='active'))rows.push({node:w.activation_id,title:'Ожидается сигнал',detail:w.target_stage_id});if(run.recovery)rows.push({run:run.recovery.source_run_id,title:'Восстановлен от Run',detail:`${run.recovery.reused.length} узлов взято из источника · ${run.recovery.frontier_stage_id}: ${run.recovery.frontier_action==='revalidate'?'перепроверен без запуска':'новое исполнение'}`});else if(run.fork)rows.push({run:run.fork.source_run_id,title:run.fork.reason==='project continuation'?'Продолжение от Run':'Run создан как fork',detail:run.fork.source_run_id});return rows;}
 const terminalStatuses=['completed','failed','cancelled'];
 // Why a completed Run ended partial, only as far as the record proves it: the
 // one finish an invocation reached, then either a waiver that changed that
@@ -532,6 +532,13 @@ function listReasons(run){
   return {...reason,scope:[...(stage?.branches || []),stage?.stage_id].filter(Boolean).join(' / ')};
  });
 }
+function readyStageResource(run,activation,capacity){
+ const limited=(run.stage_resources?.[activation.stage_id]||[]).filter(name=>run.resource_limits?.[name]>0);
+ if(limited.length&&!capacity)return {code:'resource_unconfirmed',text:'Доступность ресурса ещё не подтверждена: '+limited.join(', ')};
+ const blocked=limited.filter(name=>(capacity?.resources?.[name]?.length||0)>=run.resource_limits[name]);
+ if(blocked.length)return {code:'resource_busy',text:'По данным о ресурсах занято: '+blocked.join(', ')};
+ return null;
+}
 function detailReasons(run,capacity){
  const reasons=[];
  const add=(code,text,action='facts',scope='',target={})=>{
@@ -577,9 +584,8 @@ function detailReasons(run,capacity){
  for(const wait of values(run.wait_registrations).filter(w=>w.status==='active'))add('signal','Стадия ожидает сигнал','facts',wait.target_stage_id);
  if(Object.hasOwn(capacity?.waiting || {},run.id))add('admission','Run ожидает допуска');
  for(const activation of values(run.activations).filter(a=>a.status==='ready')){
-  const names=run.stage_resources?.[activation.stage_id] || [];
-  const blocked=names.filter(name=>run.resource_limits?.[name]>0 && (capacity?.resources?.[name]?.length || 0)>=run.resource_limits[name]);
-  if(blocked.length)add('resource_busy','По данным о ресурсах занято: '+blocked.join(', '),'facts',activation.stage_id);
+  const resource=readyStageResource(run,activation,capacity);
+  if(resource)add(resource.code,resource.text,'workflow',activation.stage_id,{stage_activation_id:activation.id});
   else add('ready','Стадия готова к выдаче','workflow',activation.stage_id,{stage_activation_id:activation.id});
  }
  return reasons;
@@ -1503,6 +1509,8 @@ function renderNode() {
  const activation=run.activations?.[object?.stage_activation_id||object?.activation_id||nodeID],stageID=activation?.stage_id||object?.stage_id||nodeID,graph=graphData(parseMaybe(currentWorkflow(run)),run,definition?definitionInvocation(run,definition):invocation,state.choices,state.input_values);
  let html=attemptDiagnosticsHTML(run,run.attempts?.[nodeID],source)+nodeCard(graph,stageID,object,run),role=executionRole(object,parseMaybe(currentWorkflow(run))?.definition?.stages?.[stageID],states.get(nodeID));
  const received=receivedAttempt(run,nodeID);
+ const program=historyCut===null && received && !received.session;
+ const progress=program && personalView.enabled('progress')?progressHTML(state.progress?.attempts?.find(a=>a.attempt_id===received.id),state.progress?.as_of?.utc,selectedRead.stale||detailAux.has('progress')):'';
  if(received)html=questionNotice(run,source,received.id)+html;
  renderStepArtifacts(run,personalView.enabled('artifacts')?received:null);
  if(!personalView.enabled('raw')&&object){
@@ -1511,7 +1519,7 @@ function renderNode() {
   html=attemptDiagnosticsHTML(run,received,source)+(received?questionNotice(run,source,received.id):'')+'<p>'+badge(states.get(nodeID)||object.status)+'</p>';
   html+='<p><b>'+esc(role.kind)+'</b> · '+esc(role.detail)+'</p>';
   html+=summary&&personalView.enabled('results')?'<h4>Результат шага</h4><p class="personal-summary">'+esc(summary)+'</p>':'';
-  if(received&&!received.session)html+=progressHTML(state.progress?.attempts?.find(a=>a.attempt_id===received.id),state.progress?.as_of?.utc,selectedRead.stale);
+  html+=progress;
   preserve($('node'),html);return;
  }
  if(received)html+=receiptHTML(run,received,state.input_values,attemptPhases(timingNode(state.timing?.root,received.id),!!received.session),received.id===nodeID?'':'Последнее исполнение этой стадии: '+short(received.id));
@@ -1523,7 +1531,8 @@ function renderNode() {
  }
  $('node-title').textContent=(timing?.stage_id || label(timing?.kind) || 'Исполнение')+' · '+short(nodeID);html+=`<h4>Роль исполнения</h4><p><b>${esc(role.kind)}</b><br><span class="muted">${esc(role.detail)}${role.state?' · '+esc(role.state):''}</span></p>`;
  html+=`<p>${badge(states.get(nodeID)||object.status)} ${esc(object.verdict || object.outcome || '')}</p>`;
- if(historyCut===null && received&&!received.session)html+=progressHTML(state.progress?.attempts?.find(a=>a.attempt_id===received.id),state.progress?.as_of?.utc,selectedRead.stale||detailAux.has('progress'))+(state.output?.attempt_id===received.id?outputHTML(state.output):'');
+ html+=progress;
+ if(program && state.output?.attempt_id===received.id)html+=outputHTML(state.output);
  if(timing?.metrics?.elapsed?.is_open)html+=`<p class="muted">Открытый интервал рассчитан на ${esc(date(executionProjection.monitorIntervalEnd(state)))}</p>`;
  if(timing){const metrics=Object.entries(timing.metrics||{}),shown=metrics.filter(([,v])=>v.quality!=='not_applicable');html+=section('Время',Object.fromEntries(shown.map(([k,v])=>[label(k),duration(v,true)])),nodeID+':time',true);const other=metrics.filter(([,v])=>v.quality==='not_applicable');if(other.length)html+=section('Неприменимые метрики',Object.fromEntries(other.map(([k,v])=>[label(k),duration(v,true)])),nodeID+':other-time');}
  if(received){
@@ -2157,11 +2166,11 @@ async function refreshDetail(g){
  if(brief && !briefArtifact)readDetailPart('brief',g,signal=>get('/api/artifact',{source:params.source,...brief},signal),value=>{
   artifactCache.set(briefKey,value);state.taskTitle=runTaskTitle(state.input_values,parseMaybe(value.content));
  });
- if(personalView.enabled('resources') && historyCut===null && (tab==='overview' || tab==='facts') && (run.stage_resources || !terminalStatuses.includes(run.status)))readDetailPart('capacity',g,signal=>get('/api/capacity',{source:params.source},signal),value=>{state.capacity=value;});
+ if(historyCut===null && (tab==='overview' || tab==='facts') && (!terminalStatuses.includes(run.status) || (personalView.enabled('resources') && run.stage_resources)))readDetailPart('capacity',g,signal=>get('/api/capacity',{source:params.source},signal),value=>{state.capacity=value;});
  if(personalView.enabled('progress') && historyCut===null && programs.length && (tab==='overview' || (shown && !shown.session && shown.process)))readDetailPart('progress',g,signal=>get('/api/progress',params,signal),value=>{
   state.progress=matchingProgress(value,programsIn(state.run));
  });
- if(historyCut===null && shown && !shown.session && shown.process)readDetailPart('output',g,signal=>get('/api/output',{...params,attempt:shown.id},signal),value=>{
+ if(personalView.enabled('raw') && historyCut===null && shown && !shown.session && shown.process)readDetailPart('output',g,signal=>get('/api/output',{...params,attempt:shown.id},signal),value=>{
   if(receivedAttempt(state.run,nodeID)?.id===shown.id && value.attempt_id===shown.id)state.output=value;
  });
  if(personalView.enabled('journal') && tab==='overview' && recentKey!==JSON.stringify([source,selected,state.event_sequence]))readDetailPart('journal',g,signal=>refreshRecent(g,signal));

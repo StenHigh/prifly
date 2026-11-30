@@ -329,6 +329,15 @@ assert.match(columns,/Текущая страница/);
 console.log('monitor board: independent identities, all branches, provenance, fallback and escaping passed');
 
 const {detailReasons,reasonsHTML}=require('./monitor.js');
+{
+ const run={id:'run',status:'running',stage_resources:{build:['gpu']},resource_limits:{gpu:1},activations:{a:{id:'a',stage_id:'build',status:'ready'}}};
+ for(const [capacity,code] of [[null,'resource_unconfirmed'],[{resources:{gpu:['other']}},'resource_busy'],[{resources:{}},'ready']]){
+  const reason=detailReasons(run,capacity)[0];
+  assert.equal(reason.code,code);
+  assert.equal(reason.stage_activation_id,'a');
+  if(code!=='ready')assert.equal(activityRows(run,capacity)[0].title,reason.text);
+ }
+}
 const diagnostic={severity:'error',code:'attempt_deadline_expired',attempt_id:'old',stage_activation_id:'stage'};
 const old={id:'old',status:'failed',step_instance_id:'step',stage_activation_id:'stage',settled:{}};
 const failing={status:'failed',attempts:{old},steps:{step:{status:'failed',attempt_ids:['old']}},diagnostics:[diagnostic]};

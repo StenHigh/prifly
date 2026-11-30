@@ -82,6 +82,24 @@ async function verify(){
   }));
   assert.notEqual(overlap[0].progress.attempt_id,overlap[1].progress.attempt_id);
 
+  await go(page,running.a,{tab:'workflow',node:overlap[0].progress.attempt_id});
+  const node=page.locator('#node');
+  await node.getByText(/Сейчас: build-a/).waitFor();
+  const progressRoute=url=>url.pathname==='/api/progress';
+  const failProgress=route=>route.fulfill({status:503,body:'progress unavailable'});
+  await page.route(progressRoute,failProgress);
+  try{
+   await node.getByText(/Последний отчёт — чтение прервано: build-a/).waitFor({timeout:7000});
+  }finally{await page.unroute(progressRoute,failProgress);}
+  await node.getByText(/Сейчас: build-a/).waitFor();
+  for(const enabled of [false,true]){
+   await page.locator('#personal-settings').click();
+   await page.waitForFunction(()=>document.querySelector('#personal-blocks')?.inert===false);
+   const block=page.locator('#personal-blocks [name=progress]');
+   await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.ok()),block.setChecked(enabled)]);
+   await page.locator('#personal-dialog button[value=close]').click();
+   await node.getByText('Прогресс программы',{exact:true}).waitFor({state:enabled?'visible':'hidden',timeout:7000});
+  }
   await page.goto(base);
   await require('./verify-monitor-personal.cjs').setTechnicalViews(page);
   assert.equal(await page.locator('[name=view]').inputValue(),'related-newest');
