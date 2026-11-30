@@ -33,6 +33,16 @@ func TestMonitorBranchPathsCountOnlyTheirOwnRounds(t *testing.T) {
 	if len(got) != 2 || got["left"].RunCount != 3 || got["left"].Rounds != 6 || *got["left"].Outcome != "partial" || got["right"].RunCount != 2 || got["right"].Rounds != 3 || *got["right"].Outcome != "succeeded" || *rows[0].Outcome != "partial" {
 		t.Fatalf("mixed branch outcomes %+v", got)
 	}
+	incomplete := add("one", "incomplete", "root", "review", 0, &partial)
+	rows, _, _ = relatedRuns(all, []monitorRun{incomplete}, "root", "one", false)
+	if len(rows) != 1 || rows[0].BranchOutcomes[0].Rounds != 0 {
+		t.Fatalf("an incomplete leaf inherited an exact total %+v", rows)
+	}
+	recovered := add("one", "recovered", incomplete.ID, "review", 2, &partial)
+	rows, _, _ = relatedRuns(all, []monitorRun{recovered}, incomplete.ID, "one", false)
+	if len(rows) != 1 || rows[0].BranchOutcomes[0].Rounds != 0 {
+		t.Fatalf("an incomplete ancestor yielded an exact total %+v", rows)
+	}
 	foreign := all["two\x00left"]
 	rows, _, ok = relatedRuns(all, []monitorRun{foreign}, "", "", false)
 	if !ok || len(rows) != 1 || !rows[0].MissingParent || rows[0].BranchOutcomes[0].RunCount != 1 {

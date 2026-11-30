@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/stenhigh/prifly/internal/flow"
@@ -222,15 +223,87 @@ func (t *monitorTrace) repeat(a *Activation, p *flow.Plan) *MonitorBranchFacts {
 		caller := t.run.Activations[inv.CallerActivationID]
 		scope += "\x00" + caller.StageID + "\x00" + inv.BranchID
 	}
-	facts := &MonitorBranchFacts{RoundScope: scope, Rounds: len(bodies), Reason: MonitorBranchReason{MonitorReason: MonitorReason{Code: "repeat_route", Text: "Повтор завершён с исходом " + *last.Outcome, Action: "workflow", ActivationID: a.ID}, InvocationID: a.InvocationID}}
+	rounds, grouped := t.roundCount(a, p, bodies)
+	facts := &MonitorBranchFacts{RoundScope: scope, Rounds: rounds, Reason: MonitorBranchReason{MonitorReason: MonitorReason{Code: "repeat_route", Text: "Повтор завершён с исходом " + *last.Outcome, Action: "workflow", ActivationID: a.ID}, InvocationID: a.InvocationID}}
 	if d.Route == "on_limit" && d.NextStageID == p.Workflow.Definition.Stages[a.StageID].OnLimit {
 		facts.Reason.Code, facts.Reason.Text = "repeat_limit", "Достигнут лимит повторов"
+		if grouped {
+			return facts
+		}
 		if limit, err := repeatLimit(p, t.run.WorkflowConfigurations[p.Digest], a.StageID); err == nil && limit == d.Iteration {
 			facts.Limit = limit
 		}
 		facts.LastRound = t.lastRound(last, p.BodyPlan(a.StageID))
 	}
 	return facts
+}
+
+// A repeat can run groups of rounds, including a group that only asks whether
+// to continue. Count the inner repeat reached by each recorded terminal path.
+// Multiple possible inner repeats, or a missing path, leave the number unknown.
+func (t *monitorTrace) roundCount(a *Activation, p *flow.Plan, bodies []*Invocation) (rounds int, grouped bool) {
+	bodyPlan := p.BodyPlan(a.StageID)
+	if bodyPlan == nil {
+		return 0, true
+	}
+	var owner *flow.Plan
+	var stageID string
+	for _, sub := range workflowPlans(bodyPlan) {
+		for id := range sub.Repeats {
+			if owner != nil {
+				return 0, true
+			}
+			owner, stageID = sub, id
+		}
+	}
+	if owner == nil {
+		return len(bodies), false
+	}
+	ownerRef := planRef(owner)
+	count := func(inv *Invocation) (int, bool) {
+		facts := t.terminal(inv)
+		if facts == nil {
+			return 0, false
+		}
+		from := t.run.Activations[facts.Reason.ActivationID]
+		if from == nil {
+			return 0, false
+		}
+		enclosing := t.run.Invocations[from.InvocationID]
+		if from.Kind == "repeat" && from.StageID == stageID && enclosing != nil && enclosing.WorkflowRef == ownerRef && facts.Rounds > 0 {
+			return facts.Rounds, true
+		}
+		// A settled entry step that led directly to this body's finish
+		// proves that no call to the inner rounds took place.
+		skipped := facts.Reason.Code == "accepted_verdict" && from.InvocationID == inv.ID &&
+			inv.WorkflowRef == planRef(bodyPlan) && from.StageID == bodyPlan.Workflow.Definition.Entry
+		return 0, skipped
+	}
+
+	// The first group may run before the outer repeat starts. Only its
+	// actual predecessor can contribute, and only for the same pinned group.
+	prev := t.predecessor(a, p)
+	if prev == nil && p.Workflow.Definition.Entry != a.StageID {
+		return 0, true
+	}
+	if prev != nil && prev.Kind == "call" {
+		prefix := p.Calls[prev.StageID]
+		if prefix != nil && slices.ContainsFunc(workflowPlans(prefix), func(sub *flow.Plan) bool { return planRef(sub) == ownerRef }) {
+			n, ok := count(t.run.childForCall(prev.ID))
+			if !ok {
+				return 0, true
+			}
+			rounds = n
+		}
+	}
+	for _, inv := range bodies {
+		n, ok := count(inv)
+		if !ok {
+			return 0, true
+		}
+		rounds += n
+	}
+	return rounds, true
 }
 
 func (t *monitorTrace) lastRound(body *Invocation, p *flow.Plan) *MonitorRoundResult {

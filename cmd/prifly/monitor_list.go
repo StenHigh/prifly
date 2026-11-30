@@ -216,7 +216,8 @@ func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monito
 		stack = append(stack, path{key: key})
 	}
 	result := map[string][]monitorBranchOutcome{}
-	rounds := map[string]int{}
+	type roundCount struct{ sum, unknown int }
+	rounds := map[string]roundCount{}
 	for len(stack) > 0 {
 		p := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -225,15 +226,24 @@ func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monito
 		if run.Branch != nil {
 			scope, used = run.Branch.RoundScope, run.Branch.Rounds
 		}
-		if p.leaving {
-			rounds[scope] -= used
-			if rounds[scope] == 0 {
-				delete(rounds, scope)
+		if used > 0 || scope != "" {
+			change := 1
+			if p.leaving {
+				change = -1
 			}
-			continue
-		}
-		if used > 0 {
-			rounds[scope] += used
+			n := rounds[scope]
+			n.sum += change * used
+			if used == 0 {
+				n.unknown += change
+			}
+			if n == (roundCount{}) {
+				delete(rounds, scope)
+			} else {
+				rounds[scope] = n
+			}
+			if p.leaving {
+				continue
+			}
 			stack = append(stack, path{key: p.key, leaving: true})
 		}
 		p.count++
@@ -248,13 +258,16 @@ func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monito
 			continue
 		}
 		total := rounds[scope]
-		if used == 0 && len(rounds) == 1 {
+		if scope == "" && used == 0 && len(rounds) == 1 {
 			for _, n := range rounds {
 				total = n
 			}
 		}
+		if total.unknown > 0 {
+			total.sum = 0
+		}
 		tip := monitorBranchTip{ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved}
-		result[p.owner] = append(result[p.owner], monitorBranchOutcome{monitorBranchTip: tip, Review: run.Review, RunCount: p.count, Rounds: total, UsedRounds: used, ForkReason: run.ForkReason, MonitorBranchFacts: run.Branch})
+		result[p.owner] = append(result[p.owner], monitorBranchOutcome{monitorBranchTip: tip, Review: run.Review, RunCount: p.count, Rounds: total.sum, UsedRounds: used, ForkReason: run.ForkReason, MonitorBranchFacts: run.Branch})
 	}
 	return result
 }

@@ -7,6 +7,92 @@ import (
 	"github.com/stenhigh/prifly/internal/flow"
 )
 
+func TestMonitorSeriesCountsExecutedInnerRounds(t *testing.T) {
+	t.Parallel()
+	for _, more := range []bool{false, true} {
+		t.Run(fmt.Sprintf("followup=%t", more), func(t *testing.T) {
+			t.Parallel()
+			pin := func(id string) *flow.Plan {
+				return &flow.Plan{Profile: flow.CoreProfile, Workflow: flow.WorkflowRevision{ID: id, Version: "1", AllowedOutcomes: []string{"partial", "rejected"}}, Digest: "digest-" + id}
+			}
+			batch, group, follow, unit := pin("batch"), pin("group"), pin("follow"), pin("unit")
+			end := flow.Stage{Kind: "finish", Outcome: "partial"}
+			repeat := func(body *flow.Plan) flow.Stage {
+				return flow.Stage{Kind: "repeat", BodyWorkflowRef: planRef(body), MaxIterations: 3, OnLimit: "end", OnComplete: map[string]string{"rejected": "end"}}
+			}
+			call := func(child *flow.Plan, next string) flow.Stage {
+				return flow.Stage{Kind: "call", WorkflowRef: planRef(child), On: map[string]string{"partial": next}}
+			}
+			batch.Workflow.Definition.Entry = "initial"
+			batch.Workflow.Definition.Stages = map[string]flow.Stage{"initial": call(group, "followup"), "followup": repeat(follow), "end": end}
+			batch.Calls, batch.Repeats = map[string]*flow.Plan{"initial": group}, map[string]*flow.Plan{"followup": follow}
+			group.Workflow.Definition.Entry = "units"
+			group.Workflow.Definition.Stages = map[string]flow.Stage{"units": repeat(unit), "end": end}
+			group.Repeats = map[string]*flow.Plan{"units": unit}
+			askRef := flow.Ref{ID: "ask"}
+			follow.Workflow.Definition.Entry = "ask"
+			follow.Workflow.Definition.Stages = map[string]flow.Stage{"ask": {Kind: "step", StepRef: askRef, On: map[string]string{"fail": "declined", "pass": "next"}}, "next": call(group, "end"), "declined": {Kind: "finish", Outcome: "rejected"}, "end": end}
+			follow.Calls = map[string]*flow.Plan{"next": group}
+			seen := Observation{}
+			r := Run{ID: "run", SchemaVersion: "core-state/41", RootInvocationID: "root", WorkflowRef: planRef(batch), Invocations: map[string]*Invocation{}, Activations: map[string]*Activation{}, Steps: map[string]*Step{}, Attempts: map[string]*Attempt{}}
+			invoke := func(id, parent, caller string, p *flow.Plan, outcome string) *Invocation {
+				inv := &Invocation{ID: id, RunID: r.ID, ParentInvocationID: parent, CallerActivationID: caller, WorkflowRef: planRef(p), Status: "completed", Settled: &seen, Outcome: &outcome}
+				r.Invocations[id] = inv
+				return inv
+			}
+			activate := func(inv *Invocation, id, kind string) *Activation {
+				a := &Activation{ID: inv.ID + "/" + id, InvocationID: inv.ID, StageID: id, Kind: kind, Status: "completed", Settled: &seen}
+				r.Activations[a.ID] = a
+				return a
+			}
+			body := func(a *Activation, p, child *flow.Plan, n int64, outcome, route string) *Invocation {
+				id := fmt.Sprintf("%s/%d", a.ID, n)
+				inv := invoke(id, a.InvocationID, a.ID, child, outcome)
+				inv.Iteration = &n
+				a.Repeat = &RepeatProgress{IterationCount: n, CurrentBodyInvocationID: id, LastDecision: &RepeatDecision{RunID: r.ID, InvocationID: a.InvocationID, ActivationID: a.ID, StageID: a.StageID, WorkflowRef: planRef(p), BodyInvocationID: id, Iteration: n, BodyStatus: "completed", BodyOutcome: inv.Outcome, Route: route, NextStageID: "end"}}
+				return inv
+			}
+			series := func(parent *Invocation, id string) *Invocation {
+				caller := activate(parent, id, "call")
+				inv := invoke(caller.ID, parent.ID, caller.ID, group, "partial")
+				round := activate(inv, "units", "repeat")
+				for n := int64(1); n <= 3; n++ {
+					body(round, group, unit, n, "partial", "on_limit")
+				}
+				activate(inv, "end", "finish")
+				return inv
+			}
+			root := invoke("root", "", "", batch, "partial")
+			first := series(root, "initial")
+			outer := activate(root, "followup", "repeat")
+			outcome, route, verdict, finish, want := "rejected", "on_complete", "fail", "declined", 3
+			if more {
+				outcome, route, verdict, finish, want = "partial", "on_limit", "pass", "end", 6
+			}
+			item := body(outer, batch, follow, 1, outcome, route)
+			ask := activate(item, "ask", "step")
+			ask.StepID = "question"
+			r.Steps[ask.StepID] = &Step{ID: ask.StepID, ActivationID: ask.ID, Ref: askRef, Verdict: verdict, AttemptIDs: []string{"answer"}}
+			r.Attempts["answer"] = &Attempt{ID: "answer", StepID: ask.StepID, ActivationID: ask.ID, Settled: &seen, Accepted: &Result{RunID: r.ID, StepInstanceID: ask.StepID, AttemptID: "answer", Verdict: verdict}}
+			if more {
+				series(item, "next")
+			}
+			activate(item, finish, "finish")
+			activate(root, "end", "finish")
+			trace := monitorTrace{run: r, root: batch}
+			facts := trace.terminal(root)
+			if facts == nil || facts.Rounds != want || facts.Limit != 0 || facts.Reason.ActivationID != outer.ID {
+				t.Fatalf("wrong series result: want %d recorded rounds, got %+v", want, facts)
+			}
+			delete(r.Invocations, first.ID+"/units/2")
+			facts = trace.terminal(root)
+			if facts == nil || facts.Rounds != 0 || facts.Reason.ActivationID != outer.ID {
+				t.Fatalf("incomplete series reported exact rounds %+v", facts)
+			}
+		})
+	}
+}
+
 // The issue's two Runs use the same sealed control path. The names here differ
 // deliberately: a finish label, an attempt count or a carried result is not a route.
 func TestMonitorBranchTraceThroughReviewLimit(t *testing.T) {
