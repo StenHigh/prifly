@@ -122,6 +122,21 @@ async function verify(){
 
   await page.locator('#observe-link').click();
   await phase('a','build-a').waitFor();await phase('b','compare-b').waitFor();
+  for(const enabled of [false,true]){
+   await page.locator('#personal-settings').click();
+   await page.waitForFunction(()=>document.querySelector('#personal-blocks')?.inert===false);
+   const box=page.locator('#personal-blocks [name=progress]');
+   await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.ok()),box.setChecked(enabled)]);
+   await page.locator('#personal-dialog button[value=close]').click();
+   if(enabled){
+    await phase('a','build-a').waitFor();await phase('b','compare-b').waitFor();
+   }else{
+    await page.locator('#pinned-runs .observed-progress').first().waitFor({state:'hidden',timeout:6000});
+    const start=requests.length;
+    await until(()=>requests.slice(start).filter(r=>r.path==='/api/run').length>=4,'hidden progress also interrupted Run reads');
+    assert.equal(requests.slice(start).filter(r=>r.path==='/api/progress').length,0,'hidden progress kept polling');
+   }
+  }
   const wide=await Promise.all([pin('a').boundingBox(),pin('b').boundingBox()]);
   assert.equal(wide[0].y,wide[1].y);
   await shot('two-runs-desktop.png');

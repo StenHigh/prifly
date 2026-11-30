@@ -852,7 +852,7 @@ function renderPins() {
   const reasons=run?detailReasons(run,null).filter(reason=>run.status==='failed' || reasonPriority.includes(reason.code) || reason.code==='awaiting_host'):[];
   const explanation=reasons.length?(pin.error?'<small>Последняя известная причина</small>':'')+reasonsHTML(reasons,pin.source,pin.run_id):'';
   const error=pin.error?`<p class="error">${esc(readStatus(!!run,'прогон'))}</p>`:'';
-  const progress=run?observedProgress(pin.progress,programsIn(run),!!pin.error||!!pin.progressError):'';
+  const progress=run&&personalView.enabled('progress')?observedProgress(pin.progress,programsIn(run),!!pin.error||!!pin.progressError):'';
   preserve(card,`<div class="observation-heading"><h2>${esc(title)}</h2>${pinControl(pin.source,pin.run_id,pin.title||titles.get(key)||'')}</div><small>${esc(origin)} · Run ${esc(short(pin.run_id))}</small>${error}${main}${explanation}${progress}${pin.progressError?'<p class="muted">Прогресс программы недоступен.</p>':''}${run?`<div class="read-facts muted">${snapshotReadHTML(pin.at,pin.error)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div>`:''}<a data-focus="${esc('open:'+key)}" href="${esc(runHash(pin.source,pin.run_id,{tab:'overview'}))}">Открыть Run →</a>`);
  }
 }
@@ -889,7 +889,7 @@ async function refreshPin(key,pin){
   if(title!=='Название задачи не записано')pin.title=title;
   const programs=programsIn(view.run);
   pin.progress=matchingProgress(pin.progress,programs);
-  if(programs.length)refreshPinProgress(key,pin,params);
+  if(programs.length && personalView.enabled('progress'))refreshPinProgress(key,pin,params);
   else pin.progressError=false;
  }catch{
   if(!pinIsCurrent(key,pin,flight.signal))return;
@@ -2278,7 +2278,17 @@ restoreCatalogueAddress();
 renderCatalogueControls();
 window.addEventListener('hashchange',useRoute);
 window.addEventListener('popstate',()=>{restoreCatalogueAddress();prepareListRead(listParams());useRoute();});
-window.addEventListener('prifly-view-change',()=>{stamp='';if(state)renderDetail();if(!document.hidden){schedule();readVisibleStorage();}});
+window.addEventListener('prifly-view-change',()=>{
+ stamp='';
+ if(!personalView.enabled('progress')){
+  for(const pin of pins.values()){
+   pin.progressFlight?.abort();pin.progressFlight=null;pin.progress=null;pin.progressError=false;
+  }
+ }
+ if(observing)renderPins();
+ if(state)renderDetail();
+ if(!document.hidden){schedule();readVisibleStorage();}
+});
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){visibleReads.abort();detailFlight?.abort();for(const flight of detailRequests.values())flight.abort();monitorHistory.stop();clearTimeout(neighborTimer);return;}
  visibleReads=new AbortController();schedule();readVisibleStorage();

@@ -42,6 +42,9 @@ func defaultPushPolicy() pushPolicy {
 func (p pushPolicy) includes(source string) bool {
 	return len(p.Projects) == 0 || slices.Contains(p.Projects, source)
 }
+func (p pushPolicy) addsProjects(next pushPolicy) bool {
+	return len(p.Projects) > 0 && (len(next.Projects) == 0 || slices.ContainsFunc(next.Projects, func(source string) bool { return !p.includes(source) }))
+}
 func (p pushPolicy) valid() bool {
 	defaults := defaultPushPolicy()
 	if len(p.Modes) != len(defaults.Modes) || p.WaitMinutes < 1 || p.WaitMinutes > 1440 || !slices.Contains([]string{"never", "marked", "all"}, p.Success) || len(p.Projects) > 256 {
@@ -360,11 +363,10 @@ func (m *personalMonitor) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	started := time.Now()
 	var positions []personalPosition
-	if req.Action == "subscribe" || (req.Action == "device" && req.Policy != nil && req.Policy.Enabled) {
-		positions = m.positions(r.Context())
-	}
 	var reply map[string]any
-	err = m.state(func(s *personalState) (bool, error) {
+	needPositions := errors.New("read current Run positions")
+	positionsReady := false
+	apply := func(s *personalState) (bool, error) {
 		d := s.Devices[id]
 		if d == nil {
 			d = newPersonalDevice()
@@ -388,6 +390,9 @@ func (m *personalMonitor) serve(w http.ResponseWriter, r *http.Request) {
 				if req.Policy == nil || !req.Policy.valid() || (req.Policy.Enabled && d.Subscription == nil) {
 					return false, errPersonalInput
 				}
+				if req.Policy.Enabled && (!d.Policy.Enabled || d.Policy.addsProjects(*req.Policy)) && !positionsReady {
+					return false, needPositions
+				}
 				d.setPolicy(*req.Policy, started, positions)
 			case "subscribe":
 				if !validPushSubscription(req.Subscription) {
@@ -399,6 +404,9 @@ func (m *personalMonitor) serve(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				if !d.Policy.Enabled || d.Subscription == nil || d.Subscription.Endpoint != req.Subscription.Endpoint {
+					if !positionsReady {
+						return false, needPositions
+					}
 					d.baseline(started)
 					d.capturePositions(positions, nil)
 				}
@@ -431,7 +439,13 @@ func (m *personalMonitor) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		reply = map[string]any{"views": views, "policy": d.Policy, "watched": d.Watched, "subscribed": d.Subscription != nil, "publicKey": s.Public, "token": m.token}
 		return req.Action != "", nil
-	})
+	}
+	err = m.state(apply)
+	if errors.Is(err, needPositions) {
+		positions = m.positions(r.Context())
+		positionsReady = true
+		err = m.state(apply)
+	}
 	if errors.Is(err, errPersonalInput) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

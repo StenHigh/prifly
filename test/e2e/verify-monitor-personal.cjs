@@ -45,7 +45,23 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
   assert.equal(await page.locator('[data-tab=journal]').isVisible(),true);
   assert.equal(await page.evaluate(()=>document.documentElement.hasAttribute('data-show-journal')),false);
   await page.locator('#personal-settings').click();const block=page.locator('#personal-blocks [name=timeline]');
-  await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.status()===200),block.check()]);
+  let releaseFirst,firstStored;
+  const release=new Promise(resolve=>{releaseFirst=resolve;});
+  const stored=new Promise(resolve=>{firstStored=resolve;});
+  const settingsRoute=url=>url.pathname==='/api/personal';
+  await page.route(settingsRoute,async route=>{
+   if(route.request().method()==='POST'&&route.request().postDataJSON()?.block==='timeline'){
+    const response=await route.fetch();firstStored();await release;await route.fulfill({response});
+   }else await route.continue();
+  });
+  try{
+   await block.check();await stored;
+   await page.locator('#personal-blocks [name=journal]').check();
+   await page.waitForTimeout(250);releaseFirst();
+   await page.waitForFunction(()=>['timeline','journal'].every(k=>!document.querySelector('#personal-blocks [name='+k+']').disabled));
+   const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('prifly-personal-view/1')));
+   assert.ok(saved.timeline&&saved.journal,'rapid independent changes persist in the displayed view');
+  }finally{releaseFirst();await page.unroute(settingsRoute);}
   const modes=page.locator('#personal-policy');await modes.locator('[name=success]').selectOption('all');
   await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.status()===200),modes.locator('[type=submit]').click()]);
   const other=await desktop.newPage();await other.goto(base);await other.locator('#personal-settings').click();

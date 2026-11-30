@@ -90,6 +90,20 @@ func TestPersonalMonitorOwnerAndDevices(t *testing.T) {
 	if err != nil || data.Mode().Perm() != 0600 {
 		t.Fatal("settings are not private", err)
 	}
+	// An already connected phone can change its sound even when the Run catalog is unavailable.
+	if err = m.state(func(s *personalState) (bool, error) {
+		d := s.Devices[personalHash(a)]
+		d.Policy.Enabled = true
+		d.Subscription = &webpush.Subscription{}
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	settingsOnly := *m
+	settingsOnly.catalog = nil
+	p.Enabled = true
+	p.Modes["question"] = "silent"
+	do(&settingsOnly, a, m.origin, m.token, personalRequest{Action: "device", Policy: &p}, 200)
 	parts := map[string]any{"action": "subscribe", "subscription": map[string]any{"endpoint": "http://localhost:1090/", "keys": map[string]string{}}}
 	do(m, a, m.origin, m.token, parts, 400)
 	do(m, b, m.origin, m.token, personalRequest{Action: "revoke"}, 200)

@@ -24,7 +24,13 @@ window.priflyPersonal = (() => {
   apply();
  }
  function announce(message){status.textContent=message;}
- async function request(body){
+ let requests=Promise.resolve();
+ function request(body){
+  const next=requests.then(()=>send(body));
+  requests=next.catch(()=>{});
+  return next;
+ }
+ async function send(body){
   if(!credential)throw new Error('Для настроек нужен доступ к хранилищу браузера.');
   const headers={'X-PriFly-Device':credential};
   if(body){headers['Content-Type']='application/json';headers['X-PriFly-Settings']=state?.token||'';}
