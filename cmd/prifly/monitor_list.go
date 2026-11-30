@@ -9,9 +9,32 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
 
+type monitorBranchOutcome struct {
+	Review *monitorReviewDocuments `json:"review,omitempty"`
+	monitorBranchTip
+	RunCount   int    `json:"run_count"`
+	Rounds     int    `json:"rounds,omitempty"`
+	UsedRounds int    `json:"used_rounds,omitempty"`
+	ForkReason string `json:"fork_reason,omitempty"`
+	*prifly.MonitorBranchFacts
+}
+
+type monitorBranchQuestion struct {
+	ID    string                     `json:"run_id"`
+	Facts *prifly.MonitorBranchFacts `json:"branch_facts"`
+}
+
+type monitorBranchSummary struct {
+	BranchOutcomes  []monitorBranchOutcome  `json:"branch_outcomes"`
+	BranchQuestions []monitorBranchQuestion `json:"branch_questions,omitempty"`
+}
+
 type monitorRelatedRun struct {
+	monitorBranchSummary
 	monitorRun
 	Children         int               `json:"children"`
 	Descendants      int               `json:"descendants"`
@@ -155,10 +178,11 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 		}
 		return order < 0
 	})
+	branches := monitorBranchSummaries(all, lineage, keys, newestFirst)
 	result := make([]monitorRelatedRun, 0, len(keys))
 	for _, key := range keys {
 		run, node := all[key], lineage[key]
-		row := monitorRelatedRun{monitorRun: run, Children: node.visibleChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
+		row := monitorRelatedRun{monitorRun: run, monitorBranchSummary: *branches[key], Children: node.visibleChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
 		if node.latest != "" {
 			tip := all[node.latest]
 			row.LatestDescendant = &monitorBranchTip{ID: tip.ID, Status: tip.Status, Outcome: tip.Outcome, LastObserved: tip.LastObserved}
@@ -168,15 +192,101 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 	return result, len(matched), true
 }
 
-func awaitsMonitorAnswer(run monitorRun) bool {
-	if run.Board != nil {
-		for _, reason := range run.Board.Reasons {
-			if reason.Code == "decision" {
-				return true
-			}
-		}
+// Every leaf and hidden intermediate question belongs to one visible row at
+// this level. Walk each node once, including shared ancestors, before paging.
+func monitorBranchSummaries(all map[string]monitorRun, lineage map[string]*monitorLineage, visible []string, newestFirst bool) map[string]*monitorBranchSummary {
+	children := map[string][]string{}
+	for key, node := range lineage {
+		children[node.parent] = append(children[node.parent], key)
 	}
-	return false
+	for _, siblings := range children {
+		sort.Slice(siblings, func(i, j int) bool {
+			a, b := siblings[i], siblings[j]
+			cmp := monitorRunTime(all[a].Created).Compare(monitorRunTime(all[b].Created))
+			if cmp == 0 {
+				return a < b
+			}
+			if newestFirst {
+				return cmp > 0
+			}
+			return cmp < 0
+		})
+	}
+	result := make(map[string]*monitorBranchSummary, len(visible))
+	for _, key := range visible {
+		result[key] = &monitorBranchSummary{}
+	}
+	type path struct {
+		key, owner   string
+		count        int
+		leaving      bool
+		unknownScope bool
+	}
+	stack := []path{}
+	for _, key := range children[""] {
+		stack = append(stack, path{key: key})
+	}
+	type roundCount struct{ sum, unknown int }
+	rounds := map[string]roundCount{}
+	for len(stack) > 0 {
+		p := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		run := all[p.key]
+		scope, used := "", 0
+		if run.Branch != nil {
+			scope, used = run.Branch.RoundScope, run.Branch.Rounds
+		}
+		if scope != "" {
+			change := 1
+			if p.leaving {
+				change = -1
+			}
+			n := rounds[scope]
+			n.sum += change * used
+			if used == 0 {
+				n.unknown += change
+			}
+			if n == (roundCount{}) {
+				delete(rounds, scope)
+			} else {
+				rounds[scope] = n
+			}
+			if p.leaving {
+				continue
+			}
+			stack = append(stack, path{key: p.key, leaving: true})
+		}
+		p.count++
+		p.unknownScope = p.unknownScope || scope == ""
+		if result[p.key] != nil {
+			p.owner = p.key
+		}
+		siblings := children[p.key]
+		for i := len(siblings) - 1; i >= 0; i-- {
+			stack = append(stack, path{key: siblings[i], owner: p.owner, count: p.count, unknownScope: p.unknownScope})
+		}
+		summary := result[p.owner]
+		if summary == nil {
+			continue
+		}
+		if len(siblings) != 0 {
+			if p.key != p.owner && awaitsMonitorAnswer(run) {
+				summary.BranchQuestions = append(summary.BranchQuestions, monitorBranchQuestion{ID: run.ID, Facts: run.Branch})
+			}
+			continue
+		}
+		total := rounds[scope]
+		if p.unknownScope || total.unknown > 0 {
+			total.sum = 0
+		}
+		tip := monitorBranchTip{ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved}
+		summary.BranchOutcomes = append(summary.BranchOutcomes, monitorBranchOutcome{monitorBranchTip: tip, Review: run.Review, RunCount: p.count, Rounds: total.sum, UsedRounds: used, ForkReason: run.ForkReason, MonitorBranchFacts: run.Branch})
+	}
+	return result
+}
+
+func awaitsMonitorAnswer(run monitorRun) bool {
+	return run.Branch != nil && run.Branch.Reason.Question != nil
 }
 
 func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {

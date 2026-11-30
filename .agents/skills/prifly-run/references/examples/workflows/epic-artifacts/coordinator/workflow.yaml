@@ -1,0 +1,40 @@
+authoring: prifly-project-workflow/1
+schema_version: "4"
+package:
+  id: example:package/epic-coordinator
+  version: 1.0.0
+  description: Wait for completion of a Core epic.
+  requires_core_protocol: "1"
+  references:
+    policy: core:policy/local@3.0.0
+id: example:workflow/epic-coordinator
+version: 1.0.0
+title: Epic coordinator
+refs:
+  result: "{{schema_epic-event}}"
+inputs:
+  ticket: {schema_ref: result, required: true}
+entry: wait
+policy_ref: "{{policy}}"
+limits: {max_step_instances: 1, max_control_transitions: 12}
+stages:
+  wait:
+    kind: wait
+    source_ref: result
+    event_schema_ref: result
+    event_type: epic.completed
+    correlation_input: {from: $inputs.ticket}
+    timeout_seconds: null
+    on_event: outcome
+    on_error: rejected
+  outcome:
+    kind: choice
+    selection: exclusive
+    branches:
+      - id: success
+        predicate: {op: eq, left: $stages.wait.event#/status, right: succeeded}
+        next: done
+    default: rejected
+    on_unknown: rejected
+  done: {kind: finish, outcome: succeeded}
+  rejected: {kind: finish, outcome: rejected}

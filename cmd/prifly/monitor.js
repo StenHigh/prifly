@@ -287,7 +287,8 @@ function runHash(source,run,params={}){
  return '#'+target;
 }
 const runTabs = ['overview','artifacts','workflow','timeline','executors','facts','journal'];
-const catalogueViews = ['related-newest','related','flat','board'];
+const defaultCatalogueView = 'related';
+const catalogueViews = [defaultCatalogueView,'related-newest','flat','board'];
 const catalogueStatuses = ['ready','running','stopping','completed','failed','cancelled','uncertain'];
 const catalogueFields = ['attention','q','project','status','executor','from','to','view','sort'];
 function catalogueAddress(search) {
@@ -345,13 +346,50 @@ function relatedTitle(run,depth) {
  const count=run.children?`${run.descendants} связанных Run · ${run.matches} совпадений в ветви`:'';
  return `<div class="run-lineage ${depth?'is-child':''}" data-run-depth="${depth}">${run.children?`<button type="button" class="run-expand" data-expand="${esc(runKey(run))}" data-focus="toggle:${esc(runKey(run))}" aria-expanded="${expandedRuns.has(runKey(run))}" aria-label="${expandedRuns.has(runKey(run))?'Свернуть':'Развернуть'} связанные Run (${run.descendants})">${expandedRuns.has(runKey(run))?'▾':'▸'}</button>`:'<span class="run-expand-spacer" aria-hidden="true"></span>'}<div>${relation?`<span class="run-relation">${relation}</span>`:''}${context}${missing}<a data-focus="${esc(runKey(run))}" href="${esc(runHash(run.source,run.run_id))}">${esc(run.subject || 'Название задачи не записано')}</a>${count?`<small>${esc(count)}</small>`:''}<small>${esc(run.run_id)}</small>${run.error?`<p class="error">${esc(run.error)}</p>`:''}</div></div>`;
 }
-function runStatus(run) {
+function outcomeBadge(run) {
+ if(run.reason?.question || run.branch_facts?.reason?.question)return badge('needs_answer');
+ if(run.outcome)return badge(run.outcome,run.outcome==='succeeded'?'Успешно':label(run.outcome));
+ return run.status==='completed'?badge('recorded',label(run.status)):runBadge(run.status);
+}
+const roundForms={one:'раунд',few:'раунда',many:'раундов',other:'раунда'};
+const roundPlural=new Intl.PluralRules('ru');
+function branchStatus(source,branch,forked){
+ const review=branch.review;
+ const reviewFix=review && ['aif','aif-profiled'].some(pkg=>review.final_step===pkg+':step/fix' && review.review_step===pkg+':step/review');
+ const fixed=branch.reason?.code==='repeat_limit' && reviewFix && review.gate_schema==='aif:schema/gate-result' && review.before_schema==='aif:schema/implementation' && review.after_schema==='aif:schema/implementation';
+ const why=branch.reason, question=why?.question, success=branch.status==='completed' && branch.outcome==='succeeded';
+ const target=success?{action:'facts'}:why || {action:'facts'};
+ const action=question?'Ответить':success?'Открыть результат':why?.code==='decision'?'Открыть решения':why?'Показать причину':'Открыть результат';
+ const text=success?(why?.text || (branch.run_count>1?'Продолжение завершилось успешно':'')):fixed?'Последнее исправление принято, повторное ревью не записано':why?.text || (branch.outcome==='partial'?'Причина не записана':'');
+ const counts=[branch.run_count+' Run'];
+ if(branch.rounds>0)counts.push(branch.rounds+' '+roundForms[roundPlural.select(branch.rounds)]);
+ const limit=question && branch.used_rounds>0 && branch.limit>0?'Использованы '+branch.used_rounds+' из '+branch.limit+' раундов':'';
+ const relation=branch.fork_reason==='project continuation'?'Продолжение':branch.fork_reason==='recover_failed_stage'?'Восстановление':branch.fork_reason==='resume_stopped_run'?'Возобновление':'Производный Run';
+ const summary=forked?'<small>'+esc(relation+' · '+short(branch.run_id))+'</small>':'';
+ const result=fixed?'<a class="branch-result" href="'+esc(runHash(source,branch.run_id,{tab:'artifacts',node:review.attempt}))+'">Результат исправления</a>':'';
+ return '<div class="branch-outcome">'+summary+outcomeBadge(branch)+' <small>'+esc(counts.join(' · '))+'</small>'+(limit?'<p>'+esc(limit)+'</p>':'')+(text?'<p>'+esc(text)+'</p>':'')+'<a data-focus="'+esc(source+':'+branch.run_id+':branch')+'" href="'+esc(reasonLink(source,branch.run_id,target))+'">'+action+'</a>'+result+'</div>';
+}
+function currentQuestionStatus(run){
+ const facts=run.branch_facts;
+ if(!facts?.reason?.question)return '';
+ return branchStatus(run.source,{...facts,run_id:run.run_id,status:run.status,outcome:run.outcome,run_count:1,used_rounds:facts.rounds},false);
+}
+function runStatus(run,depth=0) {
+ if(run.branch_outcomes?.length && !expandedRuns.has(runKey(run))){
+  const own=depth>0?'<small>Этот Run · '+esc(label(run.status))+(run.outcome?' · '+esc(label(run.outcome)):'')+'</small>':'';
+  const isLeaf=run.branch_outcomes.some(branch=>branch.run_id===run.run_id);
+  const question=isLeaf?'':currentQuestionStatus(run);
+  const intermediate=(run.branch_questions || []).map(q=>'<small>Вопрос Run · '+esc(short(q.run_id))+'</small>'+currentQuestionStatus({...q,source:run.source})).join('');
+  const outcomes=run.branch_outcomes.map(b=>branchStatus(run.source,b,run.branch_outcomes.length>1)).join('');
+  return own+(question?'<small>Вопрос этого Run</small>'+question:'')+intermediate+outcomes;
+ }
+
  const tip=run.latest_descendant;
  const handed=run.status==='running' && run.active_attempts>0 && run.active_attempts===run.awaiting_hosts;
- const current=`${tip?'<small>Этот Run</small>':''}${runBadge(run.status)}${handed?'<small>Задания выданы хосту</small>':''}${run.outcome?`<small>Outcome: ${esc(run.outcome)}</small>`:''}`;
+ const current=currentQuestionStatus(run) || `${tip?'<small>Этот Run</small>':''}${outcomeBadge(run)}${handed?'<small>Задания выданы хосту</small>':''}${run.outcome?`<small>Outcome: ${esc(run.outcome)}</small>`:''}`;
  if(!tip)return current;
  const hash=new URLSearchParams({source:run.source,run:tip.run_id});
- return `${current}<div class="branch-tip"><small>Последний производный Run · ${esc(date(tip.last_observed))}</small><a href="#${esc(hash)}">${badge(tip.outcome || tip.status)} <span>${esc(short(tip.run_id))}</span></a><small>Состояние: ${esc(label(tip.status))}</small></div>`;
+ return `${current}<div class="branch-tip"><small>Последний производный Run · ${esc(date(tip.last_observed))}</small><a href="#${esc(hash)}">${outcomeBadge(tip)} <span>${esc(short(tip.run_id))}</span></a><small>Состояние: ${esc(label(tip.status))}</small></div>`;
 }
 const expandedRuns = new Set();
 // What a step was handed and what is expected of it, read only from the stored
@@ -551,17 +589,19 @@ function reasonsHTML(reasons,source,id,action){
  const area={workflow:reason.attempt_id?'Открыть Attempt':reason.stage_activation_id?'Открыть стадию':'Открыть схему и шаги',facts:'Открыть результаты и решения',journal:'Открыть журнал'};
  const key=source+':'+id;
  const show=r=>esc(reasonText(r))+(r.code==='attempt_deadline_expired'?' <code>attempt_deadline_expired</code>':'')+(r.scope?` <small>${esc(r.scope)}</small>`:'');
+ const linkText=reason.code==='decision'?(reason.question?'Открыть вопрос':'Открыть решения'):action || area[reason.action] || 'Открыть результаты и решения';
  const primaryText=reasonText(reason);
  const characters=Array.from(primaryText);
  const main=characters.length>180
   ? `<details data-key="${esc(key+':long-reason')}"><summary>${esc(characters.slice(0,175).join(''))}…</summary><p>${show(reason)}</p></details>`
   : `<p>${show(reason)}</p>`;
- return `<div class="run-explanation">${main}<a data-focus="${esc(key+':reason')}" href="${esc(reasonLink(source,id,reason))}">${esc(reason.question?'Открыть вопрос':action || area[reason.action] || 'Открыть результаты и решения')}</a>${rest.length?`<details data-key="${esc(key+':reasons')}"><summary data-focus="${esc(key+':reasons')}">Другие причины · ${rest.length}</summary><ul class="board-reasons">${rest.map(r=>`<li><a href="${esc(reasonLink(source,id,r))}">${show(r)}</a></li>`).join('')}</ul></details>`:''}</div>`;
+ return `<div class="run-explanation">${main}<a data-focus="${esc(key+':reason')}" href="${esc(reasonLink(source,id,reason))}">${esc(linkText)}</a>${rest.length?`<details data-key="${esc(key+':reasons')}"><summary data-focus="${esc(key+':reasons')}">Другие причины · ${rest.length}</summary><ul class="board-reasons">${rest.map(r=>`<li><a href="${esc(reasonLink(source,id,r))}">${show(r)}</a></li>`).join('')}</ul></details>`:''}</div>`;
 }
 function listReasons(run){
  return (run.board?.reasons || []).map(reason=>{
   const stage=run.board.stages?.find(s=>s.stage_activation_id===reason.stage_activation_id && reason.stage_activation_id);
-  return {...reason,scope:[...(stage?.branches || []),stage?.stage_id].filter(Boolean).join(' / ')};
+  const shown=reason.code==='decision' && run.branch_facts?.reason?.code==='decision'?run.branch_facts.reason:reason;
+  return {...shown,scope:[...(stage?.branches || []),stage?.stage_id].filter(Boolean).join(' / ')};
  });
 }
 function readyStageResource(run,activation,capacity){
@@ -629,8 +669,8 @@ function boardCardHTML(run,sources=[]) {
 
  const parent=run.fork_source_run_id?`<p>Источник: ${link(run.fork_source_run_id,'facts',run.fork_source_run_id)}<small>${esc(run.fork_reason||'Тип связи не записан')}${run.fork_source_available?'':' · источник вне прочитанного каталога'}</small></p>`:'<p class="muted">Связь с исходным Run не записана</p>';
  const children=(run.related_runs||[]).map(child=>`<li>${link(child.run_id,'facts',child.run_id)} · ${esc(child.status)}${child.outcome?' / '+esc(child.outcome):''}</li>`).join('');
- const error=run.error||source?.error;
- return `<article class="board-card" data-run-key="${esc(runKey(run))}" data-run-id="${esc(run.run_id)}"><h3>${link(run.subject||'Название задачи не записано')}</h3><p>${runBadge(run.status||'unknown')}${run.outcome?` <b>Outcome: ${esc(run.outcome)}</b>`:''}</p>${error?`<p class="error" role="status">Устаревшие данные: ${esc(error)}</p>`:''}${reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(board))}<details data-key="board-meta:${esc(runKey(run))}"><summary>Сведения о Run</summary><small>${esc(run.run_id)} · ${esc(run.source)}</small><p>${esc(run.project_title||run.project_fallback||'Имя не записано')}${!run.project_title?'<small>Локальное имя · fallback</small>':''}<small>${esc(run.workflow_id)} · ${esc(run.project)}</small><small>${esc(run.root)}</small></p></details>${stages?`<h4>Активные стадии и ветви</h4><ul class="board-stages">${stages}</ul>`:''}${parent}${children?`<h4>Производные Run</h4><ul>${children}</ul>`:''}<nav aria-label="Подробности Run">${link('Схема','workflow')} · ${link('Результаты и решения','facts')} · ${link('Журнал','journal')}</nav><small>v${esc(run.run_version??'?')} · e${esc(run.event_sequence??'?')} · authority cut ${esc(board?.cut??'?')}</small></article>`;
+ const error=run.error||source?.error,question=currentQuestionStatus(run);
+ return `<article class="board-card" data-run-key="${esc(runKey(run))}" data-run-id="${esc(run.run_id)}"><h3>${link(run.subject||'Название задачи не записано')}</h3>${question||`<p>${outcomeBadge(run)}${run.outcome?` <b>Outcome: ${esc(run.outcome)}</b>`:''}</p>`}${error?`<p class="error" role="status">Устаревшие данные: ${esc(error)}</p>`:''}${question?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(board))}<details data-key="board-meta:${esc(runKey(run))}"><summary>Сведения о Run</summary><small>${esc(run.run_id)} · ${esc(run.source)}</small><p>${esc(run.project_title||run.project_fallback||'Имя не записано')}${!run.project_title?'<small>Локальное имя · fallback</small>':''}<small>${esc(run.workflow_id)} · ${esc(run.project)}</small><small>${esc(run.root)}</small></p></details>${stages?`<h4>Активные стадии и ветви</h4><ul class="board-stages">${stages}</ul>`:''}${parent}${children?`<h4>Производные Run</h4><ul>${children}</ul>`:''}<nav aria-label="Подробности Run">${link('Схема','workflow')} · ${link('Результаты и решения','facts')} · ${link('Журнал','journal')}</nav><small>v${esc(run.run_version??'?')} · e${esc(run.event_sequence??'?')} · authority cut ${esc(board?.cut??'?')}</small></article>`;
 }
 function boardHTML(runs,sources=[]) {
  if(!runs.length)return '<p class="empty">В выбранной выборке нет Run. Измените фильтры или проверьте сведения о хранилищах.</p>';
@@ -673,7 +713,7 @@ let selected='',source='',generation=0,page=1,pages=1,state=null,nodeID='',invoc
 let observing=false,readingList=false,detailFlight=null,detailAux=new Set(),focusRoute='',restoreTreeFocus='';
 let selectedRead={at:null,stale:false},eventView='recent',eventCursor=0,eventMore=false,eventPending=true,eventKey='',recentKey='';
 let listScroll=0,listPositions=new Map(),listFocus=null,maintenanceBusy=false,storageBusy=false;
-let relatedInitialized=false,expandSearch=false;
+let expandSearch=false;
 const childPages=new Map(),childCache=new Map();
 const artifactCache=new Map(),fileCache=new Map();
 const fileKey=a=>source+selected+nodeID+JSON.stringify(a?.accepted?.outputs || {});
@@ -709,7 +749,7 @@ async function get(path,params={},signal) {
 function syncCatalogueAddress() {
  if(!validCatalogueDates(form.elements.from.value,form.elements.to.value))return;
  const url=new URL(location.href),params=catalogueAddress(listParams());
- if(params.get('view')==='related-newest')params.delete('view');
+ if(params.get('view')===defaultCatalogueView)params.delete('view');
  for(const name of [...catalogueFields,'page'])url.searchParams.delete(name);
  for(const [name,value] of params)url.searchParams.set(name,value);
  if(url.href!==location.href)history.replaceState(history.state,'',url);
@@ -717,7 +757,7 @@ function syncCatalogueAddress() {
 function restoreCatalogueAddress() {
  const params=catalogueAddress(location.search);
  for(const name of catalogueFields){
-  const field=form.elements[name],value=params.get(name)||(name==='view'?'related-newest':'');
+  const field=form.elements[name],value=params.get(name)||(name==='view'?defaultCatalogueView:'');
   if(field.tagName==='SELECT' && value && ![...field.options].some(o=>o.value===value))field.add(new Option(name==='status'?label(value):value,value));
   field.value=value;
  }
@@ -729,7 +769,7 @@ function restoreCatalogueAddress() {
 }
 function setCatalogueView(kind) {
  form.elements.attention.value=kind==='attention'?'decision':'';
- const presets={attention:['flat',''],done:['flat','completed'],current:['flat',$('current-state').value],recent:['flat',''],failed:['flat','failed'],history:['related-newest','']};
+ const presets={attention:['flat',''],done:['flat','completed'],current:['flat',$('current-state').value],recent:['flat',''],failed:['flat','failed'],history:[defaultCatalogueView,'']};
  const [view,status]=presets[kind];
  if(status && ![...form.elements.status.options].some(o=>o.value===status))form.elements.status.add(new Option(label(status),status));
  form.elements.view.value=view;
@@ -884,7 +924,7 @@ function renderPins() {
    return `<li><b>${esc(stage||row.title)}</b> · ${esc(activity)}</li>`;
   });
   const origin=run?.project_title || sourceNames.get(pin.source) || 'Источник '+short(pin.source);
-  const main=run?`<div>${runBadge(run.status)}${outcome?` · ${esc(label(outcome))}`:''}</div>${activity.length?`<ul class="observation-activity">${rows.join('')}</ul>`:terminalStatuses.includes(run.status)?'':'<p class="muted">Текущая стадия не записана.</p>'}`:'<p class="muted">Снимок Run ещё не прочитан.</p>';
+  const main=run?`<div>${outcomeBadge(run)}${outcome?` · ${esc(label(run.status))}`:''}</div>${activity.length?`<ul class="observation-activity">${rows.join('')}</ul>`:terminalStatuses.includes(run.status)?'':'<p class="muted">Текущая стадия не записана.</p>'}`:'<p class="muted">Снимок Run ещё не прочитан.</p>';
   const reasons=run?detailReasons(run,null).filter(reason=>run.status==='failed' || reasonPriority.includes(reason.code) || reason.code==='awaiting_host'):[];
   const explanation=reasons.length?(pin.error?'<small>Последняя известная причина</small>':'')+reasonsHTML(reasons,pin.source,pin.run_id):'';
   const error=pin.error?`<p class="error">${esc(readStatus(!!run,'прогон'))}</p>`:'';
@@ -1408,7 +1448,7 @@ function renderList(data) {
   if(run.subject && pins.has(runKey(run)))titles.set(runKey(run),run.subject);
  }
  options('project',data.filters.projects,'Все проекты');options('status',data.filters.statuses,'Все статусы');options('executor',data.filters.executors,'Все исполнители');
- const selectedFilters=['project','status','executor','from','to','sort'].filter(name=>form.elements[name].value).length+Number(form.elements.view.value!=='related-newest');
+ const selectedFilters=['project','status','executor','from','to','sort'].filter(name=>form.elements[name].value).length+Number(form.elements.view.value!==defaultCatalogueView);
  $('filter-summary').textContent='Фильтры и вид'+(selectedFilters?' · '+selectedFilters:'');
  const boardView=form.elements.view.value==='board';
  const filtered=['attention','q','project','status','executor','from','to'].some(name=>form.elements[name].value);
@@ -1433,7 +1473,7 @@ function renderList(data) {
   if(more)return `<tr><td colspan="5" class="run-more" data-run-depth="${depth}"><button type="button" data-more="${esc(runKey(more))}">Показать ещё дочерние Run →</button></td></tr>`;
   const hash=new URLSearchParams({source:run.source,run:run.run_id,tab:'overview'});
   const task=run.subject || 'Название задачи не записано',project=run.project_title || run.project_fallback || 'Локальное имя не найдено',fallback=!run.project_title;
-  return `<tr role="row" data-run-key="${esc(runKey(run))}" class="${run.source===source && run.run_id===selected?'selected':''} ${run.context?'run-context-row':''}"><td role="cell" class="run-title-cell">${isRelatedView(form.elements.view.value)?relatedTitle(run,depth):`<a data-focus="${esc(runKey(run))}" href="#${esc(hash)}">${esc(task)}</a><small>${esc(run.run_id)}</small>${run.error?`<p class="error">${esc(run.error)}</p>`:''}`}</td><td role="cell" class="run-project-cell"><details data-key="project:${esc(runKey(run))}"><summary>${esc(project)}</summary>${fallback?'<small>Локальное имя</small>':''}<small>${esc(run.project)}</small><small>${esc(run.workflow_id)}</small><small>${esc(run.root)}</small></details></td><td role="cell" class="run-status-cell">${runStatus(run)}${reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(run.board))}</td><td role="cell" class="run-execution-cell">${executionCell(run)}</td><td role="cell" class="run-created-cell">${esc(date(run.created))}<small>v${esc(run.run_version)} · e${esc(run.event_sequence)}</small></td></tr>`;
+  return `<tr role="row" data-run-key="${esc(runKey(run))}" class="${run.source===source && run.run_id===selected?'selected':''} ${run.context?'run-context-row':''}"><td role="cell" class="run-title-cell">${isRelatedView(form.elements.view.value)?relatedTitle(run,depth):`<a data-focus="${esc(runKey(run))}" href="#${esc(hash)}">${esc(task)}</a><small>${esc(run.run_id)}</small>${run.error?`<p class="error">${esc(run.error)}</p>`:''}`}</td><td role="cell" class="run-project-cell"><details data-key="project:${esc(runKey(run))}"><summary>${esc(project)}</summary>${fallback?'<small>Локальное имя</small>':''}<small>${esc(run.project)}</small><small>${esc(run.workflow_id)}</small><small>${esc(run.root)}</small></details></td><td role="cell" class="run-status-cell">${runStatus(run,depth)}${run.branch_facts?.reason?.question || (run.branch_outcomes?.length && !expandedRuns.has(runKey(run)))?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(run.board))}</td><td role="cell" class="run-execution-cell">${executionCell(run)}</td><td role="cell" class="run-created-cell">${esc(date(run.created))}<small>v${esc(run.run_version)} · e${esc(run.event_sequence)}</small></td></tr>`;
  }).join(''):'<tr><td colspan="5" class="empty">Прогоны не найдены в прочитанной области. Измените фильтры или проверьте состояние поиска выше.</td></tr>');
  if(!selected && anchorKey && anchorTop!=null){const current=[...listBox.querySelectorAll('[data-run-key]')].find(row=>row.dataset.runKey===anchorKey);if(current)window.scrollBy(0,current.getBoundingClientRect().top-anchorTop);}
  $('matches').textContent=`Найдено: ${data.filtered}`;renderCatalogueControls();syncCatalogueAddress();
@@ -1665,11 +1705,9 @@ function renderChatControls(){
  const form=$('run-answer'),status=$('answer-status');
  form.hidden=!active;
  if(!active){
-  if(answerKey && !pending && run){
-   const previous=JSON.parse(answerKey);
-   const record=exactDecision(run,{decision:previous[5],decision_attempt:previous[6],decision_digest:previous[7],decision_record:previous[8]});
-   status.textContent=record?.status==='answered'?'Pri-Fly принял ответ.':'';
-  }else if(tab==='facts' && !pending && !run)status.textContent='';
+  const record=requested && run && exactDecision(run,requested);
+  const accepted=record?.status==='answered';
+  status.textContent=accepted?'Pri-Fly принял ответ · '+(choiceTitle(catalogDecision(run,record.definition_id),record.value) || JSON.stringify(record.value)):'';
   answerKey='';return;
  }
  const key=JSON.stringify([source,run.authority_id,run.id,state.run_version,state.pending_request_digest,pending.decision,pending.decision_attempt,pending.decision_digest,pending.decision_record]);
@@ -1706,6 +1744,11 @@ $('run-answer').onsubmit=async event=>{
   // Keep the operator's exact JSON number. Parsing and re-encoding it in JS can round it.
   input.value_json=value;
  }
+ if(!decisionRoute(route())){
+  const address=route();
+  for(const [name,value] of Object.entries(pendingDecisionTarget(run)))address.set(name,value);
+  history.replaceState(history.state,'','#'+address);
+ }
  sendingKey=key;status.textContent='Отправка ответа…';renderChatControls();
  try{
   const token=await get('/api/decision-answer-token',{});
@@ -1716,6 +1759,7 @@ $('run-answer').onsubmit=async event=>{
   if(!response.ok){
    status.textContent=result.code==='object_access_denied'?'У текущего владельца нет права ответить на этот вопрос.':result.code==='decision_wait_expired'?'Время для ответа истекло. Откройте текущее состояние Run.':response.status===403?'Монитор отклонил запрос. Обновите страницу.':
     result.code==='invalid_decision_answer'?'Проверьте значение ответа.':'Ответ не принят. Проверьте текущий вопрос и состояние Run.'+(result.code?' ('+result.code+')':'');
+   if(response.status===409)await refreshDetail(generation);
   }else{
    acknowledgedKey=key;
    status.textContent=result.queued?'Ответ ожидает подтверждения хоста.':'Pri-Fly принял ответ.';
@@ -1748,7 +1792,7 @@ function renderDetailRead(){
  const run=state.run,stages=terminalStatuses.includes(state.run.status)?[]:currentStages(state.run);
  const names=stages.slice(0,2).map(esc).join(', ');
  const stageSummary=stages.length?`<p class="run-current-stages"><b>Стадии</b> ${names}${stages.length>2?` · ещё ${stages.length-2}`:''}</p>`:'';
- preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${runBadge(run.status)}${run.outcome?' · '+esc(label(run.outcome)):''}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${tab==='overview'?'':questionNotice(run,source)}${stageSummary}${reasonsHTML(detailReasons(run,state.capacity),source,run.id)}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
+ preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${outcomeBadge(run)}${run.outcome?' · '+esc(label(run.status)):''}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${tab==='overview'?'':questionNotice(run,source)}${stageSummary}${reasonsHTML(detailReasons(run,state.capacity),source,run.id)}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
 }
 function renderDetail() {
  const run=state.run;
@@ -1840,7 +1884,7 @@ async function readNeighbors(){
   }
   params.set('q',$('neighbor-query').value.trim());
   params.set('page',String(neighborPage));
-  if(!params.has('view'))params.set('view','related-newest');
+  if(!params.has('view'))params.set('view',defaultCatalogueView);
   const data=await get('/api/runs',params,flight.signal);
   const rows=[],seen=new Set();
   async function append(runs){
@@ -2156,7 +2200,6 @@ async function refreshList(g){
   if(g!==generation)return;
   let relatedError=false;
   if(isRelatedView(form.elements.view.value)){
-   if(!relatedInitialized){for(const run of data.runs.filter(r=>r.children).slice(0,10))expandedRuns.add(runKey(run));relatedInitialized=true;}
    if(expandSearch)for(const run of data.runs)if(run.context && run.children)expandedRuns.add(runKey(run));
    try{await loadRelated(data.runs,params,g,expandSearch);}
    catch{relatedError=true;}

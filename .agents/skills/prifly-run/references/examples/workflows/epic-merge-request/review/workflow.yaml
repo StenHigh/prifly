@@ -1,0 +1,58 @@
+authoring: prifly-project-workflow/1
+schema_version: "4"
+package:
+  id: example:package/epic-review
+  version: 1.0.0
+  description: Wait inside a Run after a bounded series of reviews.
+  requires_core_protocol: "1"
+  references:
+    assisted: core:adapter/assisted-session@1.0.0
+    policy: core:policy/local@3.0.0
+    result: core:schema/step-result@1.0.0
+id: example:workflow/epic-review
+version: 1.0.0
+refs:
+  report: "{{schema_epic-report}}"
+decision_catalog:
+  - .prifly/workflows/review/decisions/continue.yaml
+inputs:
+  task: {schema_ref: report, required: true}
+outputs:
+  report: {schema_ref: report, required_for: [succeeded]}
+limits: {max_step_instances: 2, max_control_transitions: 100, max_parallelism: 1, max_child_depth: 1}
+policy_ref: "{{policy}}"
+entry: series
+stages:
+  series:
+    kind: repeat
+    body_workflow_ref: "{{workflow_epic-mr-open-findings}}"
+    initial_bindings: {}
+    next_bindings: {}
+    continue_on: [partial]
+    until: false
+    max_iterations: 3
+    on_complete: {partial: ask}
+    on_limit: ask
+    on_error: rejected
+  ask:
+    kind: step
+    step_ref: "{{step_epic-review-answer}}"
+    input_bindings: {task: $inputs.task}
+    on: {pass: next-series, fail: rejected, needs_revision: rejected, no_work: rejected}
+    on_error: rejected
+  next-series:
+    kind: repeat
+    body_workflow_ref: "{{workflow_epic-mr-reviewed}}"
+    initial_bindings: {report: $stages.ask.report}
+    next_bindings: {report: $stages.ask.report}
+    continue_on: [succeeded]
+    until: true
+    max_iterations: 1
+    on_complete: {succeeded: done}
+    on_limit: rejected
+    on_error: rejected
+  done:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {report: $stages.next-series.report}
+  rejected: {kind: finish, outcome: rejected}

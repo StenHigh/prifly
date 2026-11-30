@@ -23,9 +23,18 @@ func hostRunChatURL(host string) string {
 	return ""
 }
 
-func monitorDecisionAnswer(mux *http.ServeMux, catalog *monitorCatalog) {
+func monitorDecisionAnswer(mux *http.ServeMux, catalog *monitorCatalog, publicOrigin string) {
 	token := rand.Text()
+	allowedOrigin := func(r *http.Request) bool {
+		origin := r.Header.Get("Origin")
+		return origin == "http://"+r.Host || publicOrigin != "" && origin == publicOrigin
+	}
 	mux.HandleFunc("GET /api/decision-answer-token", func(w http.ResponseWriter, r *http.Request) {
+		site := r.Header.Get("Sec-Fetch-Site")
+		if (site != "" && site != "same-origin" && site != "none") || (r.Header.Get("Origin") != "" && !allowedOrigin(r)) {
+			http.Error(w, "same-origin token request required", http.StatusForbidden)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"token": token})
@@ -36,7 +45,7 @@ func monitorDecisionAnswer(mux *http.ServeMux, catalog *monitorCatalog) {
 			http.Error(w, "use POST to submit an answer", http.StatusMethodNotAllowed)
 			return
 		}
-		if r.Header.Get("Origin") != "http://"+r.Host || r.Header.Get("Content-Type") != "application/json" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-PriFly-Answer")), []byte(token)) != 1 {
+		if !allowedOrigin(r) || r.Header.Get("Content-Type") != "application/json" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-PriFly-Answer")), []byte(token)) != 1 {
 			http.Error(w, "same-origin operator submission required", http.StatusForbidden)
 			return
 		}

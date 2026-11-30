@@ -39,6 +39,7 @@ type monitorSource struct {
 	Updated   string `json:"updated,omitempty"`
 }
 type monitorRun struct {
+	Review *monitorReviewDocuments `json:"review,omitempty"`
 	prifly.RunSummary
 	Source          string `json:"source"`
 	Project         string `json:"project"`
@@ -481,6 +482,10 @@ func (m *monitorCatalog) refresh(ctx context.Context) {
 					}
 					summary, readErr := engine.MonitorSummary(readCtx, revision.RunID)
 					row := monitorRun{RunSummary: summary, Source: s.ID, Root: s.Root, Project: s.Project, ProjectFallback: filepath.Base(s.Root)}
+					if summary.Branch != nil && summary.Branch.LastRound != nil {
+						row.Review = monitorReviewResult(summary.Branch.LastRound, engine.Artifact)
+						summary.Branch.LastRound = nil
+					}
 					if readErr != nil {
 						row.ID = revision.RunID
 						row.Error = readErr.Error()

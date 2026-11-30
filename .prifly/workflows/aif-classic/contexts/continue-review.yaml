@@ -1,0 +1,13 @@
+id: aif:context/continue-review
+version: 1.0.0
+media_type: text/markdown; charset=utf-8
+text: |
+  Three review rounds ended with findings. Show the operator the gate input.
+  Take this attempt and request the declared runtime decision
+  `continue_epic_review` with `--yield-execution`.
+  Submit no verdict while the decision is pending.
+
+  The epic host delivers the operator's answer from the bound task chat.
+  Use the answer for this attempt. Return `pass` for `yes` and `fail` for `no`.
+  Record the decision in the question report if the session requires one.
+  Each new attempt requests its own answer.

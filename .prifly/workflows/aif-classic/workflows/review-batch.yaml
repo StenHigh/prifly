@@ -1,10 +1,10 @@
 authoring: prifly-workflow/1
 schema_version: "4"
 id: aif:workflow/review-batch
-version: 1.12.0
+version: 1.16.0
 title: Review and fix until nothing blocks or the declared limit is reached
 refs:
-  schema_task: "{{contract_schema_task}}"
+  schema_task: "{{schema_task}}"
   schema_implementation: "{{contract_schema_implementation}}"
   schema_gate-result: "{{contract_schema_gate-result}}"
   schema_warmup-handoff: "{{contract_schema_warmup-handoff}}"
@@ -12,6 +12,8 @@ refs:
   schema_round-limit: "{{contract_schema_round-limit}}"
   schema_feature-enabled: "{{contract_schema_feature-enabled}}"
   workflow_review-once: "{{workflow_review-once}}"
+  workflow_review-series: "{{workflow_review-series}}"
+  workflow_review-next-series: "{{workflow_review-next-series}}"
   local_policy: "{{local_policy}}"
 inputs:
   task: schema_task
@@ -26,11 +28,16 @@ inputs:
     schema_ref: schema_feature-enabled
     required: false
     configuration: {scope: project, default: true}
+  epic_review_enabled:
+    schema_ref: schema_feature-enabled
+    required: false
+    configuration: {scope: project, default: false}
 outputs:
   implementation: {schema_ref: schema_implementation, required_for: [succeeded]}
   gate: {schema_ref: schema_gate-result, required_for: [partial]}
-# Eight rounds of three steps — the second reviewer, the review, a fix — is
-# what the repeat below may reach, and the limit has to cover every path it permits.
+# The compiler budgets even the inactive epic path. The ordinary package
+# profiles keep that path shorter than ordinary review. The epic launch
+# compiles the first three-round series and up to seven approved followups.
 limits: {max_step_instances: 128, max_control_transitions: 1024, max_parallelism: 1, max_child_depth: 5}
 policy_ref: local_policy
 features: {review: {input: review_enabled}}
@@ -46,8 +53,14 @@ entry: choose
 stages:
   choose:
     kind: choice
-    selection: exclusive
+    selection: first_match
     branches:
+      - id: disabled
+        predicate: {op: eq, left: $inputs.review_enabled, right: false}
+        next: unchanged
+      - id: epic
+        predicate: {op: eq, left: $inputs.epic_review_enabled, right: true}
+        next: first-series
       - id: enabled
         predicate: {op: eq, left: $inputs.review_enabled, right: true}
         next: round
@@ -82,6 +95,48 @@ stages:
     outcome: partial
     output_bindings: {gate: $stages.round.gate}
     description: A round stopped with its findings standing — no safe fix, the developer's call, or a dependency the checks need was unavailable, which the gate marks as blocked.
+  first-series:
+    kind: call
+    workflow_ref: workflow_review-series
+    input_bindings: {task: $inputs.task, implementation: $inputs.implementation, handoff: $inputs.handoff, plan: $inputs.plan}
+    on: {succeeded: first-passed, partial: more-series, rejected: first-standing, no_work: unstarted}
+  first-passed:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {implementation: $stages.first-series.implementation}
+  first-standing:
+    kind: finish
+    outcome: partial
+    output_bindings: {gate: $stages.first-series.gate}
+  more-series:
+    kind: repeat
+    body_workflow_ref: workflow_review-next-series
+    initial_bindings:
+      task: $inputs.task
+      implementation: $stages.first-series.implementation
+      handoff: $inputs.handoff
+      plan: $inputs.plan
+      gate: $stages.first-series.gate
+    next_bindings:
+      task: $inputs.task
+      implementation: $iteration.implementation
+      handoff: $inputs.handoff
+      plan: $inputs.plan
+      gate: $iteration.gate
+    continue_on: [partial]
+    until: false
+    max_iterations: "{{epic_review_followups}}"
+    on_complete: {succeeded: epic-passed, rejected: epic-standing, no_work: unstarted}
+    on_limit: epic-standing
+  epic-passed:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {implementation: $stages.more-series.implementation}
+  epic-standing:
+    kind: finish
+    outcome: partial
+    output_bindings: {gate: $stages.more-series.gate}
+    description: An operator declined, a round could not resolve its findings, or the Run reached its series limit.
   unstarted:
     kind: finish
     outcome: no_work

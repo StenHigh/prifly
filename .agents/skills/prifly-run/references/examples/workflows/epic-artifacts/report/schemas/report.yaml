@@ -1,0 +1,12 @@
+id: example:schema/epic-report
+version: 1.0.0
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+required: [name]
+additionalProperties: false
+properties:
+  name: {type: string}
+  gate: {type: string}
+  sources:
+    type: array
+    items: {type: string}

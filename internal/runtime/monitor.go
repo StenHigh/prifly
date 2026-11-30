@@ -16,25 +16,26 @@ const MonitorMaxRuns = 200
 // RunSummary is the compact local monitor projection. Recorded fields retain
 // their meaning; Board derives presentation categories from one authority cut.
 type RunSummary struct {
-	Board           *MonitorBoard `json:"board,omitempty"`
-	Subject         string        `json:"subject"`
-	ProjectTitle    string        `json:"project_title,omitempty"`
-	ForkSourceRunID string        `json:"fork_source_run_id,omitempty"`
-	ForkReason      string        `json:"fork_reason,omitempty"`
-	Executors       []string      `json:"executors"`
-	SchemaVersion   string        `json:"schema_version"`
-	ID              string        `json:"run_id"`
-	WorkflowID      string        `json:"workflow_id"`
-	Profile         string        `json:"profile"`
-	Status          string        `json:"status"`
-	Outcome         *string       `json:"outcome"`
-	Created         string        `json:"created"`
-	LastObserved    string        `json:"last_observed"`
-	Steps           int           `json:"step_instances"`
-	Attempts        int           `json:"attempts"`
-	Invocations     int           `json:"invocations"`
-	Active          int           `json:"active_attempts"`
-	AwaitingHosts   int           `json:"awaiting_hosts"`
+	Branch          *MonitorBranchFacts `json:"branch_facts,omitempty"`
+	Board           *MonitorBoard       `json:"board,omitempty"`
+	Subject         string              `json:"subject"`
+	ProjectTitle    string              `json:"project_title,omitempty"`
+	ForkSourceRunID string              `json:"fork_source_run_id,omitempty"`
+	ForkReason      string              `json:"fork_reason,omitempty"`
+	Executors       []string            `json:"executors"`
+	SchemaVersion   string              `json:"schema_version"`
+	ID              string              `json:"run_id"`
+	WorkflowID      string              `json:"workflow_id"`
+	Profile         string              `json:"profile"`
+	Status          string              `json:"status"`
+	Outcome         *string             `json:"outcome"`
+	Created         string              `json:"created"`
+	LastObserved    string              `json:"last_observed"`
+	Steps           int                 `json:"step_instances"`
+	Attempts        int                 `json:"attempts"`
+	Invocations     int                 `json:"invocations"`
+	Active          int                 `json:"active_attempts"`
+	AwaitingHosts   int                 `json:"awaiting_hosts"`
 	// Settled counts what is already behind: with one work finishing as another
 	// starts, the momentary counters can repeat while the Run is moving.
 	SettledAttempts int   `json:"settled_attempts"`
@@ -165,7 +166,27 @@ func (e *Engine) MonitorSummary(ctx context.Context, id string) (RunSummary, err
 	if r.Fork != nil {
 		sourceRunID, forkReason = r.Fork.SourceRunID, r.Fork.Reason
 	}
-	return RunSummary{Board: monitorBoard(r, view), Subject: brief.Subject, ProjectTitle: r.ProjectTitle, ForkSourceRunID: sourceRunID, ForkReason: forkReason, Executors: executors,
+	board := monitorBoard(r, view)
+	var branch *MonitorBranchFacts
+	if r.PendingDecision != nil || r.Status == "completed" && r.Outcome != nil {
+		choices, err := e.monitorChoices(ctx, id, snapshot.EventSeq)
+		if err != nil {
+			return RunSummary{}, err
+		}
+		branch = monitorBranchFacts(r, choices)
+	} else {
+		for _, reason := range board.Reasons {
+			if reason.Code == "terminal" {
+				continue
+			}
+			if reason.Code == "decision" {
+				reason.Text = "Точная запись вопроса недоступна"
+			}
+			branch = &MonitorBranchFacts{Reason: MonitorBranchReason{MonitorReason: reason}}
+			break
+		}
+	}
+	return RunSummary{Branch: branch, Board: board, Subject: brief.Subject, ProjectTitle: r.ProjectTitle, ForkSourceRunID: sourceRunID, ForkReason: forkReason, Executors: executors,
 		SchemaVersion: r.SchemaVersion, ID: r.ID, WorkflowID: r.WorkflowRef.ID, Profile: r.Profile,
 		Status: r.Status, Outcome: r.Outcome, Created: r.Created.UTC, LastObserved: r.LastObserved.UTC,
 		Steps: len(r.Steps), Attempts: len(r.Attempts), Invocations: len(r.Invocations),
@@ -222,37 +243,45 @@ func (e *Engine) MonitorViewAt(ctx context.Context, id string, cut int64) (Monit
 	for _, check := range r.CheckExecutions {
 		check.TokenHash = ""
 	}
-	choices := []ChoiceDecision{}
 	inputValues := map[string]json.RawMessage{}
 	for name, ref := range r.Inputs {
 		if _, body, artifactErr := e.Artifact(ref); artifactErr == nil && json.Valid(body) {
 			inputValues[name] = body
 		}
 	}
-	after := int64(0)
-	for {
-		events, more, err := e.Store.ReadEventsOfType(ctx, id, "stage.choice_decided", after, read.Snapshot.EventSeq, 200)
-		if err != nil {
-			return MonitorRunView{}, err
-		}
-		for _, event := range events {
-			after = event.Seq
-			if event.Seq > read.Snapshot.EventSeq {
-				continue
-			}
-			var decision ChoiceDecision
-			if err = json.Unmarshal(event.Data, &decision); err != nil {
-				return MonitorRunView{}, err
-			}
-			choices = append(choices, decision)
-		}
-		if !more || after >= read.Snapshot.EventSeq {
-			break
-		}
+	choices, err := e.monitorChoices(ctx, id, read.Snapshot.EventSeq)
+	if err != nil {
+		return MonitorRunView{}, err
 	}
 	view := MonitorRunView{RunView: RunView{SchemaVersion: readVersionFor(r.SchemaVersion, r.Profile), RunVersion: read.Snapshot.Version, EventSequence: read.Snapshot.EventSeq, Cut: read.Cut, AsOf: asOf, DriverLive: live, Run: r, Timing: timing}, Choices: choices, InputValues: inputValues, SchemaVersion: "local-run-monitor/1", ReadVersion: readVersionFor(r.SchemaVersion, r.Profile)}
 	err = e.monitorChat(ctx, &view, cut == -1)
 	return view, err
+}
+
+func (e *Engine) monitorChoices(ctx context.Context, id string, through int64) ([]ChoiceDecision, error) {
+	choices := []ChoiceDecision{}
+	after := int64(0)
+	for {
+		events, more, err := e.Store.ReadEventsOfType(ctx, id, "stage.choice_decided", after, through, 200)
+		if err != nil {
+			return nil, err
+		}
+		for _, event := range events {
+			after = event.Seq
+			if event.Seq > through {
+				continue
+			}
+			var decision ChoiceDecision
+			if err = json.Unmarshal(event.Data, &decision); err != nil {
+				return nil, err
+			}
+			choices = append(choices, decision)
+		}
+		if !more || after >= through {
+			break
+		}
+	}
+	return choices, nil
 }
 
 func (e *Engine) MonitorAccess(ctx context.Context) error {

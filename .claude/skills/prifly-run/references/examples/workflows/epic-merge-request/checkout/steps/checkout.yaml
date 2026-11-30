@@ -1,0 +1,15 @@
+authoring: prifly-step/2
+id: example:step/epic-mr-checkout
+version: 1.0.0
+title: Read the confirmed epic revision
+kind: worker
+inputs:
+  task: {schema_ref: "{{schema_epic-report}}", required: true}
+outputs:
+  report: {schema_ref: "{{schema_epic-report}}", required_for: [pass]}
+executor: {adapter_ref: "{{assisted}}", operation: session}
+instructions_ref: "{{context_epic-mr-checkout}}"
+effects: {class: none, retry_class: pure}
+repository_workspace: read_only
+session_limits: {active_timeout_ms: null}
+result_schema_ref: "{{result}}"

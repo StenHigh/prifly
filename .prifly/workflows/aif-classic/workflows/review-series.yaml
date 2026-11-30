@@ -1,0 +1,46 @@
+authoring: prifly-workflow/1
+schema_version: "4"
+id: aif:workflow/review-series
+version: 1.2.0
+title: Review and fix in a series of up to three rounds
+refs:
+  task: "{{schema_task}}"
+  implementation: "{{contract_schema_implementation}}"
+  handoff: "{{contract_schema_warmup-handoff}}"
+  plan: "{{workspace_tree_manifest}}"
+  gate: "{{contract_schema_gate-result}}"
+inputs:
+  task: task
+  implementation: implementation
+  handoff: handoff
+  plan: plan
+outputs:
+  implementation: {schema_ref: implementation, required_for: [succeeded, partial]}
+  gate: {schema_ref: gate, required_for: [partial, rejected]}
+limits: {max_step_instances: 9, max_control_transitions: 64, max_parallelism: 1, max_child_depth: 1}
+policy_ref: "{{local_policy}}"
+entry: round
+stages:
+  round:
+    kind: repeat
+    body_workflow_ref: "{{workflow_review-once}}"
+    initial_bindings: {task: $inputs.task, implementation: $inputs.implementation, handoff: $inputs.handoff, plan: $inputs.plan}
+    next_bindings: {task: $inputs.task, implementation: $iteration.implementation, handoff: $inputs.handoff, plan: $inputs.plan}
+    continue_on: [partial]
+    until: false
+    max_iterations: "{{epic_review_rounds}}"
+    on_complete: {succeeded: passed, rejected: standing, no_work: unstarted}
+    on_limit: exhausted
+  passed:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {implementation: $stages.round.implementation}
+  exhausted:
+    kind: finish
+    outcome: partial
+    output_bindings: {implementation: $stages.round.implementation, gate: $stages.round.gate}
+  standing:
+    kind: finish
+    outcome: rejected
+    output_bindings: {gate: $stages.round.gate}
+  unstarted: {kind: finish, outcome: no_work}

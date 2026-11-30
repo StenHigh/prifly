@@ -1,0 +1,30 @@
+schema_version: prifly-project-profile/4
+title: Epic with simulated merge requests
+hosts: {codex-cli: .codex/skills}
+packages:
+  coordinator: {source: .prifly/workflows/coordinator}
+  report: {source: .prifly/workflows/report}
+  review: {source: .prifly/workflows/review}
+  checkout: {source: .prifly/workflows/checkout}
+launches:
+  coordinator:
+    kind: workflow
+    title: Coordinate an epic
+    description: Wait for the result of an approved epic.
+    workflow: .prifly/workflows/coordinator/workflow.yaml
+  report:
+    kind: workflow
+    title: Produce a report
+    description: Work from an approved commit of the epic branch.
+    workflow: .prifly/workflows/report/workflow.yaml
+  review:
+    kind: workflow
+    title: Review the MR and wait for an answer
+    description: A bounded review and a decision in the existing Run.
+    workflow: .prifly/workflows/review/workflow.yaml
+  checkout:
+    kind: workflow
+    title: Read the confirmed epic tree
+    description: Use both reports and the exact confirmed Git commit.
+    workflow: .prifly/workflows/checkout/workflow.yaml
+    workspace: worktree

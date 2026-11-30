@@ -105,7 +105,7 @@ async function verify(){
   }
   await page.goto(base);
   await require('./verify-monitor-personal.cjs').setTechnicalViews(page);
-  assert.equal(await page.locator('[name=view]').inputValue(),'related-newest');
+  assert.equal(await page.locator('[name=view]').inputValue(),'related');
   await page.locator('[name=q]').fill('Наблюдение · Run');
   await until(async()=>await page.locator('.current-run').count()===2,'the two active Runs are not above history');
   for(const variant of ['a','b'])await page.locator('.current-run').filter({hasText:title(variant)}).getByRole('button',{name:`Закрепить: ${title(variant)}`}).click();
@@ -120,7 +120,7 @@ async function verify(){
   await page.locator('[data-view=failed]').click();
   assert.equal(new URL(page.url()).searchParams.get('status'),'failed');
   await page.locator('[data-view=history]').click();
-  assert.equal(await page.locator('[name=view]').inputValue(),'related-newest');
+  assert.equal(await page.locator('[name=view]').inputValue(),'related');
   checks.push('O01/O03: current preview and separate status queries; all catalogue presets; related default');
 
   await page.locator('#observe-link').click();

@@ -1,0 +1,5 @@
+id: example:context/epic-mr-checkout
+version: 1.0.0
+media_type: text/markdown; charset=utf-8
+text: |
+  Read the checked out epic tree. Record the names of the merged task files in the output.

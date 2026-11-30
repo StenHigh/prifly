@@ -1,0 +1,51 @@
+authoring: prifly-workflow/1
+schema_version: "4"
+id: aif:workflow/review-next-series
+version: 1.2.0
+title: Ask in the task chat before running another review series
+refs:
+  task: "{{schema_task}}"
+  implementation: "{{contract_schema_implementation}}"
+  handoff: "{{contract_schema_warmup-handoff}}"
+  plan: "{{workspace_tree_manifest}}"
+  gate: "{{contract_schema_gate-result}}"
+inputs:
+  task: task
+  implementation: implementation
+  handoff: handoff
+  plan: plan
+  gate: gate
+outputs:
+  implementation: {schema_ref: implementation, required_for: [succeeded, partial]}
+  gate: {schema_ref: gate, required_for: [partial, rejected]}
+limits: {max_step_instances: 10, max_control_transitions: 80, max_parallelism: 1, max_child_depth: 2}
+policy_ref: "{{local_policy}}"
+entry: ask
+stages:
+  ask:
+    kind: step
+    step_ref: "{{step_continue-review}}"
+    input_bindings: {gate: $inputs.gate}
+    on: {pass: series, fail: declined, needs_revision: declined, no_work: declined}
+  series:
+    kind: call
+    workflow_ref: "{{workflow_review-series}}"
+    input_bindings: {task: $inputs.task, implementation: $inputs.implementation, handoff: $inputs.handoff, plan: $inputs.plan}
+    on: {succeeded: passed, partial: exhausted, rejected: standing, no_work: unstarted}
+  passed:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {implementation: $stages.series.implementation}
+  exhausted:
+    kind: finish
+    outcome: partial
+    output_bindings: {implementation: $stages.series.implementation, gate: $stages.series.gate}
+  standing:
+    kind: finish
+    outcome: rejected
+    output_bindings: {gate: $stages.series.gate}
+  declined:
+    kind: finish
+    outcome: rejected
+    output_bindings: {gate: $inputs.gate}
+  unstarted: {kind: finish, outcome: no_work}
