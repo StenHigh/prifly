@@ -360,7 +360,10 @@ function currentQuestionStatus(run){
 function runStatus(run,depth=0) {
  if(run.branch_outcomes?.length && !expandedRuns.has(runKey(run))){
   const own=depth>0?'<small>Этот Run · '+esc(label(run.status))+(run.outcome?' · '+esc(label(run.outcome)):'')+'</small>':'';
-  return own+run.branch_outcomes.map(b=>branchStatus(run.source,b,run.branch_outcomes.length>1)).join('');
+  const isLeaf=run.branch_outcomes.some(branch=>branch.run_id===run.run_id);
+  const question=isLeaf?'':currentQuestionStatus(run);
+  const outcomes=run.branch_outcomes.map(b=>branchStatus(run.source,b,run.branch_outcomes.length>1)).join('');
+  return own+(question?'<small>Вопрос этого Run</small>'+question:'')+outcomes;
  }
 
  const tip=run.latest_descendant;
