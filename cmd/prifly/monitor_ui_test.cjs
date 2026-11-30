@@ -329,6 +329,15 @@ assert.match(columns,/Текущая страница/);
 console.log('monitor board: independent identities, all branches, provenance, fallback and escaping passed');
 
 const {detailReasons,reasonsHTML}=require('./monitor.js');
+{
+ const run={id:'run',status:'running',stage_resources:{build:['gpu']},resource_limits:{gpu:1},activations:{a:{id:'a',stage_id:'build',status:'ready'}}};
+ for(const [capacity,code] of [[null,'resource_unconfirmed'],[{resources:{gpu:['other']}},'resource_busy'],[{resources:{}},'ready']]){
+  const reason=detailReasons(run,capacity)[0];
+  assert.equal(reason.code,code);
+  assert.equal(reason.stage_activation_id,'a');
+  if(code!=='ready')assert.equal(activityRows(run,capacity)[0].title,reason.text);
+ }
+}
 const diagnostic={severity:'error',code:'attempt_deadline_expired',attempt_id:'old',stage_activation_id:'stage'};
 const old={id:'old',status:'failed',step_instance_id:'step',stage_activation_id:'stage',settled:{}};
 const failing={status:'failed',attempts:{old},steps:{step:{status:'failed',attempt_ids:['old']}},diagnostics:[diagnostic]};
@@ -393,7 +402,7 @@ const questionRun={
  decision_catalog:{decisions:[{id:questionRecord.definition_id,title:'Continue <x>',choices:[{value:'yes',title:'Yes <x>'}]}]}
 };
 assert.equal(exactDecision(questionRun,questionIdentity),questionRecord);
-assert.deepEqual(pendingDecisionTarget(questionRun),questionIdentity);
+assert.deepEqual(pendingDecisionTarget(questionRun),{...questionIdentity,decision_record:'2'});
 assert.match(decisionDetailsHTML(questionRun,questionIdentity),/Continue &lt;x&gt;.*Ожидается ответ.*Yes &lt;x&gt;/s);
 assert.match(decisionDetailsHTML(questionRun,questionIdentity,false,true),/привязанном чате задачи/);
 assert.doesNotMatch(decisionDetailsHTML(questionRun,questionIdentity,false,true),/prifly run decision/);
@@ -402,6 +411,15 @@ questionRecord.status='answered';
 questionRecord.value='yes';
 assert.equal(pendingDecisionTarget(questionRun),null);
 assert.match(decisionDetailsHTML(questionRun,questionIdentity),/Ответ записан.*Yes &lt;x&gt;/s);
+const repeated={...questionRecord,status:'pending',value:undefined};
+questionRun.decision_ledger.push(repeated);
+assert.equal(exactDecision(questionRun,{...questionIdentity,decision_record:'2'}),questionRecord);
+assert.equal(exactDecision(questionRun,{...questionIdentity,decision_record:'3'}),repeated);
+assert.equal(pendingDecisionTarget(questionRun)?.decision_record,'3');
+questionRun.decision_ledger.push({...repeated});
+assert.equal(pendingDecisionTarget(questionRun),null);
+questionRun.decision_ledger.pop();
+questionRun.decision_ledger.pop();
 questionRun.decision_ledger.push(questionRecord);
 assert.match(decisionDetailsHTML(questionRun,questionIdentity),/Точная запись вопроса недоступна/);
 assert.match(decisionDetailsHTML(questionRun,null),/Точная запись вопроса недоступна/);
@@ -561,3 +579,16 @@ console.log('monitor parallel branches: graph, timeline, inspector and snapshot 
  assert.equal(view.has('task'),false);
  assert.equal(view.has('focus'),false);
 }
+
+require('node:test').test('closed notifications open only their exact Full route',async()=>{
+ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+ const handlers={},visited=[];const origin='https://monitor.example';
+ const windowClient={url:origin+'/',navigate:async path=>{visited.push(path);return {focus:async()=>{}};}};
+ const self={location:{origin},addEventListener:(name,fn)=>{handlers[name]=fn;},clients:{matchAll:async()=>[windowClient],openWindow:async path=>visited.push(path)}};
+ vm.runInNewContext(fs.readFileSync(require.resolve('./monitor-worker.js'),'utf8'),{self,URL,URLSearchParams});
+ for(const [path,target] of [['/#source=A&run=B&tab=journal&event=12',origin+'/#source=A&run=B&tab=journal&event=12'],['https://other.example/path',origin+'/'],['http://[',origin+'/']]){
+  let pending;handlers.notificationclick({notification:{data:{path},close(){}},waitUntil(promise){pending=promise;}});await pending;assert.equal(visited.pop(),target);
+ }
+ self.clients.matchAll=async()=>[];
+ let pending;handlers.notificationclick({notification:{data:{path:'/#source=A&run=B'},close(){}},waitUntil(promise){pending=promise;}});await pending;assert.equal(visited.pop(),origin+'/#source=A&run=B');
+});

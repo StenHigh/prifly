@@ -1,0 +1,26 @@
+@media(max-width:600px){header .header-tools{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.4rem;align-items:center}header .header-tools #connection{width:auto;font-size:.75rem}header .theme-picker{min-width:0}header .theme-picker select{max-width:6.5rem}}
+#personal-dialog{box-sizing:border-box;width:min(35rem,calc(100% - 2rem));max-height:88dvh;padding:1.25rem;color:var(--text,CanvasText);background:var(--panel,Canvas);border:1px solid var(--line,GrayText);border-radius:.75rem}
+#personal-dialog::backdrop{background:rgb(0 0 0/.55)}
+.personal-heading,.personal-actions,.personal-run-controls{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.personal-heading{justify-content:space-between}.personal-heading h2{margin:0}
+#personal-dialog section{margin:1.25rem 0;border-top:1px solid var(--line,GrayText);padding-top:.6rem}
+#personal-dialog label{display:flex;align-items:center;gap:.6rem;margin:.45rem 0;min-height:2rem}
+#personal-dialog label:has(select),#personal-dialog label:has(input[type=number]){justify-content:space-between}
+#personal-dialog select,#personal-dialog input[type=number]{max-width:55%}
+#personal-dialog [multiple]{width:55%}#personal-policy button[type=submit]{display:block;margin:1rem 0}
+.personal-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:0 .6rem}
+.personal-run-controls{margin:.75rem 0}.personal-run-controls button{font-size:.83rem}
+#personal-results ul{padding-inline-start:1.4rem}#personal-results li{margin:.4rem 0}
+#personal-results .personal-summary{white-space:pre-wrap;overflow-wrap:anywhere}
+html:not([data-show-artifacts]) :is(.personal-artifacts,#workflow #step-artifacts,[data-tab=artifacts]:not([aria-pressed=true])),
+html:not([data-show-workflow]) [data-tab=workflow]:not([aria-pressed=true]),
+html:not([data-show-timeline]) [data-tab=timeline]:not([aria-pressed=true]),
+html:not([data-show-executors]) [data-tab=executors]:not([aria-pressed=true]),
+html:not([data-show-journal]) :is(#recent-events,[data-tab=journal]:not([aria-pressed=true])),
+html:not([data-show-history]):not([data-history-cut]) #run-history,
+html:not([data-show-resources]) #overview-technical,
+html:not([data-show-raw]) :is(#run-service,#facts .facts-section,.read-facts .personal-read-time),
+html:not([data-show-sources]) #coverage,html:not([data-show-storage]) #storage,
+html:not([data-show-sources]):not([data-show-storage]) .list-metadata,
+html:not([data-show-raw]) :is(#execution-note,.run-execution-cell,.run-table th:nth-child(4),.run-created-cell small) {display:none}
+@media(max-width:600px){#personal-dialog{padding:1rem}#personal-dialog label{min-height:2.5rem}.personal-heading{position:sticky;top:-1rem;background:var(--panel,Canvas);padding:.4rem 0}.personal-run-controls{align-items:stretch}}

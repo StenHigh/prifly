@@ -29,7 +29,7 @@ function executionRole(object,stage,status=object?.status) {
 }
 // A Run in the admission queue is the authority's fact, not the Run's: it is
 // read from the capacity answer, and only when that answer was fetched.
-function activityRows(run,capacity,progress) {const rows=[];const queue=Object.entries(capacity?.waiting||{}).sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0])),place=queue.findIndex(([id])=>id===run.id);if(place>=0)rows.push({title:'Ожидает допуска',detail:`место ${place+1} из ${queue.length} в очереди authority · capacity ${capacity.capacity}`});for(const a of values(run.attempts).filter(a=>!a.settled)){const r=executionRole(a),p=progressView(progress?.attempts?.find(x=>x.attempt_id===a.id),progress?.as_of?.utc);rows.push({node:a.id,title:r.kind,detail:r.detail+' · '+r.state+(p?.phase?` · ${p.lead==='Сейчас'?'фаза':'последняя фаза, не текущая:'} ${p.phase}${p.counted?` ${p.counted.current}${p.counted.total?'/'+p.counted.total:''}`:''}`:'')});}for(const a of values(run.activations).filter(a=>a.status==='ready'))rows.push({node:a.id,title:'Готово к выдаче',detail:a.stage_id});if(run.pending_decision)rows.push({node:run.pending_decision.attempt_id,title:'Ожидается решение',detail:run.pending_decision.decision_id});for(const w of values(run.wait_registrations).filter(w=>w.status==='active'))rows.push({node:w.activation_id,title:'Ожидается сигнал',detail:w.target_stage_id});if(run.recovery)rows.push({run:run.recovery.source_run_id,title:'Восстановлен от Run',detail:`${run.recovery.reused.length} узлов взято из источника · ${run.recovery.frontier_stage_id}: ${run.recovery.frontier_action==='revalidate'?'перепроверен без запуска':'новое исполнение'}`});else if(run.fork)rows.push({run:run.fork.source_run_id,title:run.fork.reason==='project continuation'?'Продолжение от Run':'Run создан как fork',detail:run.fork.source_run_id});return rows;}
+function activityRows(run,capacity,progress) {const rows=[];const queue=Object.entries(capacity?.waiting||{}).sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0])),place=queue.findIndex(([id])=>id===run.id);if(place>=0)rows.push({title:'Ожидает допуска',detail:`место ${place+1} из ${queue.length} в очереди authority · capacity ${capacity.capacity}`});for(const a of values(run.attempts).filter(a=>!a.settled)){const r=executionRole(a),p=progressView(progress?.attempts?.find(x=>x.attempt_id===a.id),progress?.as_of?.utc);rows.push({node:a.id,title:r.kind,detail:r.detail+' · '+r.state+(p?.phase?` · ${p.lead==='Сейчас'?'фаза':'последняя фаза, не текущая:'} ${p.phase}${p.counted?` ${p.counted.current}${p.counted.total?'/'+p.counted.total:''}`:''}`:'')});}for(const a of values(run.activations).filter(a=>a.status==='ready')){const resource=readyStageResource(run,a,capacity);rows.push({node:a.id,title:resource?.text||'Готово к выдаче',detail:a.stage_id});}if(run.pending_decision)rows.push({node:run.pending_decision.attempt_id,title:'Ожидается решение',detail:run.pending_decision.decision_id});for(const w of values(run.wait_registrations).filter(w=>w.status==='active'))rows.push({node:w.activation_id,title:'Ожидается сигнал',detail:w.target_stage_id});if(run.recovery)rows.push({run:run.recovery.source_run_id,title:'Восстановлен от Run',detail:`${run.recovery.reused.length} узлов взято из источника · ${run.recovery.frontier_stage_id}: ${run.recovery.frontier_action==='revalidate'?'перепроверен без запуска':'новое исполнение'}`});else if(run.fork)rows.push({run:run.fork.source_run_id,title:run.fork.reason==='project continuation'?'Продолжение от Run':'Run создан как fork',detail:run.fork.source_run_id});return rows;}
 const terminalStatuses=['completed','failed','cancelled'];
 // Why a completed Run ended partial, only as far as the record proves it: the
 // one finish an invocation reached, then either a waiver that changed that
@@ -447,21 +447,35 @@ function reasonText(reason){
  if(reason.code==='terminal')return 'Исполнение завершено';
  return reason.text || 'Причина не установлена по текущим данным';
 }
+function matchesDecision(record,identity){
+ return record?.definition_id===identity.decision && record.attempt_id===identity.decision_attempt && record.definition_digest===identity.decision_digest;
+}
 function exactDecision(run,identity){
  const {decision,decision_attempt,decision_digest}=identity;
  if(!decision || !decision_attempt || !decision_digest || !run.attempts?.[decision_attempt])return null;
- const records=(run.decision_ledger || []).filter(record=>record.definition_id===decision &&
-  record.attempt_id===decision_attempt && record.definition_digest===decision_digest);
+ const ledger=run.decision_ledger||[];
+ if(identity.decision_record!=null){
+  if(!/^[1-9]\d*$/.test(identity.decision_record))return null;
+  const index=Number(identity.decision_record)-1,record=ledger[index];
+  if(!matchesDecision(record,identity))return null;
+  if(record.status==='pending' && ledger.some((other,i)=>i!==index && other.status==='pending' && matchesDecision(other,identity)))return null;
+  return record;
+ }
+ const records=ledger.filter(record=>matchesDecision(record,identity));
  return records.length===1?records[0]:null;
 }
 function pendingDecisionTarget(run){
  const pending=run.pending_decision;
  if(!pending)return null;
  const identity={decision:pending.decision_id,decision_attempt:pending.attempt_id,decision_digest:pending.definition_digest};
+ const ledger=run.decision_ledger||[];
+ const index=ledger.findIndex(r=>r.status==='pending' && matchesDecision(r,identity));
+ if(index<0)return null;
+ identity.decision_record=String(index+1);
  return exactDecision(run,identity)?.status==='pending'?identity:null;
 }
 function decisionRoute(params){
- const keys=['decision','decision_attempt','decision_digest'];
+ const keys=['decision','decision_attempt','decision_digest','decision_record'];
  return keys.some(key=>params.has(key))?Object.fromEntries(keys.map(key=>[key,params.get(key)])):null;
 }
 function questionNotice(run,source,attemptID){
@@ -532,6 +546,13 @@ function listReasons(run){
   return {...reason,scope:[...(stage?.branches || []),stage?.stage_id].filter(Boolean).join(' / ')};
  });
 }
+function readyStageResource(run,activation,capacity){
+ const limited=(run.stage_resources?.[activation.stage_id]||[]).filter(name=>run.resource_limits?.[name]>0);
+ if(limited.length&&!capacity)return {code:'resource_unconfirmed',text:'Доступность ресурса ещё не подтверждена: '+limited.join(', ')};
+ const blocked=limited.filter(name=>(capacity?.resources?.[name]?.length||0)>=run.resource_limits[name]);
+ if(blocked.length)return {code:'resource_busy',text:'По данным о ресурсах занято: '+blocked.join(', ')};
+ return null;
+}
 function detailReasons(run,capacity){
  const reasons=[];
  const add=(code,text,action='facts',scope='',target={})=>{
@@ -577,9 +598,8 @@ function detailReasons(run,capacity){
  for(const wait of values(run.wait_registrations).filter(w=>w.status==='active'))add('signal','Стадия ожидает сигнал','facts',wait.target_stage_id);
  if(Object.hasOwn(capacity?.waiting || {},run.id))add('admission','Run ожидает допуска');
  for(const activation of values(run.activations).filter(a=>a.status==='ready')){
-  const names=run.stage_resources?.[activation.stage_id] || [];
-  const blocked=names.filter(name=>run.resource_limits?.[name]>0 && (capacity?.resources?.[name]?.length || 0)>=run.resource_limits[name]);
-  if(blocked.length)add('resource_busy','По данным о ресурсах занято: '+blocked.join(', '),'facts',activation.stage_id);
+  const resource=readyStageResource(run,activation,capacity);
+  if(resource)add(resource.code,resource.text,'workflow',activation.stage_id,{stage_activation_id:activation.id});
   else add('ready','Стадия готова к выдаче','workflow',activation.stage_id,{stage_activation_id:activation.id});
  }
  return reasons;
@@ -617,6 +637,8 @@ function positionNewGraph(box,key,active){
 if(typeof module !== 'undefined') module.exports = {stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
 if(typeof document !== 'undefined') {
 const $ = id => document.getElementById(id);
+const personalView=window.priflyPersonal;
+let visibleReads=new AbortController();
 function updateMessage(node,text){
  if(node.textContent!==text)node.textContent=text;
 }
@@ -660,8 +682,8 @@ function renderRunTimeline(view){monitorHistory.timeline(view);}
 const endpoint = path => new URL(path.slice(1),new URL('.',location.href));
 async function get(path,params={},signal) {
  const url=endpoint(path);url.search=new URLSearchParams(params);
- const timeout=AbortSignal.timeout(15000);
- const response=await fetch(url,{signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ const signals=[visibleReads.signal,AbortSignal.timeout(15000)];if(signal)signals.push(signal);
+ const response=await fetch(url,{signal:AbortSignal.any(signals)});
  if(!response.ok) throw new Error((await response.text()).slice(0,1200));
  return response.json();
 }
@@ -722,7 +744,10 @@ function validateDateRange(){
 function changeCatalogue(debounce=false){
  clearTimeout(filterTimer);filterTimer=null;
  generation++;
- if(!validateDateRange())return;
+ if(!validateDateRange()){
+  if(listSnapshot)updateMessage($('connection'),'Показана последняя корректная выборка.');
+  return;
+ }
  const apply=()=>{
   filterTimer=null;page=1;expandSearch=true;
   syncCatalogueAddress();prepareListRead(listParams());renderCatalogueControls();
@@ -844,7 +869,7 @@ function renderPins() {
   const reasons=run?detailReasons(run,null).filter(reason=>run.status==='failed' || reasonPriority.includes(reason.code) || reason.code==='awaiting_host'):[];
   const explanation=reasons.length?(pin.error?'<small>Последняя известная причина</small>':'')+reasonsHTML(reasons,pin.source,pin.run_id):'';
   const error=pin.error?`<p class="error">${esc(readStatus(!!run,'прогон'))}</p>`:'';
-  const progress=run?observedProgress(pin.progress,programsIn(run),!!pin.error||!!pin.progressError):'';
+  const progress=run&&personalView.enabled('progress')?observedProgress(pin.progress,programsIn(run),!!pin.error||!!pin.progressError):'';
   preserve(card,`<div class="observation-heading"><h2>${esc(title)}</h2>${pinControl(pin.source,pin.run_id,pin.title||titles.get(key)||'')}</div><small>${esc(origin)} · Run ${esc(short(pin.run_id))}</small>${error}${main}${explanation}${progress}${pin.progressError?'<p class="muted">Прогресс программы недоступен.</p>':''}${run?`<div class="read-facts muted">${snapshotReadHTML(pin.at,pin.error)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div>`:''}<a data-focus="${esc('open:'+key)}" href="${esc(runHash(pin.source,pin.run_id,{tab:'overview'}))}">Открыть Run →</a>`);
  }
 }
@@ -881,7 +906,7 @@ async function refreshPin(key,pin){
   if(title!=='Название задачи не записано')pin.title=title;
   const programs=programsIn(view.run);
   pin.progress=matchingProgress(pin.progress,programs);
-  if(programs.length)refreshPinProgress(key,pin,params);
+  if(programs.length && personalView.enabled('progress'))refreshPinProgress(key,pin,params);
   else pin.progressError=false;
  }catch{
   if(!pinIsCurrent(key,pin,flight.signal))return;
@@ -1150,12 +1175,27 @@ function artifactGlyph(kind){
 
 let stepArtifactView=null;
 const stepArtifactRequests=new Map();
+function waitForArtifactVisibility(){
+ if(!document.hidden)return Promise.resolve();
+ return new Promise(resolve=>{
+  const resume=()=>{if(!document.hidden){document.removeEventListener('visibilitychange',resume);resolve();}};
+  document.addEventListener('visibilitychange',resume);
+ });
+}
+async function fetchSelectedArtifact(params){
+ for(;;){
+  if(document.hidden)await waitForArtifactVisibility();
+  const foreground=visibleReads.signal;
+  try{return await get('/api/artifact',params);}
+  catch(error){if(!foreground.aborted)throw error;}
+ }
+}
 function readStepArtifact(authority,ref,full=false) {
  const key=authority+':'+artifactRefKey(ref),cached=artifactCache.get(key);
  if(cached&&(!full||!cached.truncated))return Promise.resolve(cached);
  const requestKey=key+':'+full;
  if(!stepArtifactRequests.has(requestKey))stepArtifactRequests.set(requestKey,
-  get('/api/artifact',{source:authority,...ref,...(full?{full:'1'}:{})}).then(value=>{
+  fetchSelectedArtifact({source:authority,...ref,...(full?{full:'1'}:{})}).then(value=>{
    if(!artifactCache.has(key)||!value.truncated)artifactCache.set(key,value);
    return artifactCache.get(key);
   }).finally(()=>stepArtifactRequests.delete(requestKey)));
@@ -1343,7 +1383,7 @@ function renderList(data) {
  $('totals').innerHTML=`<span><b>${data.total}</b> прогонов</span><span><b>${data.active}</b> с активными попытками</span>`;
  const d=data.discovery,errors=data.sources.filter(s=>s.error),pending=data.sources.filter(s=>!s.indexed && !s.error).length;
  $('coverage-title').textContent=`${data.sources.length} хранилищ · ${d.scanning?'поиск продолжается':'обход завершён'} · ${d.directories} каталогов${d.unreadable?' · недоступно: '+d.unreadable:''}${errors.length?' · ошибок чтения: '+errors.length:''}${pending?' · индексируется: '+pending:''}`;
- preserve($('sources'),`<p class="muted">Область поиска: ${esc(d.roots.join(', '))}. Исключены системные/сетевые каталоги: ${d.excluded}. Символические ссылки при обходе не раскрываются; физические каталоги читаются по исходному пути. Полнота относится к доступной проверенной области.</p>${d.completed?`<p>Последний обход: ${esc(date(d.completed))}</p>`:''}${data.sources.map(s=>`<div class="source"><b>${esc(s.project || 'Хранилище')}</b><small>${esc(s.root)}</small>${s.conflict?'<p class="error">Конфликт: одинаковая идентичность у нескольких хранилищ. Их Run показаны отдельно.</p>':''}<p class="${s.error?'error':'muted'}">${esc(s.error || (s.indexed?'Прочитано '+date(s.updated):'Индексируется…'))}</p></div>`).join('')}${d.errors.length?section('Недоступные пути (примеры)',d.errors,'scan-errors'):''}`);
+ if(personalView.enabled('sources'))preserve($('sources'),`<p class="muted">Область поиска: ${esc(d.roots.join(', '))}. Исключены системные/сетевые каталоги: ${d.excluded}. Символические ссылки при обходе не раскрываются; физические каталоги читаются по исходному пути. Полнота относится к доступной проверенной области.</p>${d.completed?`<p>Последний обход: ${esc(date(d.completed))}</p>`:''}${data.sources.map(s=>`<div class="source"><b>${esc(s.project || 'Хранилище')}</b><small>${esc(s.root)}</small>${s.conflict?'<p class="error">Конфликт: одинаковая идентичность у нескольких хранилищ. Их Run показаны отдельно.</p>':''}<p class="${s.error?'error':'muted'}">${esc(s.error || (s.indexed?'Прочитано '+date(s.updated):'Индексируется…'))}</p></div>`).join('')}${d.errors.length?section('Недоступные пути (примеры)',d.errors,'scan-errors'):''}`);
  for(const run of data.runs){
   rememberSource(run);
   if(run.subject && pins.has(runKey(run)))titles.set(runKey(run),run.subject);
@@ -1501,8 +1541,19 @@ function renderNode() {
  const activation=run.activations?.[object?.stage_activation_id||object?.activation_id||nodeID],stageID=activation?.stage_id||object?.stage_id||nodeID,graph=graphData(parseMaybe(currentWorkflow(run)),run,definition?definitionInvocation(run,definition):invocation,state.choices,state.input_values);
  let html=attemptDiagnosticsHTML(run,run.attempts?.[nodeID],source)+nodeCard(graph,stageID,object,run),role=executionRole(object,parseMaybe(currentWorkflow(run))?.definition?.stages?.[stageID],states.get(nodeID));
  const received=receivedAttempt(run,nodeID);
+ const program=historyCut===null && received && !received.session;
+ const progress=program && personalView.enabled('progress')?progressHTML(state.progress?.attempts?.find(a=>a.attempt_id===received.id),state.progress?.as_of?.utc,selectedRead.stale||detailAux.has('progress')):'';
  if(received)html=questionNotice(run,source,received.id)+html;
- renderStepArtifacts(run,received);
+ renderStepArtifacts(run,personalView.enabled('artifacts')?received:null);
+ if(!personalView.enabled('raw')&&object){
+  const summary=received?.accepted?.summary;
+  $('node-title').textContent=stageID;
+  html=attemptDiagnosticsHTML(run,received,source)+(received?questionNotice(run,source,received.id):'')+'<p>'+badge(states.get(nodeID)||object.status)+'</p>';
+  html+='<p><b>'+esc(role.kind)+'</b> · '+esc(role.detail)+'</p>';
+  html+=summary&&personalView.enabled('results')?'<h4>Результат шага</h4><p class="personal-summary">'+esc(summary)+'</p>':'';
+  html+=progress;
+  preserve($('node'),html);return;
+ }
  if(received)html+=receiptHTML(run,received,state.input_values,attemptPhases(timingNode(state.timing?.root,received.id),!!received.session),received.id===nodeID?'':'Последнее исполнение этой стадии: '+short(received.id));
  if(!object) {
   const stage=parseMaybe(currentWorkflow(run))?.definition?.stages?.[nodeID];
@@ -1512,7 +1563,8 @@ function renderNode() {
  }
  $('node-title').textContent=(timing?.stage_id || label(timing?.kind) || 'Исполнение')+' · '+short(nodeID);html+=`<h4>Роль исполнения</h4><p><b>${esc(role.kind)}</b><br><span class="muted">${esc(role.detail)}${role.state?' · '+esc(role.state):''}</span></p>`;
  html+=`<p>${badge(states.get(nodeID)||object.status)} ${esc(object.verdict || object.outcome || '')}</p>`;
- if(historyCut===null && received&&!received.session)html+=progressHTML(state.progress?.attempts?.find(a=>a.attempt_id===received.id),state.progress?.as_of?.utc,selectedRead.stale||detailAux.has('progress'))+(state.output?.attempt_id===received.id?outputHTML(state.output):'');
+ html+=progress;
+ if(program && state.output?.attempt_id===received.id)html+=outputHTML(state.output);
  if(timing?.metrics?.elapsed?.is_open)html+=`<p class="muted">Открытый интервал рассчитан на ${esc(date(executionProjection.monitorIntervalEnd(state)))}</p>`;
  if(timing){const metrics=Object.entries(timing.metrics||{}),shown=metrics.filter(([,v])=>v.quality!=='not_applicable');html+=section('Время',Object.fromEntries(shown.map(([k,v])=>[label(k),duration(v,true)])),nodeID+':time',true);const other=metrics.filter(([,v])=>v.quality==='not_applicable');if(other.length)html+=section('Неприменимые метрики',Object.fromEntries(other.map(([k,v])=>[label(k),duration(v,true)])),nodeID+':other-time');}
  if(received){
@@ -1539,7 +1591,7 @@ function renderNode() {
 async function loadFiles() {
  const g=source+selected,id=nodeID,a=state.run.attempts[id],box=$('file-list');box.textContent='Читаем сохранённые manifests…';
  try {
-  const readTrees=async refs=>{const result=[];for(const ref of refs){const v=await get('/api/artifact',{source,...ref,full:'1'}),p=parseMaybe(v.content);if(p?.schema_version==='workspace-tree-manifest/1' && Array.isArray(p.files))result.push(p);}return result;};
+  const readTrees=async refs=>{const result=[];for(const ref of refs){const v=await fetchSelectedArtifact({source,...ref,full:'1'}),p=parseMaybe(v.content);if(p?.schema_version==='workspace-tree-manifest/1' && Array.isArray(p.files))result.push(p);}return result;};
   const before=await readTrees(values(a.context?.inputs).map(v=>v.ref)),after=await readTrees(values(a.accepted?.outputs));
   if(g!==source+selected || id!==nodeID || !box.isConnected)return;
   if(before.length===1 && after.length===1){const rows=fileChanges(before[0],after[0]);box.innerHTML='<p>Изменения между сохранёнными входным и выходным деревьями:</p>'+ (rows.length?readable(rows):'<p>Изменений файлов нет.</p>');}
@@ -1564,18 +1616,18 @@ function renderChatControls(){
  $('run-chat-note').textContent=url?(state.epic_task?'Чат задачи эпика':'Чат этого Run'):state?'Для этого Run адрес чата не записан.':'Загрузка ссылки…';
  const run=state?.run, pending=run && pendingDecisionTarget(run), requested=decisionRoute(route());
  const active=tab==='facts' && historyCut===null && pending && state.pending_request_digest &&
-  (!requested || Object.keys(pending).every(k=>requested[k]===pending[k]));
+  (!requested || exactDecision(run,requested)===exactDecision(run,pending));
  const form=$('run-answer'),status=$('answer-status');
  form.hidden=!active;
  if(!active){
   if(answerKey && !pending && run){
    const previous=JSON.parse(answerKey);
-   const record=(run.decision_ledger||[]).find(r=>r.definition_id===previous[5] && r.attempt_id===previous[6] && r.definition_digest===previous[7]);
+   const record=exactDecision(run,{decision:previous[5],decision_attempt:previous[6],decision_digest:previous[7],decision_record:previous[8]});
    status.textContent=record?.status==='answered'?'Pri-Fly принял ответ.':'';
   }else if(tab==='facts' && !pending && !run)status.textContent='';
   answerKey='';return;
  }
- const key=JSON.stringify([source,run.authority_id,run.id,state.run_version,state.pending_request_digest,pending.decision,pending.decision_attempt,pending.decision_digest]);
+ const key=JSON.stringify([source,run.authority_id,run.id,state.run_version,state.pending_request_digest,pending.decision,pending.decision_attempt,pending.decision_digest,pending.decision_record]);
  const definition=catalogDecision(run,pending.decision);
  if(!definition){form.hidden=true;return;}
  const choices=definition.choices||[], picker=$('answer-choice'),field=$('answer-value');
@@ -1630,6 +1682,21 @@ $('run-answer').onsubmit=async event=>{
   if(answerKey===key){renderChatControls();schedule();}
  }
 };
+function personalResults(run){
+ const attempts=values(run.attempts).filter(a=>a.accepted).sort((a,b)=>(Date.parse(b.settled?.utc)||0)-(Date.parse(a.settled?.utc)||0));
+ const latest=attempts.find(a=>typeof a.accepted.summary==='string'&&a.accepted.summary.trim());
+ const title='Последний результат шага';
+ let html=latest&&personalView.enabled('results')?'<section><h3>'+title+'</h3><p class="personal-summary">'+esc(latest.accepted.summary)+'</p></section>':'';
+ if(!personalView.enabled('artifacts'))return html;
+ const links=attempts.flatMap(a=>stepArtifacts(run,a).filter(row=>row.side==='output').map(row=>{
+  const stage=run.activations?.[a.stage_activation_id]?.stage_id||'Шаг';
+  const target={tab:'artifacts',node:a.id,artifact:row.key,focus:'1',...sliceParams()};
+  return '<li><a href="'+esc(runHash(source,run.id,target))+'">'+esc(row.port)+'</a> · '+esc(stage)+'</li>';
+ }));
+ const outputs=Object.entries(run.output_artifacts||{}).map(([name,ref])=>artifact(ref,name));
+ if(links.length||outputs.length)html+='<section class="personal-artifacts"><h3>Артефакты</h3>'+outputs.join('')+'<ul>'+links.slice(0,8).join('')+'</ul>'+(links.length>8?'<details><summary>Ещё '+(links.length-8)+'</summary><ul>'+links.slice(8).join('')+'</ul></details>':'')+'</section>';
+ return html;
+}
 function renderDetailRead(){
  if(!state)return;
  renderChatControls();
@@ -1641,7 +1708,7 @@ function renderDetailRead(){
 function renderDetail() {
  const run=state.run;
  $('detail').classList.remove('loading-history');
- monitorHistory.sync(state,JSON.stringify([source,selected]),historyCut);
+ if(personalView.enabled('history')||historyCut!==null)monitorHistory.sync(state,JSON.stringify([source,selected]),historyCut);else if($('run-history').childElementCount)monitorHistory.reset();
  $('delete-run').disabled=historyCut!==null || maintenanceBusy || !run.settled || !terminalStatuses.includes(run.status);
  $('detail-title').textContent=state.taskTitle;
  $('detail-workflow').textContent='План: '+(parseMaybe(run.workflow)?.title || run.workflow_ref?.id || 'Название не записано');
@@ -1649,10 +1716,11 @@ function renderDetail() {
  $('permalink').href=location.hash;
  renderDetailRead();
  if(tab==='overview'){
+  preserve($('personal-results'),personalResults(run));
   const activity=activityRows(run,state.capacity,null);
-  preserve($('activity'),nowHTML({...run,source},activity,state.choices)+observedProgress(state.progress,programsIn(run),selectedRead.stale||detailAux.has('progress')));
+  preserve($('activity'),nowHTML({...run,source},activity,state.choices)+(personalView.enabled('progress')?observedProgress(state.progress,programsIn(run),selectedRead.stale||detailAux.has('progress')):''));
   const attempts=values(run.attempts),active=attempts.filter(a=>!a.settled),waiting=active.filter(a=>a.session?.host_state==='awaiting_host' && !a.session.taken);
-  preserve($('overview-metadata'),`<details class="facts-section" data-key="run-metadata"><summary data-focus="run-metadata">Попытки и версии</summary><p>Всего: ${attempts.length} · незавершённых: ${active.length} · принятие не записано: ${waiting.length}</p><p>v${esc(state.run_version)} · e${esc(state.event_sequence)}</p></details>${timeHTML(state.timing)}${resourceHTML(run,state.capacity)}${launchHTML(run,state.input_values)}${run.brief_ref?artifact(run.brief_ref,'Задача и критерии завершения'):''}${run.pending_decision?section('Ожидается решение',run.pending_decision,'pending',true):''}${run.stops?.length?section('Причины остановки',run.stops,'stops',true):''}${run.gaps?.length?section('Разрывы наблюдения',run.gaps,'gaps',true):''}`);
+  if(personalView.enabled('resources'))preserve($('overview-metadata'),`<details class="facts-section" data-key="run-metadata"><summary data-focus="run-metadata">Попытки и версии</summary><p>Всего: ${attempts.length} · незавершённых: ${active.length} · принятие не записано: ${waiting.length}</p><p>v${esc(state.run_version)} · e${esc(state.event_sequence)}</p></details>${timeHTML(state.timing)}${resourceHTML(run,state.capacity)}${launchHTML(run,state.input_values)}${run.brief_ref?artifact(run.brief_ref,'Задача и критерии завершения'):''}${run.pending_decision?section('Ожидается решение',run.pending_decision,'pending',true):''}${run.stops?.length?section('Причины остановки',run.stops,'stops',true):''}${run.gaps?.length?section('Разрывы наблюдения',run.gaps,'gaps',true):''}`);
  }
  if(tab==='workflow'){
   const invs=values(run.invocations),plans=definitions(run);
@@ -1677,7 +1745,8 @@ function renderDetail() {
  if(tab==='facts'){
   const costs=values(run.attempts).flatMap(a=>(a.reported_costs||[]).map(c=>({attempt_id:a.id,...c})));
   preserve($('question'),decisionDetailsHTML(run,decisionRoute(route()),historyCut!==null,state.epic_task));
-  preserve($('facts'),section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
+  if(!personalView.enabled('raw'))preserve($('facts'),personalResults(run));
+  else preserve($('facts'),section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
  }
  focusDetailRoute();
 }
@@ -1715,6 +1784,7 @@ function renderNeighbors(){
  $('neighbor-next').disabled=neighborPage>=neighborPages;
 }
 async function readNeighbors(){
+ if(document.hidden)return;
  neighborFlight?.abort();
  const flight=new AbortController();
  neighborFlight=flight;
@@ -1917,6 +1987,7 @@ function useRoute() {
  }
  currentHash=location.hash;
  nodeID=node;invocation=inv;definition=plan;tab=nextTab;
+ personalView.runChanged(source,selected,historyCut);
  if(tab==='journal' && (!eventKey || eventKey!==h.get('event'))){
   const seq=Number(h.get('event'));
   if(Number.isSafeInteger(seq) && seq>0)resetEvents('exact',seq);
@@ -2015,13 +2086,18 @@ function listParams(){
  params.set('page',page);
  return params;
 }
+function clearListSnapshot(){
+ listSnapshot='';
+ for(const id of ['runs','board','totals','matches','page','sources'])preserve($(id),'');
+}
 function prepareListRead(params){
  const key=params.toString();
  if(!validCatalogueDates(params.get('from'),params.get('to')) || key===listRequest)return;
  listRequest=key;
- listSnapshot='';
+ const previous=new URLSearchParams(listSnapshot);
+ for(const field of ['from','to'])previous.set(field,params.get(field));
+ if(previous.toString()!==key)clearListSnapshot();
  childCache.clear();currentRead=null;$('current').hidden=true;
- for(const id of ['runs','board','totals','matches','page','sources'])preserve($(id),'');
  updateMessage($('connection'),'Загрузка списка…');
  $('retry-list').hidden=true;
  for(const suffix of ['','-top']){$('next'+suffix).disabled=true;$('previous'+suffix).disabled=page<=1;}
@@ -2053,6 +2129,7 @@ async function refreshList(g){
   else finishReadRetry($('retry-list'),$('runs-title'));
  }catch{
   if(g!==generation)return;
+  if(listSnapshot && listSnapshot!==key)clearListSnapshot();
   updateMessage($('connection'),readStatus(listSnapshot===key,'список'));
   listFailed=true;$('retry-list').hidden=false;
  }
@@ -2127,17 +2204,18 @@ async function refreshDetail(g){
  if(brief && !briefArtifact)readDetailPart('brief',g,signal=>get('/api/artifact',{source:params.source,...brief},signal),value=>{
   artifactCache.set(briefKey,value);state.taskTitle=runTaskTitle(state.input_values,parseMaybe(value.content));
  });
- if(historyCut===null && (tab==='overview' || tab==='facts') && (run.stage_resources || !terminalStatuses.includes(run.status)))readDetailPart('capacity',g,signal=>get('/api/capacity',{source:params.source},signal),value=>{state.capacity=value;});
- if(historyCut===null && programs.length && (tab==='overview' || (shown && !shown.session && shown.process)))readDetailPart('progress',g,signal=>get('/api/progress',params,signal),value=>{
+ if(historyCut===null && (tab==='overview' || tab==='facts') && (!terminalStatuses.includes(run.status) || (personalView.enabled('resources') && run.stage_resources)))readDetailPart('capacity',g,signal=>get('/api/capacity',{source:params.source},signal),value=>{state.capacity=value;});
+ if(personalView.enabled('progress') && historyCut===null && programs.length && (tab==='overview' || (shown && !shown.session && shown.process)))readDetailPart('progress',g,signal=>get('/api/progress',params,signal),value=>{
   state.progress=matchingProgress(value,programsIn(state.run));
  });
- if(historyCut===null && shown && !shown.session && shown.process)readDetailPart('output',g,signal=>get('/api/output',{...params,attempt:shown.id},signal),value=>{
+ if(personalView.enabled('raw') && historyCut===null && shown && !shown.session && shown.process)readDetailPart('output',g,signal=>get('/api/output',{...params,attempt:shown.id},signal),value=>{
   if(receivedAttempt(state.run,nodeID)?.id===shown.id && value.attempt_id===shown.id)state.output=value;
  });
- if(tab==='overview' && recentKey!==JSON.stringify([source,selected,state.event_sequence]))readDetailPart('journal',g,signal=>refreshRecent(g,signal));
+ if(personalView.enabled('journal') && tab==='overview' && recentKey!==JSON.stringify([source,selected,state.event_sequence]))readDetailPart('journal',g,signal=>refreshRecent(g,signal));
  if(tab==='journal')readDetailPart('journal',g,signal=>refreshEvents(g,signal));
 }
 function schedule(){
+ if(document.hidden)return;
  if(observing){refreshPins();return;}
  if(selected){refreshDetail(generation);return;}
  if(readingList || filterTimer || !validCatalogueDates(form.elements.from.value,form.elements.to.value))return;
@@ -2201,7 +2279,7 @@ $('detail').addEventListener('click',e=>{
 });
 function openTab(name){
  const h=route();h.set('tab',name);h.delete('focus');h.delete('event');
- for(const key of ['decision','decision_attempt','decision_digest'])h.delete(key);
+ for(const key of ['decision','decision_attempt','decision_digest','decision_record'])h.delete(key);
  goTo('#'+h);
 }
 for(const button of document.querySelectorAll('.tabs button[data-tab]'))button.onclick=()=>openTab(button.dataset.tab);
@@ -2238,10 +2316,30 @@ restoreCatalogueAddress();
 renderCatalogueControls();
 window.addEventListener('hashchange',useRoute);
 window.addEventListener('popstate',()=>{restoreCatalogueAddress();prepareListRead(listParams());useRoute();});
+window.addEventListener('prifly-view-change',()=>{
+ stamp='';
+ if(!personalView.enabled('progress')){
+  for(const pin of pins.values()){
+   pin.progressFlight?.abort();pin.progressFlight=null;pin.progress=null;pin.progressError=false;
+  }
+ }
+ if(observing)renderPins();
+ if(state)renderDetail();
+ if(!document.hidden){schedule();readVisibleStorage();}
+});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){
+  monitorHistory.suspend();neighborFlight?.abort();clearTimeout(neighborTimer);
+  visibleReads.abort();detailFlight?.abort();for(const flight of detailRequests.values())flight.abort();return;
+ }
+ visibleReads=new AbortController();monitorHistory.resume();schedule();readVisibleStorage();
+ if(selected && !$('neighbor-runs').hidden)readNeighbors();
+});
+if(document.hidden)visibleReads.abort();
 useRoute();
 setInterval(schedule,1500);
 function readVisibleStorage(){
- if(!observing && !selected && $('storage').closest('.list-metadata').open)refreshStorage();
+ if(!document.hidden && personalView.enabled('storage') && !observing && !selected && $('storage').closest('.list-metadata').open)refreshStorage();
 }
 document.addEventListener('toggle',event=>{
  if(event.target===$('storage') || event.target.classList?.contains('list-metadata'))readVisibleStorage();

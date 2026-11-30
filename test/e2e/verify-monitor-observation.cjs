@@ -48,6 +48,13 @@ async function verify(){
   }
  });
  for(const event of ['requestfinished','requestfailed'])page.on(event,request=>inFlight.delete(request));
+ const setProgress=async enabled=>{
+  await page.locator('#personal-settings').click();
+  await page.waitForFunction(()=>document.querySelector('#personal-blocks')?.inert===false);
+  const block=page.locator('#personal-blocks [name=progress]');
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.ok()),block.setChecked(enabled)]);
+  await page.locator('#personal-dialog button[value=close]').click();
+ };
  const api=async(endpoint,params='')=>{
   const response=await context.request.get(`${base}/api/${endpoint}?${params}`);
   assert.ok(response.ok(),`${endpoint}: ${response.status()}`);
@@ -82,12 +89,27 @@ async function verify(){
   }));
   assert.notEqual(overlap[0].progress.attempt_id,overlap[1].progress.attempt_id);
 
+  await go(page,running.a,{tab:'workflow',node:overlap[0].progress.attempt_id});
+  const node=page.locator('#node');
+  await node.getByText(/Сейчас: build-a/).waitFor();
+  const progressRoute=url=>url.pathname==='/api/progress';
+  const failProgress=route=>route.fulfill({status:503,body:'progress unavailable'});
+  await page.route(progressRoute,failProgress);
+  try{
+   await node.getByText(/Последний отчёт — чтение прервано: build-a/).waitFor({timeout:7000});
+  }finally{await page.unroute(progressRoute,failProgress);}
+  await node.getByText(/Сейчас: build-a/).waitFor();
+  for(const enabled of [false,true]){
+   await setProgress(enabled);
+   await node.getByText('Прогресс программы',{exact:true}).waitFor({state:enabled?'visible':'hidden',timeout:7000});
+  }
   await page.goto(base);
+  await require('./verify-monitor-personal.cjs').setTechnicalViews(page);
   assert.equal(await page.locator('[name=view]').inputValue(),'related-newest');
   await page.locator('[name=q]').fill('Наблюдение · Run');
   await until(async()=>await page.locator('.current-run').count()===2,'the two active Runs are not above history');
   for(const variant of ['a','b'])await page.locator('.current-run').filter({hasText:title(variant)}).getByRole('button',{name:`Закрепить: ${title(variant)}`}).click();
-  assert.match(await page.locator('#current-counts').innerText(),/2 в работе или ожидании.*0 останавливается/);
+  await page.locator('#current-counts').filter({hasText:/^2 в работе или ожидании.*0 останавливается/}).waitFor();
   await page.locator('[data-view=current]').click();
   assert.equal(await page.locator('#current-state').inputValue(),'running');
   await page.locator('#current-state').selectOption('stopping');
@@ -103,6 +125,17 @@ async function verify(){
 
   await page.locator('#observe-link').click();
   await phase('a','build-a').waitFor();await phase('b','compare-b').waitFor();
+  for(const enabled of [false,true]){
+   await setProgress(enabled);
+   if(enabled){
+    await phase('a','build-a').waitFor();await phase('b','compare-b').waitFor();
+   }else{
+    await page.locator('#pinned-runs .observed-progress').first().waitFor({state:'hidden',timeout:6000});
+    const start=requests.length;
+    await until(()=>requests.slice(start).filter(r=>r.path==='/api/run').length>=4,'hidden progress also interrupted Run reads');
+    assert.equal(requests.slice(start).filter(r=>r.path==='/api/progress').length,0,'hidden progress kept polling');
+   }
+  }
   const wide=await Promise.all([pin('a').boundingBox(),pin('b').boundingBox()]);
   assert.equal(wide[0].y,wide[1].y);
   await shot('two-runs-desktop.png');
@@ -387,9 +420,16 @@ async function verify(){
   const link=page.locator('#runs .run-title-cell a').first();
   await link.waitFor();
   await page.locator('#filter-summary').click();
+  const pendingDate=url=>url.pathname==='/api/runs' && url.searchParams.get('from')==='2026-11-29' && !url.searchParams.get('status');
+  let captureDateRead;
+  const dateRead=new Promise(resolve=>{captureDateRead=resolve;});
+  await page.route(pendingDate,captureDateRead,{times:1});
   await page.locator('[name=from]').fill('2026-11-29');
-  await page.locator('[name=to]').fill('2026-10-01');
-  await page.locator('#date-range-error').waitFor();
+  const heldDateRoute=await dateRead;
+  try{
+   await page.locator('[name=to]').fill('2026-10-01');
+   await page.locator('#date-range-error').waitFor();
+  }finally{await heldDateRoute.continue();}
   await page.clock.runFor(1600);
   assert.equal(await link.count(),1);
   assert.ok(!requests.some(req=>req.path==='/api/runs'&&req.query.from&&req.query.to&&req.query.from>req.query.to));
@@ -403,7 +443,7 @@ async function verify(){
   assert.match(await neighbors.first().getAttribute('href'),/tab=artifacts/);
   checks.push('Filtered catalogue keeps the last valid selection and its tab in neighbors; mobile board jumps focus the chosen column.');
   assert.deepEqual(errors,[]);
-  assert.ok(requests.every(request=>['GET','HEAD'].includes(request.method)),'monitor issued a non-read request');
+  assert.ok(requests.every(request=>['GET','HEAD'].includes(request.method)||(request.method==='POST'&&request.path==='/api/personal')),'unexpected write outside personal settings');
   fs.writeFileSync(path.join(target,'browser.json'),JSON.stringify({outcome:'passed',checks,overlap,advanced:{run_version:advanced.run_version,event_sequence:advanced.event_sequence},
    outcomes:final.map(v=>({run_id:v.run.id,status:v.run.status,outcome:v.run.outcome??null})),screenshots,budget,requests,console_page_errors:errors,artifacts:[...screenshots,'trace.zip']},null,2));
  } finally {
