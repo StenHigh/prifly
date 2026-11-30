@@ -1,0 +1,70 @@
+'use strict';
+const assert = require('node:assert/strict');
+
+async function setTechnicalViews(page) {
+ await page.locator('#personal-settings').click();
+ await page.waitForFunction(()=>document.querySelector('#personal-blocks')?.inert===false && document.querySelector('#personal-policy')?.inert===false && document.querySelector('#personal-status')?.textContent!=='Загрузка настроек…');
+ for(const key of ['workflow','timeline','executors','journal','history','resources','raw','sources','storage']){
+  const box=page.locator('#personal-blocks [name='+key+']');
+  if(!await box.isChecked())await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.status()===200),box.check()]);
+ }
+ await page.locator('#personal-dialog button[value=close]').click();
+}
+
+async function verifyPersonal(browser,base,materialRun) {
+ const phone=await browser.newContext({viewport:{width:390,height:844},permissions:['notifications']});
+ const desktop=await browser.newContext();
+ try {
+  const page=await phone.newPage();await page.goto(base);
+  const api=await (await phone.request.get(base+'/api/runs?view=flat&q='+encodeURIComponent(materialRun))).json();
+  const row=api.runs?.[0]||api.items?.[0];assert.ok(row?.run_id,'fixture Run for a notification');
+  const params=new URLSearchParams({source:row.source,id:row.run_id});
+  const history=await (await phone.request.get(base+'/api/history?'+params)).json();
+  let cut;
+  for(const value of history.cuts){
+   const snapshot=await (await phone.request.get(base+'/api/run?'+params+'&cut='+value)).json();
+   if(snapshot.run.status==='running'&&Object.values(snapshot.run.attempts||{}).some(a=>Object.keys(a.accepted?.outputs||{}).length)){cut=value;break;}
+  }
+  assert.ok(cut,'an accepted output before completion');
+  await page.goto(base+'/#'+new URLSearchParams({source:row.source,run:row.run_id,cut}));
+  const artifact=page.locator('.personal-artifacts a').first();await artifact.waitFor();
+  const artifactLink=await artifact.getAttribute('href');assert.equal(new URLSearchParams(artifactLink.slice(1)).get('cut'),String(cut));
+  await artifact.click();await page.locator('#artifact-workspace #step-artifacts').waitFor();assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('tab'),'artifacts');
+  const link=new URL(base+'/');link.hash=new URLSearchParams({source:row.source,run:row.run_id,tab:'journal',event:'1',focus:'1'});
+  await page.goto(base+'/#'+new URLSearchParams({source:row.source,run:row.run_id}));
+  await page.locator('#detail-title').waitFor();
+  await page.waitForFunction(()=>document.querySelector('[data-tab=artifacts]').getBoundingClientRect().height>0&&!document.documentElement.hasAttribute('data-show-raw'));
+  assert.equal(await page.locator('[data-tab=workflow]').isVisible(),false);
+  await page.goto(link.href);await page.locator('#events [data-seq="1"]').first().waitFor();
+  assert.equal(await page.locator('[data-tab=journal]').isVisible(),true);
+  assert.equal(await page.evaluate(()=>document.documentElement.hasAttribute('data-show-journal')),false);
+  await page.locator('#personal-settings').click();const block=page.locator('#personal-blocks [name=timeline]');
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.status()===200),block.check()]);
+  const modes=page.locator('#personal-policy');await modes.locator('[name=success]').selectOption('all');
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.status()===200),modes.locator('[type=submit]').click()]);
+  const other=await desktop.newPage();await other.goto(base);await other.locator('#personal-settings').click();
+  await other.waitForFunction(()=>document.querySelector('#personal-blocks [name=timeline]').checked);
+  assert.equal(await other.locator('#personal-policy [name=success]').inputValue(),'marked');await desktop.close();
+  await page.locator('#personal-dialog button[value=close]').click();
+  let reads=0;page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))reads++;});
+  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));});
+  await page.waitForTimeout(350);const before=reads;await page.waitForTimeout(1700);assert.equal(reads,before);
+  await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});await page.waitForResponse(r=>new URL(r.url()).pathname==='/api/run');
+  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+  const probe=await phone.newPage();await probe.goto(base+'/monitor-icon-192.png');
+  const protocol=await phone.newCDPSession(probe);
+  const registration=new Promise(resolve=>protocol.on('ServiceWorker.workerRegistrationUpdated',event=>{
+   const entry=event.registrations.find(r=>!r.isDeleted&&r.scopeURL===new URL('/',base).href);if(entry)resolve(entry.registrationId);
+  }));
+  await protocol.send('ServiceWorker.enable');const registrationId=await registration;
+  await page.close();const origin=new URL(base).origin;
+  await protocol.send('ServiceWorker.deliverPushMessage',{origin,registrationId,data:JSON.stringify({title:'Нужен ваш ответ',body:'Открыть Run в Pri-Fly',path:link.pathname+link.hash,tag:'test-closed-run',silent:true})});
+  await probe.waitForFunction(async()=>{const reg=await navigator.serviceWorker.getRegistration('/');return (await reg.getNotifications({tag:'test-closed-run'})).length>0;});
+  const result=await probe.evaluate(async()=>{
+   const reg=await navigator.serviceWorker.getRegistration('/'),list=await reg.getNotifications({tag:'test-closed-run'});
+   const data=list.map(n=>({title:n.title,body:n.body,path:n.data.path}));list.forEach(n=>n.close());return data;
+  });
+  assert.deepEqual(result,[{title:'Нужен ваш ответ',body:'Открыть Run в Pri-Fly',path:link.pathname+link.hash}]);
+ }finally{await phone.close();if(browser.contexts().includes(desktop))await desktop.close();}
+}
+module.exports={setTechnicalViews,verifyPersonal};

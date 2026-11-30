@@ -561,3 +561,16 @@ console.log('monitor parallel branches: graph, timeline, inspector and snapshot 
  assert.equal(view.has('task'),false);
  assert.equal(view.has('focus'),false);
 }
+
+require('node:test').test('closed notifications open only their exact Full route',async()=>{
+ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+ const handlers={},visited=[];const origin='https://monitor.example';
+ const windowClient={url:origin+'/',navigate:async path=>{visited.push(path);return {focus:async()=>{}};}};
+ const self={location:{origin},addEventListener:(name,fn)=>{handlers[name]=fn;},clients:{matchAll:async()=>[windowClient],openWindow:async path=>visited.push(path)}};
+ vm.runInNewContext(fs.readFileSync(require.resolve('./monitor-worker.js'),'utf8'),{self,URL,URLSearchParams});
+ for(const [path,target] of [['/#source=A&run=B&tab=journal&event=12',origin+'/#source=A&run=B&tab=journal&event=12'],['https://other.example/path',origin+'/'],['http://[',origin+'/']]){
+  let pending;handlers.notificationclick({notification:{data:{path},close(){}},waitUntil(promise){pending=promise;}});await pending;assert.equal(visited.pop(),target);
+ }
+ self.clients.matchAll=async()=>[];
+ let pending;handlers.notificationclick({notification:{data:{path:'/#source=A&run=B'},close(){}},waitUntil(promise){pending=promise;}});await pending;assert.equal(visited.pop(),origin+'/#source=A&run=B');
+});

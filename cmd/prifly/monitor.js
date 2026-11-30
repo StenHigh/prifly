@@ -617,6 +617,8 @@ function positionNewGraph(box,key,active){
 if(typeof module !== 'undefined') module.exports = {stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
 if(typeof document !== 'undefined') {
 const $ = id => document.getElementById(id);
+const personalView=window.priflyPersonal;
+let visibleReads=new AbortController();
 function updateMessage(node,text){
  if(node.textContent!==text)node.textContent=text;
 }
@@ -660,8 +662,8 @@ function renderRunTimeline(view){monitorHistory.timeline(view);}
 const endpoint = path => new URL(path.slice(1),new URL('.',location.href));
 async function get(path,params={},signal) {
  const url=endpoint(path);url.search=new URLSearchParams(params);
- const timeout=AbortSignal.timeout(15000);
- const response=await fetch(url,{signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ const signals=[visibleReads.signal,AbortSignal.timeout(15000)];if(signal)signals.push(signal);
+ const response=await fetch(url,{signal:AbortSignal.any(signals)});
  if(!response.ok) throw new Error((await response.text()).slice(0,1200));
  return response.json();
 }
@@ -1343,7 +1345,7 @@ function renderList(data) {
  $('totals').innerHTML=`<span><b>${data.total}</b> прогонов</span><span><b>${data.active}</b> с активными попытками</span>`;
  const d=data.discovery,errors=data.sources.filter(s=>s.error),pending=data.sources.filter(s=>!s.indexed && !s.error).length;
  $('coverage-title').textContent=`${data.sources.length} хранилищ · ${d.scanning?'поиск продолжается':'обход завершён'} · ${d.directories} каталогов${d.unreadable?' · недоступно: '+d.unreadable:''}${errors.length?' · ошибок чтения: '+errors.length:''}${pending?' · индексируется: '+pending:''}`;
- preserve($('sources'),`<p class="muted">Область поиска: ${esc(d.roots.join(', '))}. Исключены системные/сетевые каталоги: ${d.excluded}. Символические ссылки при обходе не раскрываются; физические каталоги читаются по исходному пути. Полнота относится к доступной проверенной области.</p>${d.completed?`<p>Последний обход: ${esc(date(d.completed))}</p>`:''}${data.sources.map(s=>`<div class="source"><b>${esc(s.project || 'Хранилище')}</b><small>${esc(s.root)}</small>${s.conflict?'<p class="error">Конфликт: одинаковая идентичность у нескольких хранилищ. Их Run показаны отдельно.</p>':''}<p class="${s.error?'error':'muted'}">${esc(s.error || (s.indexed?'Прочитано '+date(s.updated):'Индексируется…'))}</p></div>`).join('')}${d.errors.length?section('Недоступные пути (примеры)',d.errors,'scan-errors'):''}`);
+ if(personalView.enabled('sources'))preserve($('sources'),`<p class="muted">Область поиска: ${esc(d.roots.join(', '))}. Исключены системные/сетевые каталоги: ${d.excluded}. Символические ссылки при обходе не раскрываются; физические каталоги читаются по исходному пути. Полнота относится к доступной проверенной области.</p>${d.completed?`<p>Последний обход: ${esc(date(d.completed))}</p>`:''}${data.sources.map(s=>`<div class="source"><b>${esc(s.project || 'Хранилище')}</b><small>${esc(s.root)}</small>${s.conflict?'<p class="error">Конфликт: одинаковая идентичность у нескольких хранилищ. Их Run показаны отдельно.</p>':''}<p class="${s.error?'error':'muted'}">${esc(s.error || (s.indexed?'Прочитано '+date(s.updated):'Индексируется…'))}</p></div>`).join('')}${d.errors.length?section('Недоступные пути (примеры)',d.errors,'scan-errors'):''}`);
  for(const run of data.runs){
   rememberSource(run);
   if(run.subject && pins.has(runKey(run)))titles.set(runKey(run),run.subject);
@@ -1502,7 +1504,16 @@ function renderNode() {
  let html=attemptDiagnosticsHTML(run,run.attempts?.[nodeID],source)+nodeCard(graph,stageID,object,run),role=executionRole(object,parseMaybe(currentWorkflow(run))?.definition?.stages?.[stageID],states.get(nodeID));
  const received=receivedAttempt(run,nodeID);
  if(received)html=questionNotice(run,source,received.id)+html;
- renderStepArtifacts(run,received);
+ renderStepArtifacts(run,personalView.enabled('artifacts')?received:null);
+ if(!personalView.enabled('raw')&&object){
+  const summary=received?.accepted?.summary;
+  $('node-title').textContent=stageID;
+  html=attemptDiagnosticsHTML(run,received,source)+(received?questionNotice(run,source,received.id):'')+'<p>'+badge(states.get(nodeID)||object.status)+'</p>';
+  html+='<p><b>'+esc(role.kind)+'</b> · '+esc(role.detail)+'</p>';
+  html+=summary&&personalView.enabled('results')?'<h4>Результат шага</h4><p class="personal-summary">'+esc(summary)+'</p>':'';
+  if(received&&!received.session)html+=progressHTML(state.progress?.attempts?.find(a=>a.attempt_id===received.id),state.progress?.as_of?.utc,selectedRead.stale);
+  preserve($('node'),html);return;
+ }
  if(received)html+=receiptHTML(run,received,state.input_values,attemptPhases(timingNode(state.timing?.root,received.id),!!received.session),received.id===nodeID?'':'Последнее исполнение этой стадии: '+short(received.id));
  if(!object) {
   const stage=parseMaybe(currentWorkflow(run))?.definition?.stages?.[nodeID];
@@ -1630,6 +1641,21 @@ $('run-answer').onsubmit=async event=>{
   if(answerKey===key){renderChatControls();schedule();}
  }
 };
+function personalResults(run){
+ const attempts=values(run.attempts).filter(a=>a.accepted).sort((a,b)=>(Date.parse(b.settled?.utc)||0)-(Date.parse(a.settled?.utc)||0));
+ const latest=attempts.find(a=>typeof a.accepted.summary==='string'&&a.accepted.summary.trim());
+ const title='Последний результат шага';
+ let html=latest&&personalView.enabled('results')?'<section><h3>'+title+'</h3><p class="personal-summary">'+esc(latest.accepted.summary)+'</p></section>':'';
+ if(!personalView.enabled('artifacts'))return html;
+ const links=attempts.flatMap(a=>stepArtifacts(run,a).filter(row=>row.side==='output').map(row=>{
+  const stage=run.activations?.[a.stage_activation_id]?.stage_id||'Шаг';
+  const target={tab:'artifacts',node:a.id,artifact:row.key,focus:'1',...sliceParams()};
+  return '<li><a href="'+esc(runHash(source,run.id,target))+'">'+esc(row.port)+'</a> · '+esc(stage)+'</li>';
+ }));
+ const outputs=Object.entries(run.output_artifacts||{}).map(([name,ref])=>artifact(ref,name));
+ if(links.length||outputs.length)html+='<section class="personal-artifacts"><h3>Артефакты</h3>'+outputs.join('')+'<ul>'+links.slice(0,8).join('')+'</ul>'+(links.length>8?'<details><summary>Ещё '+(links.length-8)+'</summary><ul>'+links.slice(8).join('')+'</ul></details>':'')+'</section>';
+ return html;
+}
 function renderDetailRead(){
  if(!state)return;
  renderChatControls();
@@ -1641,7 +1667,7 @@ function renderDetailRead(){
 function renderDetail() {
  const run=state.run;
  $('detail').classList.remove('loading-history');
- monitorHistory.sync(state,JSON.stringify([source,selected]),historyCut);
+ if(personalView.enabled('history')||historyCut!==null)monitorHistory.sync(state,JSON.stringify([source,selected]),historyCut);else if($('run-history').childElementCount)monitorHistory.reset();
  $('delete-run').disabled=historyCut!==null || maintenanceBusy || !run.settled || !terminalStatuses.includes(run.status);
  $('detail-title').textContent=state.taskTitle;
  $('detail-workflow').textContent='План: '+(parseMaybe(run.workflow)?.title || run.workflow_ref?.id || 'Название не записано');
@@ -1649,10 +1675,11 @@ function renderDetail() {
  $('permalink').href=location.hash;
  renderDetailRead();
  if(tab==='overview'){
+  preserve($('personal-results'),personalResults(run));
   const activity=activityRows(run,state.capacity,null);
-  preserve($('activity'),nowHTML({...run,source},activity,state.choices)+observedProgress(state.progress,programsIn(run),selectedRead.stale||detailAux.has('progress')));
+  preserve($('activity'),nowHTML({...run,source},activity,state.choices)+(personalView.enabled('progress')?observedProgress(state.progress,programsIn(run),selectedRead.stale||detailAux.has('progress')):''));
   const attempts=values(run.attempts),active=attempts.filter(a=>!a.settled),waiting=active.filter(a=>a.session?.host_state==='awaiting_host' && !a.session.taken);
-  preserve($('overview-metadata'),`<details class="facts-section" data-key="run-metadata"><summary data-focus="run-metadata">Попытки и версии</summary><p>Всего: ${attempts.length} · незавершённых: ${active.length} · принятие не записано: ${waiting.length}</p><p>v${esc(state.run_version)} · e${esc(state.event_sequence)}</p></details>${timeHTML(state.timing)}${resourceHTML(run,state.capacity)}${launchHTML(run,state.input_values)}${run.brief_ref?artifact(run.brief_ref,'Задача и критерии завершения'):''}${run.pending_decision?section('Ожидается решение',run.pending_decision,'pending',true):''}${run.stops?.length?section('Причины остановки',run.stops,'stops',true):''}${run.gaps?.length?section('Разрывы наблюдения',run.gaps,'gaps',true):''}`);
+  if(personalView.enabled('resources'))preserve($('overview-metadata'),`<details class="facts-section" data-key="run-metadata"><summary data-focus="run-metadata">Попытки и версии</summary><p>Всего: ${attempts.length} · незавершённых: ${active.length} · принятие не записано: ${waiting.length}</p><p>v${esc(state.run_version)} · e${esc(state.event_sequence)}</p></details>${timeHTML(state.timing)}${resourceHTML(run,state.capacity)}${launchHTML(run,state.input_values)}${run.brief_ref?artifact(run.brief_ref,'Задача и критерии завершения'):''}${run.pending_decision?section('Ожидается решение',run.pending_decision,'pending',true):''}${run.stops?.length?section('Причины остановки',run.stops,'stops',true):''}${run.gaps?.length?section('Разрывы наблюдения',run.gaps,'gaps',true):''}`);
  }
  if(tab==='workflow'){
   const invs=values(run.invocations),plans=definitions(run);
@@ -1677,7 +1704,8 @@ function renderDetail() {
  if(tab==='facts'){
   const costs=values(run.attempts).flatMap(a=>(a.reported_costs||[]).map(c=>({attempt_id:a.id,...c})));
   preserve($('question'),decisionDetailsHTML(run,decisionRoute(route()),historyCut!==null,state.epic_task));
-  preserve($('facts'),section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
+  if(!personalView.enabled('raw'))preserve($('facts'),personalResults(run));
+  else preserve($('facts'),section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
  }
  focusDetailRoute();
 }
@@ -1715,6 +1743,7 @@ function renderNeighbors(){
  $('neighbor-next').disabled=neighborPage>=neighborPages;
 }
 async function readNeighbors(){
+ if(document.hidden)return;
  neighborFlight?.abort();
  const flight=new AbortController();
  neighborFlight=flight;
@@ -1917,6 +1946,7 @@ function useRoute() {
  }
  currentHash=location.hash;
  nodeID=node;invocation=inv;definition=plan;tab=nextTab;
+ personalView.runChanged(source,selected,historyCut);
  if(tab==='journal' && (!eventKey || eventKey!==h.get('event'))){
   const seq=Number(h.get('event'));
   if(Number.isSafeInteger(seq) && seq>0)resetEvents('exact',seq);
@@ -2127,17 +2157,18 @@ async function refreshDetail(g){
  if(brief && !briefArtifact)readDetailPart('brief',g,signal=>get('/api/artifact',{source:params.source,...brief},signal),value=>{
   artifactCache.set(briefKey,value);state.taskTitle=runTaskTitle(state.input_values,parseMaybe(value.content));
  });
- if(historyCut===null && (tab==='overview' || tab==='facts') && (run.stage_resources || !terminalStatuses.includes(run.status)))readDetailPart('capacity',g,signal=>get('/api/capacity',{source:params.source},signal),value=>{state.capacity=value;});
- if(historyCut===null && programs.length && (tab==='overview' || (shown && !shown.session && shown.process)))readDetailPart('progress',g,signal=>get('/api/progress',params,signal),value=>{
+ if(personalView.enabled('resources') && historyCut===null && (tab==='overview' || tab==='facts') && (run.stage_resources || !terminalStatuses.includes(run.status)))readDetailPart('capacity',g,signal=>get('/api/capacity',{source:params.source},signal),value=>{state.capacity=value;});
+ if(personalView.enabled('progress') && historyCut===null && programs.length && (tab==='overview' || (shown && !shown.session && shown.process)))readDetailPart('progress',g,signal=>get('/api/progress',params,signal),value=>{
   state.progress=matchingProgress(value,programsIn(state.run));
  });
  if(historyCut===null && shown && !shown.session && shown.process)readDetailPart('output',g,signal=>get('/api/output',{...params,attempt:shown.id},signal),value=>{
   if(receivedAttempt(state.run,nodeID)?.id===shown.id && value.attempt_id===shown.id)state.output=value;
  });
- if(tab==='overview' && recentKey!==JSON.stringify([source,selected,state.event_sequence]))readDetailPart('journal',g,signal=>refreshRecent(g,signal));
+ if(personalView.enabled('journal') && tab==='overview' && recentKey!==JSON.stringify([source,selected,state.event_sequence]))readDetailPart('journal',g,signal=>refreshRecent(g,signal));
  if(tab==='journal')readDetailPart('journal',g,signal=>refreshEvents(g,signal));
 }
 function schedule(){
+ if(document.hidden)return;
  if(observing){refreshPins();return;}
  if(selected){refreshDetail(generation);return;}
  if(readingList || filterTimer || !validCatalogueDates(form.elements.from.value,form.elements.to.value))return;
@@ -2238,10 +2269,16 @@ restoreCatalogueAddress();
 renderCatalogueControls();
 window.addEventListener('hashchange',useRoute);
 window.addEventListener('popstate',()=>{restoreCatalogueAddress();prepareListRead(listParams());useRoute();});
+window.addEventListener('prifly-view-change',()=>{stamp='';if(state)renderDetail();if(!document.hidden){schedule();readVisibleStorage();}});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){visibleReads.abort();detailFlight?.abort();for(const flight of detailRequests.values())flight.abort();monitorHistory.stop();clearTimeout(neighborTimer);return;}
+ visibleReads=new AbortController();schedule();readVisibleStorage();
+});
+if(document.hidden)visibleReads.abort();
 useRoute();
 setInterval(schedule,1500);
 function readVisibleStorage(){
- if(!observing && !selected && $('storage').closest('.list-metadata').open)refreshStorage();
+ if(!document.hidden && personalView.enabled('storage') && !observing && !selected && $('storage').closest('.list-metadata').open)refreshStorage();
 }
 document.addEventListener('toggle',event=>{
  if(event.target===$('storage') || event.target.classList?.contains('list-metadata'))readVisibleStorage();

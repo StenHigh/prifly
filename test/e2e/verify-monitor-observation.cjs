@@ -83,6 +83,7 @@ async function verify(){
   assert.notEqual(overlap[0].progress.attempt_id,overlap[1].progress.attempt_id);
 
   await page.goto(base);
+  await require('./verify-monitor-personal.cjs').setTechnicalViews(page);
   assert.equal(await page.locator('[name=view]').inputValue(),'related-newest');
   await page.locator('[name=q]').fill('Наблюдение · Run');
   await until(async()=>await page.locator('.current-run').count()===2,'the two active Runs are not above history');
@@ -403,7 +404,7 @@ async function verify(){
   assert.match(await neighbors.first().getAttribute('href'),/tab=artifacts/);
   checks.push('Filtered catalogue keeps the last valid selection and its tab in neighbors; mobile board jumps focus the chosen column.');
   assert.deepEqual(errors,[]);
-  assert.ok(requests.every(request=>['GET','HEAD'].includes(request.method)),'monitor issued a non-read request');
+  assert.ok(requests.every(request=>['GET','HEAD'].includes(request.method)||(request.method==='POST'&&request.path==='/api/personal')),'unexpected write outside personal settings');
   fs.writeFileSync(path.join(target,'browser.json'),JSON.stringify({outcome:'passed',checks,overlap,advanced:{run_version:advanced.run_version,event_sequence:advanced.event_sequence},
    outcomes:final.map(v=>({run_id:v.run.id,status:v.run.status,outcome:v.run.outcome??null})),screenshots,budget,requests,console_page_errors:errors,artifacts:[...screenshots,'trace.zip']},null,2));
  } finally {

@@ -113,7 +113,12 @@ func (c *cli) monitor(ctx context.Context, root string, args []string) error {
 	defer listener.Close()
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	personal, err := openPersonalMonitor(catalog, listener.Addr().String(), os.Getenv("PRIFLY_MONITOR_PUBLIC_ORIGIN"))
+	if err != nil {
+		return err
+	}
 	catalog.start(ctx)
+	go personal.run(ctx)
 	// A monitor started for one authority and no scan root is the form every
 	// start spawns for itself, detached, when none is listening. Its authority
 	// under /tmp was deleted with the test that made it, and the process lived
@@ -140,7 +145,7 @@ func (c *cli) monitor(ctx context.Context, root string, args []string) error {
 			}
 		}()
 	}
-	server := &http.Server{Handler: monitorHost(listener.Addr().String())(monitorMux(catalog)), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Handler: monitorHost(listener.Addr().String())(monitorMux(catalog, personal)), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -171,8 +176,12 @@ func writeMonitorInlineImage(w http.ResponseWriter, data []byte) {
 	}
 }
 
-func monitorMux(catalog *monitorCatalog) http.Handler {
+func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Handler {
 	mux := http.NewServeMux()
+	monitorPersonalAssets(mux)
+	if len(personal) > 0 {
+		mux.HandleFunc(personalPath, personal[0].serve)
+	}
 	monitorMaintenance(mux, catalog)
 	monitorDecisionAnswer(mux, catalog)
 	write := func(w http.ResponseWriter, value any, err error) {
@@ -205,7 +214,7 @@ func monitorMux(catalog *monitorCatalog) http.Handler {
 		})
 	}
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		write(w, map[string]any{"service": "prifly-local-monitor/1", "uid": os.Geteuid()}, nil)
+		write(w, map[string]any{"service": "prifly-local-monitor/1", "uid": os.Geteuid(), "version": prifly.Version}, nil)
 	})
 	mux.HandleFunc("/monitor.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -470,7 +479,7 @@ func monitorHost(listen string) func(http.Handler) http.Handler {
 				_ = json.NewEncoder(w).Encode(map[string]string{"error": "this monitor answers only for the address it listens on"})
 				return
 			}
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (r.URL.Path == "/api/maintenance" || r.URL.Path == "/api/decision-answer")) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (r.URL.Path == "/api/maintenance" || r.URL.Path == "/api/decision-answer" || r.URL.Path == personalPath)) {
 				w.Header().Set("Allow", "GET, HEAD")
 				http.Error(w, "read-only monitor", http.StatusMethodNotAllowed)
 				return
@@ -484,7 +493,7 @@ func monitorHost(listen string) func(http.Handler) http.Handler {
 			case "/epics":
 				framePolicy += "; frame-src 'self'"
 			}
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "+framePolicy+"; base-uri 'none'")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; "+framePolicy+"; base-uri 'none'")
 			next.ServeHTTP(w, r)
 		})
 	}

@@ -1,0 +1,373 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	webpush "github.com/SherClockHolmes/webpush-go"
+	prifly "github.com/stenhigh/prifly/internal/runtime"
+)
+
+type personalNotice struct {
+	Kind, Source, Authority, Run, Detail, Attempt, Decision, Digest, Delivery string
+	Seq, Cut                                                                  int64
+	At, Next                                                                  time.Time
+	Tries                                                                     int
+}
+
+func (n personalNotice) key() string {
+	return personalHash(strings.Join([]string{n.Authority, n.Source, n.Run, n.Kind, strconv.FormatInt(n.Seq, 10), n.Delivery}, "/"))[:32]
+}
+func (n personalNotice) route() string {
+	p := url.Values{"source": {n.Source}, "run": {n.Run}, "focus": {"1"}}
+	switch n.Kind {
+	case "question":
+		p.Set("tab", "facts")
+		p.Set("decision", n.Decision)
+		p.Set("decision_attempt", n.Attempt)
+		p.Set("decision_digest", n.Digest)
+	case "wait":
+		p.Set("tab", "workflow")
+		p.Set("node", n.Attempt)
+	case "failed", "inspection":
+		p.Set("tab", "journal")
+		p.Set("event", strconv.FormatInt(n.Seq, 10))
+	case "rejected":
+		p.Set("tab", "facts")
+	default:
+		p.Set("tab", "overview")
+	}
+	if n.Cut > 0 && n.Kind != "question" && n.Kind != "wait" && n.Kind != "inspection" {
+		p.Set("cut", strconv.FormatInt(n.Cut, 10))
+	}
+	return "/#" + p.Encode()
+}
+func (d *personalDevice) mode(n personalNotice) string {
+	if !d.Policy.Enabled || d.Subscription == nil || (!slices.Contains(d.Policy.Projects, n.Source) && len(d.Policy.Projects) > 0) || !n.At.After(d.Since) {
+		return "off"
+	}
+	if n.Kind == "succeeded" {
+		if d.Policy.Success == "all" || (d.Policy.Success == "marked" && d.Watched[n.Source+"/"+n.Run]) {
+			return "silent"
+		}
+		return "off"
+	}
+	return d.Policy.Modes[n.Kind]
+}
+
+var noticeTitles = map[string]string{"question": "Нужен ваш ответ", "inspection": "Требуется ручная проверка", "failed": "Выполнение задачи прервано", "partial": "Задача выполнена частично", "rejected": "Результат отклонён", "succeeded": "Задача выполнена", "wait": "Шаг ожидает исполнителя"}
+
+func (n personalNotice) payload(d *personalDevice) []byte {
+	body := "Открыть Run в Pri-Fly"
+	if d.Policy.Detailed && n.Detail != "" {
+		body = string([]rune(n.Detail)[:min(len([]rune(n.Detail)), 180)])
+	}
+	v, _ := json.Marshal(map[string]any{"title": noticeTitles[n.Kind], "body": body, "path": n.route(), "tag": n.key(), "silent": d.mode(n) == "silent"})
+	return v
+}
+func pushTime(utc string) time.Time { t, _ := time.Parse(time.RFC3339Nano, utc); return t }
+func waitDelivery(a *prifly.Attempt) string {
+	return a.ID + "/" + strconv.FormatInt(a.Session.DeliveryGeneration, 10) + "/" + a.Session.Handed.UTC
+}
+func (n personalNotice) current(v prifly.MonitorRunView) bool {
+	r := v.Run
+	switch n.Kind {
+	case "question":
+		q := r.PendingDecision
+		if q == nil || v.AnswerQueued || q.DecisionID != n.Decision || q.AttemptID != n.Attempt || q.DefinitionDigest != n.Digest {
+			return false
+		}
+		matches := 0
+		for _, rec := range r.DecisionLedger {
+			if rec.DefinitionID == n.Decision && rec.AttemptID == n.Attempt && rec.DefinitionDigest == n.Digest && rec.Status == "pending" {
+				matches++
+			}
+		}
+		return matches == 1
+	case "inspection":
+		return r.HasUnresolvedEffects || r.Status == "uncertain"
+	case "wait":
+		a := r.Attempts[n.Attempt]
+		return a != nil && a.Settled == nil && a.Session != nil && a.Session.HostState == prifly.SessionAwaiting && a.Session.Taken == nil && n.Delivery == waitDelivery(a)
+	}
+	return true
+}
+func eventNotices(ctx context.Context, engine *prifly.Engine, row monitorRun, authority string, v prifly.MonitorRunView, after int64, since time.Time) ([]personalNotice, error) {
+	var out []personalNotice
+	for _, kind := range []string{"decision.requested", "state.changed"} {
+		cursor := after
+		for cursor < v.EventSequence {
+			events, more, err := engine.Store.ReadEventsOfType(ctx, row.ID, kind, cursor, v.EventSequence, 100)
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range events {
+				cursor = e.Seq
+				var p struct {
+					Observation prifly.Observation     `json:"observation"`
+					Request     prifly.DecisionRequest `json:"request"`
+					Transitions []prifly.StateChange   `json:"transitions"`
+				}
+				if err = json.Unmarshal(e.Data, &p); err != nil {
+					return nil, err
+				}
+				n := personalNotice{Source: row.Source, Authority: authority, Run: row.ID, Detail: row.Subject, Seq: e.Seq, Cut: e.Cut, At: pushTime(p.Observation.UTC)}
+				if !n.At.After(since) {
+					continue
+				}
+				if kind == "decision.requested" {
+					n.Kind = "question"
+					n.Attempt = p.Request.AttemptID
+					n.Decision = p.Request.DecisionID
+					n.Digest = p.Request.DefinitionDigest
+					if n.current(v) {
+						out = append(out, n)
+					}
+					continue
+				}
+				// A nested invocation or check can become uncertain while the root still runs.
+				if v.Run.HasUnresolvedEffects && slices.ContainsFunc(p.Transitions, func(t prifly.StateChange) bool { return t.To == "uncertain" }) {
+					n.Kind = "inspection"
+				}
+				for _, t := range p.Transitions {
+					if t.Kind != "run" || t.ID != row.ID {
+						continue
+					}
+					switch t.To {
+					case "failed":
+						n.Kind = "failed"
+					case "uncertain":
+						n.Kind = "inspection"
+					case "completed":
+						outcome := v.Run.Outcome
+						if v.Run.Status != "completed" || v.Run.Settled == nil || v.Run.Settled.UTC != t.At.UTC {
+							historical, err := engine.MonitorViewAt(ctx, row.ID, e.Cut)
+							if err != nil {
+								return nil, err
+							}
+							outcome = historical.Run.Outcome
+						}
+						if outcome != nil && slices.Contains([]string{"succeeded", "partial", "rejected"}, *outcome) {
+							n.Kind = *outcome
+						}
+					}
+				}
+				if n.Kind != "" && n.current(v) {
+					out = append(out, n)
+				}
+			}
+			if !more || len(events) == 0 {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+func (m *personalMonitor) withNoticeRun(ctx context.Context, source, authority, id string, fn func(*prifly.Engine, prifly.MonitorRunView) error) error {
+	m.catalog.engines.RLock()
+	defer m.catalog.engines.RUnlock()
+	for _, s := range m.catalog.sourceList() {
+		if s.ID == source && s.Authority == authority && s.Indexed && !s.Conflict && s.Error == "" {
+			e, err := m.catalog.open(source)
+			if err != nil {
+				return err
+			}
+			defer e.Close()
+			if e.Installation.ID != authority {
+				return errors.New("source identity changed")
+			}
+			if err = e.MonitorAccess(ctx); err != nil {
+				return err
+			}
+			v, err := e.MonitorView(ctx, id)
+			if err != nil {
+				return err
+			}
+			return fn(e, v)
+		}
+	}
+	return errors.New("source unavailable")
+}
+func noticeRowKey(row monitorRun, a string) string { return a + "/" + row.Source + "/" + row.ID }
+func (m *personalMonitor) scanNoticeRow(ctx context.Context, id string, d *personalDevice, authority string, row monitorRun, now time.Time) {
+	key := noticeRowKey(row, authority)
+	after := d.Cursors[key]
+	checkWait := d.Policy.Modes["wait"] != "off" && row.AwaitingHosts > 0
+	if (row.Events <= after || !pushTime(row.LastObserved).After(d.Since)) && !checkWait {
+		return
+	}
+	if len(d.Policy.Projects) > 0 && !slices.Contains(d.Policy.Projects, row.Source) {
+		return
+	}
+	_ = m.withNoticeRun(ctx, row.Source, authority, row.ID, func(e *prifly.Engine, v prifly.MonitorRunView) error {
+		notices, err := eventNotices(ctx, e, row, authority, v, after, d.Since)
+		if err != nil {
+			return err
+		}
+		if checkWait {
+			for _, a := range v.Run.Attempts {
+				if a == nil || a.Session == nil || a.Settled != nil || a.Session.Taken != nil || a.Session.HostState != prifly.SessionAwaiting {
+					continue
+				}
+				n := personalNotice{Kind: "wait", Source: row.Source, Authority: authority, Run: row.ID, Attempt: a.ID, Detail: row.Subject, Delivery: waitDelivery(a), At: pushTime(a.Session.Handed.UTC).Add(time.Duration(d.Policy.WaitMinutes) * time.Minute)}
+				if !n.At.After(now) && d.Waits[key+"/"+a.ID] != n.Delivery {
+					notices = append(notices, n)
+				}
+			}
+		}
+		return m.state(func(s *personalState) (bool, error) {
+			current := s.Devices[id]
+			if current == nil || !current.Since.Equal(d.Since) || !current.Policy.Enabled || current.Cursors[key] != after {
+				return false, nil
+			}
+			changed := current.Cursors[key] != v.EventSequence
+			current.Cursors[key] = v.EventSequence
+			for _, n := range notices {
+				if current.mode(n) == "off" {
+					continue
+				}
+				if n.Kind == "wait" {
+					current.Waits[key+"/"+n.Attempt] = n.Delivery
+				}
+				current.Pending[n.key()] = n
+				changed = true
+			}
+			return changed, nil
+		})
+	})
+}
+func (m *personalMonitor) deliverNotice(ctx context.Context, id, key string, now time.Time) {
+	var n personalNotice
+	var d *personalDevice
+	var public, private string
+	_ = m.state(func(s *personalState) (bool, error) {
+		d = s.Devices[id]
+		if d == nil {
+			return false, nil
+		}
+		n = d.Pending[key]
+		public = s.Public
+		private = s.Private
+		return false, nil
+	})
+	if d == nil || n.Kind == "" || n.Next.After(now) {
+		return
+	}
+	discard := d.mode(n) == "off" || now.Sub(n.At) > 24*time.Hour
+	code := 0
+	if !discard {
+		err := m.withNoticeRun(ctx, n.Source, n.Authority, n.Run, func(_ *prifly.Engine, v prifly.MonitorRunView) error { discard = !n.current(v); return nil })
+		if err != nil {
+			return
+		}
+	}
+	if !discard {
+		urgency := webpush.UrgencyHigh
+		if d.mode(n) == "silent" {
+			urgency = webpush.UrgencyLow
+		}
+		subscriber := m.origin
+		if subscriber == "" {
+			subscriber = "operator@localhost"
+		}
+		resp, err := webpush.SendNotificationWithContext(ctx, n.payload(d), d.Subscription, &webpush.Options{HTTPClient: m.client, VAPIDPublicKey: public, VAPIDPrivateKey: private, Subscriber: subscriber, Urgency: urgency, Topic: key, TTL: 3600})
+		if err == nil && resp != nil {
+			code = resp.StatusCode
+			resp.Body.Close()
+		}
+	}
+	_ = m.state(func(s *personalState) (bool, error) {
+		curr := s.Devices[id]
+		if curr == nil || curr.Pending[key].Kind == "" || !curr.Since.Equal(d.Since) {
+			return false, nil
+		}
+		if code == http.StatusGone || code == http.StatusNotFound {
+			curr.Subscription = nil
+			curr.Policy.Enabled = false
+			curr.baseline(now)
+			return true, nil
+		}
+		if discard || (code >= 200 && code < 300) || n.Tries >= 7 {
+			delete(curr.Pending, key)
+			return true, nil
+		}
+		n.Tries++
+		n.Next = now.Add(time.Minute * time.Duration(1<<min(n.Tries-1, 6)))
+		curr.Pending[key] = n
+		return true, nil
+	})
+}
+func (m *personalMonitor) tick(ctx context.Context, now time.Time) {
+	lock, err := os.OpenFile(filepath.Join(m.dir, "delivery.lock"), os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return
+	}
+	defer lock.Close()
+	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return
+	}
+	var devices map[string]*personalDevice
+	if m.state(func(s *personalState) (bool, error) { devices = s.Devices; return false, nil }) != nil || len(devices) == 0 {
+		return
+	}
+	sources := m.catalog.sourceList()
+	for id, d := range devices {
+		if !d.Policy.Enabled || d.Subscription == nil {
+			continue
+		}
+		for _, src := range sources {
+			if !src.Indexed || src.Conflict || src.Error != "" {
+				continue
+			}
+			m.catalog.mu.RLock()
+			var rows []monitorRun
+			for _, r := range m.catalog.runs[src.ID] {
+				rows = append(rows, r)
+			}
+			m.catalog.mu.RUnlock()
+			for _, r := range rows {
+				if ctx.Err() != nil {
+					return
+				}
+				m.scanNoticeRow(ctx, id, d, src.Authority, r, now)
+			}
+		}
+		var keys []string
+		_ = m.state(func(s *personalState) (bool, error) {
+			if curr := s.Devices[id]; curr != nil {
+				for k := range curr.Pending {
+					keys = append(keys, k)
+				}
+			}
+			return false, nil
+		})
+		for _, k := range keys {
+			if ctx.Err() != nil {
+				return
+			}
+			m.deliverNotice(ctx, id, k, now)
+		}
+	}
+}
+func (m *personalMonitor) run(ctx context.Context) {
+	timer := time.NewTicker(8 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-timer.C:
+			m.tick(ctx, now)
+		}
+	}
+}

@@ -17,7 +17,9 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
  await page.clock.install();
  const checks=[];
  try {
-  await page.goto(base);await page.locator('#filter-summary').click();await page.locator('[name=view]').selectOption('board');await until(async()=>await page.locator('.board-column').count()===6,'six board columns missing');
+  await require('./verify-monitor-personal.cjs').verifyPersonal(browser,base,cli.partial);
+  checks.push('Compact views, exact notification route, two devices, hidden page and closed-window Web Push');
+  await page.goto(base);await require('./verify-monitor-personal.cjs').setTechnicalViews(page);await page.locator('#filter-summary').click();await page.locator('[name=view]').selectOption('board');await until(async()=>await page.locator('.board-column').count()===6,'six board columns missing');
   await search(ids.parallel);
   const parallel=page.locator('.board-card');assert.match(await parallel.innerText(),/reader-left/);assert.match(await parallel.innerText(),/reader-right/);assert.match(await parallel.innerText(),/Ожидается ответ/);assert.equal(await parallel.locator('xpath=..').getAttribute('data-category'),'waiting');
   await page.screenshot({path:path.join(target,'parallel.png'),fullPage:true});
@@ -116,7 +118,7 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   const compact=await mobile.newPage();
   const beforeViewport=async(locator,label)=>{
    await locator.waitFor();
-   const box=await locator.boundingBox();
+   let box;await until(async()=>!!(box=await locator.boundingBox()),label+' remained unavailable');
    assert.ok(box.x>=0 && box.x+box.width<=391 && box.y>=0 && box.y+box.height<=844,label);
   };
   const failList=route=>route.fulfill({status:503,body:'offline'});
