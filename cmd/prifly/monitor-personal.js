@@ -60,6 +60,10 @@ window.priflyPersonal = (() => {
   const p=state.policy;for(const [k,v] of Object.entries(p.modes))form.elements[k].value=v;
   form.elements.enabled.checked=p.enabled;form.elements.enabled.disabled=!state.subscribed;
   form.elements.detailed.checked=p.detailed;form.elements.success.value=p.success;form.elements.waitMinutes.value=p.waitMinutes;
+  renderDelivery();
+ }
+ function renderDelivery(){
+  const p=state.policy;
   const supported='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
   const denied=supported&&Notification.permission==='denied';
   byId('personal-delivery').textContent=!supported?'Этот браузер не поддерживает Web Push.':denied?'Показ заблокирован. Разрешите уведомления в настройках сайта.':state.subscribed?(p.enabled?'Устройство подключено.':'Доставка приостановлена.'):'После подключения браузер запросит разрешение.';
@@ -81,11 +85,14 @@ window.priflyPersonal = (() => {
  byId('personal-watch').onclick=async()=>{
   const route=new URLSearchParams(location.hash.slice(1));try{await request({action:'watch',source:route.get('source'),run:route.get('run'),value:!state?.watched?.[currentRun]});}catch(e){dialog.showModal();announce(e.message);}
  };
+ let policyEdits=0;
+ form.addEventListener('input',()=>{policyEdits++;});
  form.onsubmit=async event=>{
   event.preventDefault();if(!state)return;
+  const submitted=policyEdits;
   const modes=Object.fromEntries(Object.keys(kinds).map(k=>[k,form.elements[k].value]));
   const selected=form.elements.projects.disabled?state.policy.projects:Array.from(form.elements.projects.selectedOptions,o=>o.value);
-  try{await request({action:'device',policy:{enabled:form.elements.enabled.checked,detailed:form.elements.detailed.checked,modes,success:form.elements.success.value,waitMinutes:Number(form.elements.waitMinutes.value),projects:selected}});render();announce('Настройки уведомлений сохранены.');}catch(e){announce(e.message);}
+  try{await request({action:'device',policy:{enabled:form.elements.enabled.checked,detailed:form.elements.detailed.checked,modes,success:form.elements.success.value,waitMinutes:Number(form.elements.waitMinutes.value),projects:selected}});renderDelivery();announce(submitted===policyEdits?'Настройки уведомлений сохранены.':'Предыдущие настройки сохранены. Есть несохранённые изменения.');}catch(e){announce(e.message);}
  };
  async function worker(){await navigator.serviceWorker.register('/monitor-worker.js',{scope:'/'});return navigator.serviceWorker.ready;}
  byId('personal-connect').onclick=async()=>{

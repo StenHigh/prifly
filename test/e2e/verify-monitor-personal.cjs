@@ -49,7 +49,22 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
   }finally{releaseHistory();await page.unroute(historyRoute);}
   const artifact=page.locator('.personal-artifacts a').first();await artifact.waitFor();
   const artifactLink=await artifact.getAttribute('href');assert.equal(new URLSearchParams(artifactLink.slice(1)).get('cut'),String(cut));
-  await artifact.click();await page.locator('#artifact-workspace #step-artifacts').waitFor();assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('tab'),'artifacts');
+  let selectedURL='',artifactStarted,releaseArtifact;
+  const startedArtifact=new Promise(resolve=>{artifactStarted=resolve;});
+  const releasedArtifact=new Promise(resolve=>{releaseArtifact=resolve;});
+  const artifactRoute=url=>url.pathname==='/api/artifact';
+  await page.route(artifactRoute,async route=>{
+   if(selectedURL)return route.continue();
+   selectedURL=route.request().url();artifactStarted();await releasedArtifact;await route.abort().catch(()=>{});
+  });
+  try{
+   await artifact.click();await startedArtifact;
+   await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));});
+   releaseArtifact();await page.waitForTimeout(120);
+   await Promise.all([page.waitForResponse(r=>r.url()===selectedURL&&r.ok(),{timeout:7000}),page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));})]);
+   await page.locator('#artifact-workspace .artifact-flow-preview details').first().waitFor();
+  }finally{releaseArtifact();await page.unroute(artifactRoute);}
+  assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('tab'),'artifacts');
   const link=new URL(base+'/');link.hash=new URLSearchParams({source:row.source,run:row.run_id,tab:'journal',event:'1',focus:'1'});
   await page.goto(base+'/#'+new URLSearchParams({source:row.source,run:row.run_id}));
   await page.locator('#detail-title').waitFor();
@@ -89,9 +104,11 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
   try{
    await modes.locator('[type=submit]').click();await deviceWritten;
    for(const name of pendingBlocks)await page.locator('#personal-blocks [name='+name+']').check();
+   await modes.locator('[name=detailed]').check();
    finishDevice();
    await page.waitForFunction(keys=>keys.every(k=>!document.querySelector('#personal-blocks [name='+k+']').disabled),pendingBlocks);
    for(const name of pendingBlocks)assert.ok(await page.locator('#personal-blocks [name='+name+']').isChecked(),'saving the device reverted '+name+' in the open dialog');
+   assert.ok(await modes.locator('[name=detailed]').isChecked(),'saving the earlier policy discarded its next editable value');
   }finally{finishDevice();await page.unroute(settingsRoute);}
   const other=await desktop.newPage();await other.goto(base);await other.locator('#personal-settings').click();
   await other.waitForFunction(()=>document.querySelector('#personal-blocks [name=timeline]').checked);

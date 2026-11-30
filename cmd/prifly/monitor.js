@@ -1172,12 +1172,27 @@ function artifactGlyph(kind){
 
 let stepArtifactView=null;
 const stepArtifactRequests=new Map();
+function waitForArtifactVisibility(){
+ if(!document.hidden)return Promise.resolve();
+ return new Promise(resolve=>{
+  const resume=()=>{if(!document.hidden){document.removeEventListener('visibilitychange',resume);resolve();}};
+  document.addEventListener('visibilitychange',resume);
+ });
+}
+async function fetchSelectedArtifact(params){
+ for(;;){
+  if(document.hidden)await waitForArtifactVisibility();
+  const foreground=visibleReads.signal;
+  try{return await get('/api/artifact',params);}
+  catch(error){if(!foreground.aborted)throw error;}
+ }
+}
 function readStepArtifact(authority,ref,full=false) {
  const key=authority+':'+artifactRefKey(ref),cached=artifactCache.get(key);
  if(cached&&(!full||!cached.truncated))return Promise.resolve(cached);
  const requestKey=key+':'+full;
  if(!stepArtifactRequests.has(requestKey))stepArtifactRequests.set(requestKey,
-  get('/api/artifact',{source:authority,...ref,...(full?{full:'1'}:{})}).then(value=>{
+  fetchSelectedArtifact({source:authority,...ref,...(full?{full:'1'}:{})}).then(value=>{
    if(!artifactCache.has(key)||!value.truncated)artifactCache.set(key,value);
    return artifactCache.get(key);
   }).finally(()=>stepArtifactRequests.delete(requestKey)));
@@ -1573,7 +1588,7 @@ function renderNode() {
 async function loadFiles() {
  const g=source+selected,id=nodeID,a=state.run.attempts[id],box=$('file-list');box.textContent='Читаем сохранённые manifests…';
  try {
-  const readTrees=async refs=>{const result=[];for(const ref of refs){const v=await get('/api/artifact',{source,...ref,full:'1'}),p=parseMaybe(v.content);if(p?.schema_version==='workspace-tree-manifest/1' && Array.isArray(p.files))result.push(p);}return result;};
+  const readTrees=async refs=>{const result=[];for(const ref of refs){const v=await fetchSelectedArtifact({source,...ref,full:'1'}),p=parseMaybe(v.content);if(p?.schema_version==='workspace-tree-manifest/1' && Array.isArray(p.files))result.push(p);}return result;};
   const before=await readTrees(values(a.context?.inputs).map(v=>v.ref)),after=await readTrees(values(a.accepted?.outputs));
   if(g!==source+selected || id!==nodeID || !box.isConnected)return;
   if(before.length===1 && after.length===1){const rows=fileChanges(before[0],after[0]);box.innerHTML='<p>Изменения между сохранёнными входным и выходным деревьями:</p>'+ (rows.length?readable(rows):'<p>Изменений файлов нет.</p>');}
