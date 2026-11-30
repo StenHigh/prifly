@@ -140,6 +140,25 @@ func TestMonitorDecisionDelivery(t *testing.T) {
 			if err != nil || view.AnswerQueued || view.Run.PendingDecision != nil || len(view.Run.DecisionLedger) != 1 || string(view.Run.DecisionLedger[0].Value) != "false" {
 				t.Fatalf("decision not recorded: %v", err)
 			}
+			// A second occurrence in the same session has its own ledger target.
+			next := handOver(t, e, id)
+			req.ExpectedRunVersion = next.RunVersion
+			req.EnvelopeDigest = next.EnvelopeDigest
+			if _, err = e.SubmitSession(ctx, SessionSubmission{SchemaVersion: next.SchemaVersion, RunID: id, AttemptID: next.AttemptID, EnvelopeDigest: next.EnvelopeDigest, DecisionRequest: &req}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = e.SubmitMonitorAnswer(ctx, answer, "yes"); err == nil {
+				t.Fatal("stale answer changed second question")
+			}
+			view, err = e.MonitorView(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target, title := monitorPendingQuestion(view.Run)
+			if target == nil || target.Record != "2" || target.Attempt != task.AttemptID || title != def.Title || view.PendingRequestDigest == answer.RequestDigest ||
+				len(view.Run.DecisionLedger) != 2 || string(view.Run.DecisionLedger[0].Value) != "false" || view.Run.DecisionLedger[1].Status != "pending" || view.AnswerQueued {
+				t.Fatalf("wrong ledger after repeated question: %+v", target)
+			}
 		})
 	}
 }

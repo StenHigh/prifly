@@ -1,0 +1,102 @@
+package runtime
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/stenhigh/prifly/internal/flow"
+)
+
+// The issue's two Runs use the same sealed control path. The names here differ
+// deliberately: a finish label, an attempt count or a carried result is not a route.
+func TestMonitorBranchTraceThroughReviewLimit(t *testing.T) {
+	t.Parallel()
+	for _, continued := range []bool{false, true} {
+		t.Run(fmt.Sprintf("continued=%t", continued), func(t *testing.T) {
+			t.Parallel()
+			pin := func(id string) *flow.Plan {
+				return &flow.Plan{Profile: flow.CoreProfile, Workflow: flow.WorkflowRevision{ID: id, Version: "1", AllowedOutcomes: []string{"partial"}}, Digest: "digest-" + id}
+			}
+			root, batch, round := pin("root"), pin("batch"), pin("round")
+			fixRef, reviewRef := flow.Ref{ID: "repair-def"}, flow.Ref{ID: "check-def"}
+			root.Workflow.Definition.Stages = map[string]flow.Stage{"call": {Kind: "call", WorkflowRef: planRef(batch), On: map[string]string{"partial": "stop"}}, "stop": {Kind: "finish", Outcome: "partial"}, "commit": {Kind: "step"}, "done": {Kind: "finish", Outcome: "succeeded"}}
+			batch.Workflow.Definition.Stages = map[string]flow.Stage{"loop": {Kind: "repeat", BodyWorkflowRef: planRef(round), MaxIterations: 8, LimitConfiguration: "rounds", OnLimit: "limit"}, "limit": {Kind: "finish", Outcome: "partial"}}
+			round.Workflow.Definition.Stages = map[string]flow.Stage{"check": {Kind: "step", StepRef: reviewRef, On: map[string]string{"pass": "repair"}}, "repair": {Kind: "step", StepRef: fixRef, On: map[string]string{"pass": "end"}}, "end": {Kind: "finish", Outcome: "partial"}}
+			root.Calls = map[string]*flow.Plan{"call": batch}
+			batch.Repeats = map[string]*flow.Plan{"loop": round}
+			partial := "partial"
+			observed := Observation{}
+			r := Run{ID: "test", SchemaVersion: "core-state/41", RootInvocationID: "root", Status: "completed", Outcome: &partial, WorkflowRef: planRef(root),
+				Invocations: map[string]*Invocation{}, Activations: map[string]*Activation{}, Steps: map[string]*Step{}, Attempts: map[string]*Attempt{},
+				WorkflowConfigurations: map[string]*EffectiveConfiguration{batch.Digest: {WorkflowRef: planRef(batch), Inputs: map[string]ConfigurationValue{"rounds": {Value: []byte("3")}}}}}
+			r.Invocations["root"] = &Invocation{ID: "root", RunID: r.ID, WorkflowRef: planRef(root), Status: "completed", Settled: &observed, Outcome: &partial}
+			r.Invocations["batch"] = &Invocation{ID: "batch", RunID: r.ID, ParentInvocationID: "root", CallerActivationID: "call", WorkflowRef: planRef(batch), Status: "completed", Settled: &observed, Outcome: &partial}
+			activation := func(id, inv, kind string) *Activation {
+				a := &Activation{ID: id, StageID: id, InvocationID: inv, Kind: kind, Status: "completed", Settled: &observed}
+				r.Activations[id] = a
+				return a
+			}
+			activation("call", "root", "call")
+			activation("stop", "root", "finish")
+			a := activation("loop", "batch", "repeat")
+			activation("limit", "batch", "finish")
+			for i := int64(1); i <= 3; i++ {
+				id := fmt.Sprintf("body-%d", i)
+				r.Invocations[id] = &Invocation{ID: id, RunID: r.ID, ParentInvocationID: "batch", CallerActivationID: a.ID, WorkflowRef: planRef(round), Iteration: &i, Status: "completed", Settled: &observed, Outcome: &partial}
+			}
+			d := RepeatDecision{RunID: r.ID, InvocationID: "batch", ActivationID: a.ID, StageID: "loop", WorkflowRef: planRef(batch), BodyInvocationID: "body-3", Iteration: 3, BodyStatus: "completed", BodyOutcome: &partial, Route: "on_limit", NextStageID: "limit"}
+			a.Repeat = &RepeatProgress{IterationCount: 3, CurrentBodyInvocationID: "body-3", LastDecision: &d}
+			artifact := func(id string) ArtifactRef { return ArtifactRef{ArtifactID: id, Revision: 1, Digest: "digest-" + id} }
+			gate, old, changed := artifact("gate"), artifact("before"), artifact("after")
+			body := r.Invocations["body-3"]
+			body.Outputs = map[string]ArtifactRef{"gate": gate, "implementation": changed}
+			activation("end", body.ID, "finish")
+			receipt := func(stage string, ref flow.Ref, outputs map[string]ArtifactRef) *Attempt {
+				a := activation(stage, body.ID, "step")
+				a.StepID = "step-" + stage
+				id := "attempt-" + stage
+				r.Steps[a.StepID] = &Step{ID: a.StepID, ActivationID: a.ID, Ref: ref, Verdict: "pass", AttemptIDs: []string{id}, Outputs: outputs}
+				at := &Attempt{ID: id, StepID: a.StepID, ActivationID: a.ID, Settled: &observed, Context: ContextManifest{Inputs: map[string]LocalPort{"implementation": {Ref: old}}}, Accepted: &Result{RunID: r.ID, AttemptID: id, StepInstanceID: a.StepID, Verdict: "pass", Outputs: outputs}}
+				r.Attempts[id] = at
+				return at
+			}
+			receipt("check", reviewRef, map[string]ArtifactRef{"gate": gate})
+			fix := receipt("repair", fixRef, map[string]ArtifactRef{"implementation": changed})
+			fix.Context.Inputs["gate"] = LocalPort{Ref: gate}
+			r.Attempts["retry"] = &Attempt{ID: "retry", StepID: fix.StepID, Settled: &observed}
+			r.Steps[fix.StepID].AttemptIDs = []string{"retry", fix.ID}
+			if continued {
+				r.Recovery = &RecoveryProvenance{SourceRunID: "old", Reused: make([]RecoveryReuse, 23)}
+			}
+			trace := monitorTrace{run: r, root: root}
+			f := trace.terminal(r.Invocations["root"])
+			if f == nil || f.Rounds != 3 || f.Limit != 3 || f.LastRound == nil || f.LastRound.Final.AttemptID != fix.ID || f.LastRound.Final.Definition != fixRef || f.Reason.Code != "repeat_limit" || f.Reason.ActivationID != a.ID {
+				t.Fatalf("wrong terminal cause %+v", f)
+			}
+			for _, stage := range []string{"commit", "done"} {
+				if r.Activations[stage] != nil {
+					t.Fatalf("unexecuted stage %s", stage)
+				}
+			}
+			// When a later review routes to the finish, the fix is no longer the final result.
+			repairStage := round.Workflow.Definition.Stages["repair"]
+			repairStage.On["pass"] = "checked-again"
+			round.Workflow.Definition.Stages["checked-again"] = flow.Stage{Kind: "step", StepRef: reviewRef, On: map[string]string{"pass": "end"}}
+			later := receipt("checked-again", reviewRef, map[string]ArtifactRef{"gate": artifact("new-gate")})
+			later.Context.Inputs["implementation"] = LocalPort{Ref: changed}
+			if f = trace.terminal(r.Invocations["root"]); f == nil || f.LastRound == nil || f.LastRound.Final.AttemptID != later.ID {
+				t.Fatalf("ignored a later review %+v", f)
+			}
+			delete(r.Activations, "checked-again")
+			repairStage.On["pass"] = "end"
+			delete(fix.Context.Inputs, "gate")
+			if f = trace.terminal(r.Invocations["root"]); f == nil || f.LastRound == nil || f.LastRound.Final.Inputs["gate"] != (ArtifactRef{}) {
+				t.Fatalf("unsupported fix claim %+v", f)
+			}
+			delete(r.Invocations, "body-2")
+			if f = trace.terminal(r.Invocations["root"]); f != nil {
+				t.Fatalf("counted incomplete history %+v", f)
+			}
+		})
+	}
+}

@@ -1,0 +1,41 @@
+package main
+
+import (
+	"testing"
+
+	prifly "github.com/stenhigh/prifly/internal/runtime"
+)
+
+func TestMonitorBranchPathsCountOnlyTheirOwnRounds(t *testing.T) {
+	t.Parallel()
+	partial, success := "partial", "succeeded"
+	all := map[string]monitorRun{}
+	add := func(source, id, parent, scope string, rounds int, outcome *string) monitorRun {
+		r := monitorRun{Source: source, RunSummary: prifly.RunSummary{ID: id, Subject: "same task", ForkSourceRunID: parent, Status: "completed", Outcome: outcome, Branch: &prifly.MonitorBranchFacts{RoundScope: scope, Rounds: rounds}}}
+		all[monitorRunKey(r)] = r
+		return r
+	}
+	root := add("one", "root", "", "review", 3, &partial)
+	middle := add("one", "middle", "root", "verify", 2, &partial)
+	middle.LastObserved = "2026-11-30T23:00:00Z"
+	all[monitorRunKey(middle)] = middle
+	add("one", "left", "middle", "review", 3, &partial)
+	add("one", "right", "root", "", 0, &success)
+	add("two", "left", "root", "review", 9, &success)
+	rows, _, ok := relatedRuns(all, []monitorRun{root}, "", "", true)
+	if !ok || len(rows) != 1 || rows[0].LatestDescendant.ID != "middle" {
+		t.Fatalf("missing parent context %+v", rows)
+	}
+	got := map[string]monitorBranchOutcome{}
+	for _, b := range rows[0].BranchOutcomes {
+		got[b.ID] = b
+	}
+	if len(got) != 2 || got["left"].RunCount != 3 || got["left"].Rounds != 6 || *got["left"].Outcome != "partial" || got["right"].RunCount != 2 || got["right"].Rounds != 3 || *got["right"].Outcome != "succeeded" || *rows[0].Outcome != "partial" {
+		t.Fatalf("mixed branch outcomes %+v", got)
+	}
+	foreign := all["two\x00left"]
+	rows, _, ok = relatedRuns(all, []monitorRun{foreign}, "", "", false)
+	if !ok || len(rows) != 1 || !rows[0].MissingParent || rows[0].BranchOutcomes[0].RunCount != 1 {
+		t.Fatalf("missing ancestor crossed sources %+v", rows)
+	}
+}

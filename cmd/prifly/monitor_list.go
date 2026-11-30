@@ -9,9 +9,22 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
 
+type monitorBranchOutcome struct {
+	Review *monitorReviewDocuments `json:"review,omitempty"`
+	monitorBranchTip
+	RunCount   int    `json:"run_count"`
+	Rounds     int    `json:"rounds,omitempty"`
+	UsedRounds int    `json:"used_rounds,omitempty"`
+	ForkReason string `json:"fork_reason,omitempty"`
+	*prifly.MonitorBranchFacts
+}
+
 type monitorRelatedRun struct {
+	BranchOutcomes []monitorBranchOutcome `json:"branch_outcomes"`
 	monitorRun
 	Children         int               `json:"children"`
 	Descendants      int               `json:"descendants"`
@@ -155,10 +168,11 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 		}
 		return order < 0
 	})
+	branches := monitorBranchOutcomes(all, lineage, keys, newestFirst)
 	result := make([]monitorRelatedRun, 0, len(keys))
 	for _, key := range keys {
 		run, node := all[key], lineage[key]
-		row := monitorRelatedRun{monitorRun: run, Children: node.visibleChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
+		row := monitorRelatedRun{monitorRun: run, BranchOutcomes: branches[key], Children: node.visibleChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
 		if node.latest != "" {
 			tip := all[node.latest]
 			row.LatestDescendant = &monitorBranchTip{ID: tip.ID, Status: tip.Status, Outcome: tip.Outcome, LastObserved: tip.LastObserved}
@@ -168,15 +182,85 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 	return result, len(matched), true
 }
 
-func awaitsMonitorAnswer(run monitorRun) bool {
-	if run.Board != nil {
-		for _, reason := range run.Board.Reasons {
-			if reason.Code == "decision" {
-				return true
+// Every leaf belongs to one visible row at this level. Carry the path totals
+// down the complete, cycle-normalised tree before the caller slices the page.
+func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monitorLineage, visible []string, newestFirst bool) map[string][]monitorBranchOutcome {
+	children := map[string][]string{}
+	for key, node := range lineage {
+		children[node.parent] = append(children[node.parent], key)
+	}
+	for _, siblings := range children {
+		sort.Slice(siblings, func(i, j int) bool {
+			a, b := siblings[i], siblings[j]
+			cmp := monitorRunTime(all[a].Created).Compare(monitorRunTime(all[b].Created))
+			if cmp == 0 {
+				return a < b
+			}
+			if newestFirst {
+				return cmp > 0
+			}
+			return cmp < 0
+		})
+	}
+	selected := map[string]bool{}
+	for _, key := range visible {
+		selected[key] = true
+	}
+	type path struct {
+		key, owner string
+		count      int
+		leaving    bool
+	}
+	stack := []path{}
+	for _, key := range children[""] {
+		stack = append(stack, path{key: key})
+	}
+	result := map[string][]monitorBranchOutcome{}
+	rounds := map[string]int{}
+	for len(stack) > 0 {
+		p := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		run := all[p.key]
+		scope, used := "", 0
+		if run.Branch != nil {
+			scope, used = run.Branch.RoundScope, run.Branch.Rounds
+		}
+		if p.leaving {
+			rounds[scope] -= used
+			if rounds[scope] == 0 {
+				delete(rounds, scope)
+			}
+			continue
+		}
+		if used > 0 {
+			rounds[scope] += used
+			stack = append(stack, path{key: p.key, leaving: true})
+		}
+		p.count++
+		if selected[p.key] {
+			p.owner = p.key
+		}
+		siblings := children[p.key]
+		for i := len(siblings) - 1; i >= 0; i-- {
+			stack = append(stack, path{key: siblings[i], owner: p.owner, count: p.count})
+		}
+		if len(siblings) != 0 || p.owner == "" {
+			continue
+		}
+		total := rounds[scope]
+		if used == 0 && len(rounds) == 1 {
+			for _, n := range rounds {
+				total = n
 			}
 		}
+		tip := monitorBranchTip{ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved}
+		result[p.owner] = append(result[p.owner], monitorBranchOutcome{monitorBranchTip: tip, Review: run.Review, RunCount: p.count, Rounds: total, UsedRounds: used, ForkReason: run.ForkReason, MonitorBranchFacts: run.Branch})
 	}
-	return false
+	return result
+}
+
+func awaitsMonitorAnswer(run monitorRun) bool {
+	return run.Branch != nil && run.Branch.Reason.Question != nil
 }
 
 func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {

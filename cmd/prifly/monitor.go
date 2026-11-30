@@ -179,11 +179,13 @@ func writeMonitorInlineImage(w http.ResponseWriter, data []byte) {
 func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Handler {
 	mux := http.NewServeMux()
 	monitorPersonalAssets(mux)
-	if len(personal) > 0 {
+	publicOrigin := ""
+	if len(personal) > 0 && personal[0] != nil {
+		publicOrigin = personal[0].origin
 		mux.HandleFunc(personalPath, personal[0].serve)
 	}
 	monitorMaintenance(mux, catalog)
-	monitorDecisionAnswer(mux, catalog)
+	monitorDecisionAnswer(mux, catalog, publicOrigin)
 	write := func(w http.ResponseWriter, value any, err error) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
