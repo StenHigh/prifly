@@ -413,6 +413,13 @@ header .top-link,#observe-link{white-space:nowrap;font-weight:550;text-decoratio
 .run-chat-bar a[href]:hover{background:var(--tint)}
 .run-chat-bar a[aria-disabled=true]{border-color:var(--line);color:var(--muted)}
 .run-chat-bar small{color:var(--muted)}
+#run-chat-help{order:3;flex-basis:100%;min-width:0;font-size:13px;overflow-wrap:anywhere}
+#run-chat-help[open]{max-height:35vh;overflow:auto}
+#run-chat-help summary{color:var(--accent)}
+#run-chat-help p,#run-chat-help dl{margin:6px 0}
+#run-chat-help dl>div{display:flex;gap:8px}
+#run-chat-help dt{color:var(--muted)}
+#run-chat-help dd{margin:0;user-select:all}
 #run-answer fieldset{display:grid;gap:8px;max-width:38rem;min-width:0;margin:10px 0;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:6px}
 #run-answer legend{font-weight:600}
 #run-answer button{justify-self:start}

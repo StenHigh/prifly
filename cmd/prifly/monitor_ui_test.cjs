@@ -1,5 +1,25 @@
 const assert = require('node:assert/strict');
 const monitorJSSource=require('node:fs').readFileSync(require('node:path').join(__dirname,'monitor.js'),'utf8');
+const {runChatDevice,runChatHref}=require('./monitor.js');
+{
+ const saved='codex://threads/Ab-41_7:test.1',mobile='https://chatgpt.com/codex/remote/thread/Ab-41_7:test.1';
+ const explicit='https://chat.example/room/%37?hostId=saved&msg=a%2Fb#reply';
+ assert.equal(runChatDevice({userAgentData:{mobile:true}}),'phone');
+ assert.equal(runChatDevice({userAgent:'Mozilla/5.0 (Linux; Android 14) Mobile Safari/537.36'}),'phone');
+ assert.equal(runChatDevice({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)'}),'phone');
+ assert.equal(runChatDevice({userAgentData:{mobile:false}}),'desktop');
+ assert.equal(runChatDevice({userAgent:'Mozilla/5.0 (X11; Linux x86_64)'}),'desktop');
+ assert.equal(runChatDevice({}),'unknown');
+ for(const device of ['phone','desktop','unknown']){
+  assert.equal(runChatHref(saved,device),device==='phone'?mobile:saved);
+  const savedWithDelimiters='CODEX://threads/Ab-41_7:test.1?#';
+  assert.equal(runChatHref(savedWithDelimiters,device),device==='phone'?mobile:savedWithDelimiters);
+  assert.equal(runChatHref(explicit,device),explicit);
+  for(const invalid of [undefined,'','codex://threads/','codex://threads/a/../b','codex://threads/a%2Fb','codex://threads/a?hostId=x','codex://threads/a#fragment','http://chat.example','https://user@chat.example','https:///missing-host']){
+   assert.equal(runChatHref(invalid,device),'');
+  }
+ }
+}
 const {exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows}=require('./monitor.js');
 assert.equal(esc(`<img src='x' onerror="evil()">&`),'&lt;img src=&#39;x&#39; onerror=&quot;evil()&quot;&gt;&amp;');
 assert.equal(label('ready'),'Подготовлен к выдаче Attempt');

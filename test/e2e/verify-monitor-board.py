@@ -171,7 +171,7 @@ def stop_process(process):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--scenario', choices=('board', 'observe'), default='board')
+    parser.add_argument('--scenario', choices=('board', 'observe', 'chat'), default='board')
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--target', type=Path, help='absent or empty directory; observe requires a target outside Git checkouts')
     parser.add_argument('--fixtures', type=Path, help='existing exported fixtures to copy instead of generating')
@@ -190,9 +190,12 @@ def main():
         shutil.copytree(args.fixtures, fixtures)
     else:
         fixtures.mkdir()
+        fixture_env = {**os.environ, 'PRIFLY_MONITOR_FIXTURE_DIR': str(fixtures)}
+        if args.scenario == 'chat':
+            fixture_env.update(CODEX_THREAD_ID='fixture-41', PRIFLY_CHAT_URL='')
         with (target / 'fixture-generation.log').open('w') as log:
             subprocess.run([args.go, 'test', './cmd/prifly', './internal/runtime', '-run', '^TestMonitorBoardExportFixtures$', '-count=1'],
-                           cwd=root, env={**os.environ, 'PRIFLY_MONITOR_FIXTURE_DIR': str(fixtures)}, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
+                           cwd=root, env=fixture_env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
     home = target / 'home'
     home.mkdir()
     env = {**os.environ, 'HOME': str(home), 'XDG_CONFIG_HOME': str(home / '.config')}
@@ -200,7 +203,10 @@ def main():
     # final path exercises live CLI writes without rewriting relocation guards.
     live = fixtures / 'live'
     subprocess.run(['python3', '-B', str(root / 'test/fixtures/foundation/create-demo.py'), '--binary', str(binary), '--target', str(live)], check=True, stdout=subprocess.PIPE, timeout=120, env=env)
-    start = subprocess.run([str(binary), '--json', '--project', str(live), 'run', 'start', '--workflow', 'workflows/shell.json', '--brief', 'brief.json', '--command-id', 'command:board-live'], check=True, capture_output=True, text=True, timeout=30, env=env)
+    start_env = env
+    if args.scenario == 'chat':
+        start_env = {**env, 'PRIFLY_CHAT_URL': 'https://chat.example/room/%37?hostId=saved&tag=a%2Fb#message'}
+    start = subprocess.run([str(binary), '--json', '--project', str(live), 'run', 'start', '--workflow', 'workflows/shell.json', '--brief', 'brief.json', '--command-id', 'command:board-live'], check=True, capture_output=True, text=True, timeout=30, env=start_env)
     run_id = json.loads(start.stdout)['receipt']['run_id']
     (fixtures / 'live-fixture.json').write_text(json.dumps({'run_id': run_id}))
     observations = prepare_observation(binary, target, fixtures, live, env) if args.scenario == 'observe' else []
@@ -259,7 +265,8 @@ def main():
                                               stdout=log_file, stderr=subprocess.STDOUT)
                     owned.callback(stop_process, driver)
                     drivers.append(driver)
-                script = 'verify-monitor-observation.cjs' if observations else 'verify-monitor-board.cjs'
+                script = {'board': 'verify-monitor-board.cjs', 'observe': 'verify-monitor-observation.cjs',
+                          'chat': 'verify-monitor-chat.cjs'}[args.scenario]
                 subprocess.run(['node', str(root / 'test/e2e' / script), base, str(target), str(binary),
                                 args.playwright_module, args.chromium, light_base], check=True, timeout=180, env=env)
                 for driver in drivers:
