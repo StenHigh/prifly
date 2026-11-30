@@ -23,8 +23,18 @@ type monitorBranchOutcome struct {
 	*prifly.MonitorBranchFacts
 }
 
+type monitorBranchQuestion struct {
+	ID    string                     `json:"run_id"`
+	Facts *prifly.MonitorBranchFacts `json:"branch_facts"`
+}
+
+type monitorBranchSummary struct {
+	BranchOutcomes  []monitorBranchOutcome  `json:"branch_outcomes"`
+	BranchQuestions []monitorBranchQuestion `json:"branch_questions,omitempty"`
+}
+
 type monitorRelatedRun struct {
-	BranchOutcomes []monitorBranchOutcome `json:"branch_outcomes"`
+	monitorBranchSummary
 	monitorRun
 	Children         int               `json:"children"`
 	Descendants      int               `json:"descendants"`
@@ -168,11 +178,11 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 		}
 		return order < 0
 	})
-	branches := monitorBranchOutcomes(all, lineage, keys, newestFirst)
+	branches := monitorBranchSummaries(all, lineage, keys, newestFirst)
 	result := make([]monitorRelatedRun, 0, len(keys))
 	for _, key := range keys {
 		run, node := all[key], lineage[key]
-		row := monitorRelatedRun{monitorRun: run, BranchOutcomes: branches[key], Children: node.visibleChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
+		row := monitorRelatedRun{monitorRun: run, monitorBranchSummary: *branches[key], Children: node.visibleChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
 		if node.latest != "" {
 			tip := all[node.latest]
 			row.LatestDescendant = &monitorBranchTip{ID: tip.ID, Status: tip.Status, Outcome: tip.Outcome, LastObserved: tip.LastObserved}
@@ -182,9 +192,9 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 	return result, len(matched), true
 }
 
-// Every leaf belongs to one visible row at this level. Carry the path totals
-// down the complete, cycle-normalised tree before the caller slices the page.
-func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monitorLineage, visible []string, newestFirst bool) map[string][]monitorBranchOutcome {
+// Every leaf and hidden intermediate question belongs to one visible row at
+// this level. Walk each node once, including shared ancestors, before paging.
+func monitorBranchSummaries(all map[string]monitorRun, lineage map[string]*monitorLineage, visible []string, newestFirst bool) map[string]*monitorBranchSummary {
 	children := map[string][]string{}
 	for key, node := range lineage {
 		children[node.parent] = append(children[node.parent], key)
@@ -202,9 +212,9 @@ func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monito
 			return cmp < 0
 		})
 	}
-	selected := map[string]bool{}
+	result := make(map[string]*monitorBranchSummary, len(visible))
 	for _, key := range visible {
-		selected[key] = true
+		result[key] = &monitorBranchSummary{}
 	}
 	type path struct {
 		key, owner   string
@@ -216,7 +226,6 @@ func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monito
 	for _, key := range children[""] {
 		stack = append(stack, path{key: key})
 	}
-	result := map[string][]monitorBranchOutcome{}
 	type roundCount struct{ sum, unknown int }
 	rounds := map[string]roundCount{}
 	for len(stack) > 0 {
@@ -249,14 +258,21 @@ func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monito
 		}
 		p.count++
 		p.unknownScope = p.unknownScope || scope == ""
-		if selected[p.key] {
+		if result[p.key] != nil {
 			p.owner = p.key
 		}
 		siblings := children[p.key]
 		for i := len(siblings) - 1; i >= 0; i-- {
 			stack = append(stack, path{key: siblings[i], owner: p.owner, count: p.count, unknownScope: p.unknownScope})
 		}
-		if len(siblings) != 0 || p.owner == "" {
+		summary := result[p.owner]
+		if summary == nil {
+			continue
+		}
+		if len(siblings) != 0 {
+			if p.key != p.owner && awaitsMonitorAnswer(run) {
+				summary.BranchQuestions = append(summary.BranchQuestions, monitorBranchQuestion{ID: run.ID, Facts: run.Branch})
+			}
 			continue
 		}
 		total := rounds[scope]
@@ -264,7 +280,7 @@ func monitorBranchOutcomes(all map[string]monitorRun, lineage map[string]*monito
 			total.sum = 0
 		}
 		tip := monitorBranchTip{ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved}
-		result[p.owner] = append(result[p.owner], monitorBranchOutcome{monitorBranchTip: tip, Review: run.Review, RunCount: p.count, Rounds: total.sum, UsedRounds: used, ForkReason: run.ForkReason, MonitorBranchFacts: run.Branch})
+		summary.BranchOutcomes = append(summary.BranchOutcomes, monitorBranchOutcome{monitorBranchTip: tip, Review: run.Review, RunCount: p.count, Rounds: total.sum, UsedRounds: used, ForkReason: run.ForkReason, MonitorBranchFacts: run.Branch})
 	}
 	return result
 }

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	prifly "github.com/stenhigh/prifly/internal/runtime"
@@ -57,5 +60,64 @@ func TestMonitorBranchPathsCountOnlyTheirOwnRounds(t *testing.T) {
 	rows, _, ok = relatedRuns(all, []monitorRun{foreign}, "", "", false)
 	if !ok || len(rows) != 1 || !rows[0].MissingParent || rows[0].BranchOutcomes[0].RunCount != 1 {
 		t.Fatalf("missing ancestor crossed sources %+v", rows)
+	}
+}
+
+func TestMonitorCollapsedIntermediateQuestion(t *testing.T) {
+	t.Parallel()
+	m := newMonitorCatalog("", nil)
+	target := prifly.MonitorDecisionTarget{Decision: "continue", Attempt: "attempt:middle", Digest: "sha256:sealed", Record: "3"}
+	question := &prifly.MonitorBranchFacts{Rounds: 3, Limit: 3, Reason: prifly.MonitorBranchReason{Question: &target}}
+	success := "succeeded"
+	m.runs["one"] = map[string]monitorRun{
+		"root":   {Source: "one", Project: "one", RunSummary: prifly.RunSummary{ID: "root"}},
+		"middle": {Source: "one", Project: "one", RunSummary: prifly.RunSummary{ID: "middle", ForkSourceRunID: "root", Status: "running", Branch: question}},
+		"left":   {Source: "one", Project: "one", RunSummary: prifly.RunSummary{ID: "left", ForkSourceRunID: "middle", Status: "completed", Outcome: &success}},
+		"right":  {Source: "one", Project: "one", RunSummary: prifly.RunSummary{ID: "right", ForkSourceRunID: "middle", Status: "completed", Outcome: &success}},
+	}
+	m.runs["two"] = map[string]monitorRun{
+		"middle": {Source: "two", Project: "two", RunSummary: prifly.RunSummary{ID: "middle", ForkSourceRunID: "root", Status: "running", Branch: question}},
+	}
+	type row struct {
+		ID        string                     `json:"run_id"`
+		Facts     *prifly.MonitorBranchFacts `json:"branch_facts"`
+		Outcomes  []monitorBranchOutcome     `json:"branch_outcomes"`
+		Questions []struct {
+			ID    string                     `json:"run_id"`
+			Facts *prifly.MonitorBranchFacts `json:"branch_facts"`
+		} `json:"branch_questions"`
+	}
+	read := func(query string, matches int) row {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		m.listHTTP(rec, httptest.NewRequest("GET", "/api/runs?view=related&project=one"+query, nil))
+		var data struct {
+			Runs     []row
+			Filtered int
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &data); err != nil || rec.Code != http.StatusOK || len(data.Runs) != 1 || data.Filtered != matches {
+			t.Fatalf("catalogue %s: %+v, %v, status %d", query, data, err, rec.Code)
+		}
+		return data.Runs[0]
+	}
+	for _, tc := range []struct {
+		query   string
+		matches int
+	}{{"", 4}, {"&attention=decision", 1}} {
+		root := read(tc.query, tc.matches)
+		if root.ID != "root" || len(root.Questions) != 1 || len(root.Outcomes) != 2 {
+			t.Fatalf("the collapsed common ancestor lost a question or a leaf: %+v", root)
+		}
+		q := root.Questions[0]
+		if q.ID != "middle" || q.Facts == nil || q.Facts.Reason.Question == nil || *q.Facts.Reason.Question != target || q.Facts.Rounds != 3 || q.Facts.Limit != 3 {
+			t.Fatalf("wrong question target: %+v", q)
+		}
+		if root.Outcomes[0].ID != "left" || root.Outcomes[1].ID != "right" || *root.Outcomes[0].Outcome != success || *root.Outcomes[1].Outcome != success {
+			t.Fatalf("a question replaced a leaf's own outcome: %+v", root.Outcomes)
+		}
+	}
+	middle := read("&attention=decision&source=one&parent=root", 1)
+	if middle.ID != "middle" || len(middle.Questions) != 0 || middle.Facts == nil || middle.Facts.Reason.Question == nil || *middle.Facts.Reason.Question != target {
+		t.Fatalf("the visible question must belong to its own row exactly once: %+v", middle)
 	}
 }

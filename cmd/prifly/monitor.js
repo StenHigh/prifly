@@ -362,8 +362,9 @@ function runStatus(run,depth=0) {
   const own=depth>0?'<small>Этот Run · '+esc(label(run.status))+(run.outcome?' · '+esc(label(run.outcome)):'')+'</small>':'';
   const isLeaf=run.branch_outcomes.some(branch=>branch.run_id===run.run_id);
   const question=isLeaf?'':currentQuestionStatus(run);
+  const intermediate=(run.branch_questions || []).map(q=>'<small>Вопрос Run · '+esc(short(q.run_id))+'</small>'+currentQuestionStatus({...q,source:run.source})).join('');
   const outcomes=run.branch_outcomes.map(b=>branchStatus(run.source,b,run.branch_outcomes.length>1)).join('');
-  return own+(question?'<small>Вопрос этого Run</small>'+question:'')+outcomes;
+  return own+(question?'<small>Вопрос этого Run</small>'+question:'')+intermediate+outcomes;
  }
 
  const tip=run.latest_descendant;

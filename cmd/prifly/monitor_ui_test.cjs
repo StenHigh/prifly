@@ -439,6 +439,11 @@ const parentWithQuestion=runStatus({...flatQuestion,matches:1,children:0,branch_
 assert.match(parentWithQuestion,exactQuestion);
 assert.match(parentWithQuestion,/run=test&amp;[^"]*decision_record=3[^"]*">Ответить</);
 assert.match(parentWithQuestion,/run=closed-fork[^"]*">Открыть результат</);
+const intermediateQuestion=runStatus({source:'one',run_id:'root',branch_questions:[{run_id:'test',branch_facts:flatQuestion.branch_facts}],branch_outcomes:[closedFork,{...closedFork,run_id:'other-fork'}]});
+assert.match(intermediateQuestion,exactQuestion);
+assert.match(intermediateQuestion,/run=test&amp;[^"]*decision_record=3[^"]*">Ответить</);
+assert.equal((intermediateQuestion.match(/>Ответить<\/a>/g)||[]).length,1);
+assert.equal((intermediateQuestion.match(/>Открыть результат<\/a>/g)||[]).length,2);
 const pendingLeaf={...flatQuestion.branch_facts,run_id:'test',status:'running',run_count:1,used_rounds:3};
 const leafWithQuestion=runStatus({...flatQuestion,branch_outcomes:[pendingLeaf]});
 assert.equal((leafWithQuestion.match(/>Ответить<\/a>/g)||[]).length,1);
