@@ -447,21 +447,35 @@ function reasonText(reason){
  if(reason.code==='terminal')return 'Исполнение завершено';
  return reason.text || 'Причина не установлена по текущим данным';
 }
+function matchesDecision(record,identity){
+ return record?.definition_id===identity.decision && record.attempt_id===identity.decision_attempt && record.definition_digest===identity.decision_digest;
+}
 function exactDecision(run,identity){
  const {decision,decision_attempt,decision_digest}=identity;
  if(!decision || !decision_attempt || !decision_digest || !run.attempts?.[decision_attempt])return null;
- const records=(run.decision_ledger || []).filter(record=>record.definition_id===decision &&
-  record.attempt_id===decision_attempt && record.definition_digest===decision_digest);
+ const ledger=run.decision_ledger||[];
+ if(identity.decision_record!=null){
+  if(!/^[1-9]\d*$/.test(identity.decision_record))return null;
+  const index=Number(identity.decision_record)-1,record=ledger[index];
+  if(!matchesDecision(record,identity))return null;
+  if(record.status==='pending' && ledger.some((other,i)=>i!==index && other.status==='pending' && matchesDecision(other,identity)))return null;
+  return record;
+ }
+ const records=ledger.filter(record=>matchesDecision(record,identity));
  return records.length===1?records[0]:null;
 }
 function pendingDecisionTarget(run){
  const pending=run.pending_decision;
  if(!pending)return null;
  const identity={decision:pending.decision_id,decision_attempt:pending.attempt_id,decision_digest:pending.definition_digest};
+ const ledger=run.decision_ledger||[];
+ const index=ledger.findIndex(r=>r.status==='pending' && matchesDecision(r,identity));
+ if(index<0)return null;
+ identity.decision_record=String(index+1);
  return exactDecision(run,identity)?.status==='pending'?identity:null;
 }
 function decisionRoute(params){
- const keys=['decision','decision_attempt','decision_digest'];
+ const keys=['decision','decision_attempt','decision_digest','decision_record'];
  return keys.some(key=>params.has(key))?Object.fromEntries(keys.map(key=>[key,params.get(key)])):null;
 }
 function questionNotice(run,source,attemptID){
@@ -1584,18 +1598,18 @@ function renderChatControls(){
  $('run-chat-note').textContent=url?(state.epic_task?'Чат задачи эпика':'Чат этого Run'):state?'Для этого Run адрес чата не записан.':'Загрузка ссылки…';
  const run=state?.run, pending=run && pendingDecisionTarget(run), requested=decisionRoute(route());
  const active=tab==='facts' && historyCut===null && pending && state.pending_request_digest &&
-  (!requested || Object.keys(pending).every(k=>requested[k]===pending[k]));
+  (!requested || exactDecision(run,requested)===exactDecision(run,pending));
  const form=$('run-answer'),status=$('answer-status');
  form.hidden=!active;
  if(!active){
   if(answerKey && !pending && run){
    const previous=JSON.parse(answerKey);
-   const record=(run.decision_ledger||[]).find(r=>r.definition_id===previous[5] && r.attempt_id===previous[6] && r.definition_digest===previous[7]);
+   const record=exactDecision(run,{decision:previous[5],decision_attempt:previous[6],decision_digest:previous[7],decision_record:previous[8]});
    status.textContent=record?.status==='answered'?'Pri-Fly принял ответ.':'';
   }else if(tab==='facts' && !pending && !run)status.textContent='';
   answerKey='';return;
  }
- const key=JSON.stringify([source,run.authority_id,run.id,state.run_version,state.pending_request_digest,pending.decision,pending.decision_attempt,pending.decision_digest]);
+ const key=JSON.stringify([source,run.authority_id,run.id,state.run_version,state.pending_request_digest,pending.decision,pending.decision_attempt,pending.decision_digest,pending.decision_record]);
  const definition=catalogDecision(run,pending.decision);
  if(!definition){form.hidden=true;return;}
  const choices=definition.choices||[], picker=$('answer-choice'),field=$('answer-value');
@@ -2241,7 +2255,7 @@ $('detail').addEventListener('click',e=>{
 });
 function openTab(name){
  const h=route();h.set('tab',name);h.delete('focus');h.delete('event');
- for(const key of ['decision','decision_attempt','decision_digest'])h.delete(key);
+ for(const key of ['decision','decision_attempt','decision_digest','decision_record'])h.delete(key);
  goTo('#'+h);
 }
 for(const button of document.querySelectorAll('.tabs button[data-tab]'))button.onclick=()=>openTab(button.dataset.tab);
@@ -2290,8 +2304,12 @@ window.addEventListener('prifly-view-change',()=>{
  if(!document.hidden){schedule();readVisibleStorage();}
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){visibleReads.abort();detailFlight?.abort();for(const flight of detailRequests.values())flight.abort();monitorHistory.stop();clearTimeout(neighborTimer);return;}
- visibleReads=new AbortController();schedule();readVisibleStorage();
+ if(document.hidden){
+  monitorHistory.suspend();neighborFlight?.abort();clearTimeout(neighborTimer);
+  visibleReads.abort();detailFlight?.abort();for(const flight of detailRequests.values())flight.abort();return;
+ }
+ visibleReads=new AbortController();monitorHistory.resume();schedule();readVisibleStorage();
+ if(selected && !$('neighbor-runs').hidden)readNeighbors();
 });
 if(document.hidden)visibleReads.abort();
 useRoute();

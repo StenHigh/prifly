@@ -79,7 +79,7 @@ function timelineRows(run) {
 }
 
 function createMonitorHistory({historyBox,timelineBox,readIndex,navigate,link,esc,label,duration,date}){
- let key='',frames=[],through=0,controller=null,indexError=false,view=null,cut=null,playing=false,timer=0,dragging=false;
+ let key='',frames=[],through=0,controller=null,indexError=false,view=null,cut=null,playing=false,timer=0,dragging=false,suspended=false;
  const stop=()=>{playing=false;clearTimeout(timer);};
  const reset=()=>{
   stop();controller?.abort();controller=null;key='';frames=[];through=0;indexError=false;view=null;cut=null;dragging=false;
@@ -108,7 +108,7 @@ function createMonitorHistory({historyBox,timelineBox,readIndex,navigate,link,es
   }
  }
  async function extend(){
-  if(!view||controller)return;
+  if(!view||controller||suspended)return;
   const flight=new AbortController();controller=flight;
   const staged=[];
   try {
@@ -190,6 +190,13 @@ function createMonitorHistory({historyBox,timelineBox,readIndex,navigate,link,es
   // A live refresh must not discard keyboard focus when the lanes are unchanged.
   if(timelineBox._markup!==markup||!timelineBox.childElementCount){const focus=timelineBox.contains(document.activeElement)?document.activeElement.getAttribute('href'):null;timelineBox.innerHTML=markup;timelineBox._markup=markup;if(focus)[...timelineBox.querySelectorAll('a')].find(a=>a.getAttribute('href')===focus)?.focus({preventScroll:true});}
  }
- return {sync,timeline,pending,reset,stop};
+ function suspend(){
+  suspended=true;stop();controller?.abort();controller=null;
+ }
+ function resume(){
+  suspended=false;
+  if(view && (!through || through<view.event_sequence)){indexError=false;extend();}
+ }
+ return {sync,timeline,pending,reset,stop,suspend,resume};
 }
 if(typeof module!=='undefined')module.exports={monitorExecutionStates,monitorIntervalEnd,timelineRows,createMonitorHistory};

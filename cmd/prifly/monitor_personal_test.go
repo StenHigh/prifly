@@ -335,6 +335,21 @@ func TestPersonalNoticeTargetsAndCurrentState(t *testing.T) {
 	if n.current(view) {
 		t.Fatal("closed question still alerts")
 	}
+	view.Run.PendingDecision = &prifly.DecisionRequest{AttemptID: n.Attempt, DecisionID: n.Decision, DefinitionDigest: n.Digest}
+	view.PendingRequestDigest = "sha256:second"
+	view.Run.DecisionLedger = []prifly.DecisionRecord{
+		{AttemptID: n.Attempt, DefinitionID: n.Decision, DefinitionDigest: n.Digest, Status: "answered"},
+		{AttemptID: n.Attempt, DefinitionID: n.Decision, DefinitionDigest: n.Digest, Status: "pending"},
+	}
+	previous := n
+	previous.RequestDigest, previous.Record = "sha256:first", 1
+	if previous.current(view) {
+		t.Fatal("superseded question matched the next request in the same attempt")
+	}
+	n.RequestDigest, n.Record = "sha256:second", 2
+	if !n.current(view) || !strings.Contains(n.route(), "decision_record=2") {
+		t.Fatal("current repeated question must open its own ledger record")
+	}
 	n.Kind = "wait"
 	a := &prifly.Attempt{ID: n.Attempt, Session: &prifly.SessionHandoff{HostState: prifly.SessionAwaiting, Handed: prifly.Observation{UTC: time.Now().UTC().Format(time.RFC3339Nano)}}}
 	view.Run.Attempts = map[string]*prifly.Attempt{a.ID: a}

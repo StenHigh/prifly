@@ -19,10 +19,11 @@ import (
 )
 
 type personalNotice struct {
-	Kind, Source, Authority, Run, Detail, Attempt, Check, Decision, Digest, Delivery string
-	Seq, Cut                                                                         int64
-	At, QueuedAt, Next                                                               time.Time
-	Tries                                                                            int
+	Kind, Source, Authority, Run, Detail, Attempt, Check, Decision, Digest, RequestDigest, Delivery string
+	Record                                                                                          int
+	Seq, Cut                                                                                        int64
+	At, QueuedAt, Next                                                                              time.Time
+	Tries                                                                                           int
 }
 
 func (n personalNotice) key() string {
@@ -40,6 +41,9 @@ func (n personalNotice) route() string {
 		p.Set("decision", n.Decision)
 		p.Set("decision_attempt", n.Attempt)
 		p.Set("decision_digest", n.Digest)
+		if n.Record > 0 {
+			p.Set("decision_record", strconv.Itoa(n.Record))
+		}
 	case "wait":
 		p.Set("tab", "workflow")
 		p.Set("node", n.Attempt)
@@ -83,21 +87,37 @@ func pushTime(utc string) time.Time { t, _ := time.Parse(time.RFC3339Nano, utc);
 func waitDelivery(a *prifly.Attempt) string {
 	return a.ID + "/" + strconv.FormatInt(a.Session.DeliveryGeneration, 10) + "/" + a.Session.Handed.UTC
 }
+
+// The ledger appends each question and updates its answer in place. A request
+// digest distinguishes two deliveries of the same definition to one Attempt.
+func (n personalNotice) questionRecord(v prifly.MonitorRunView) int {
+	q := v.Run.PendingDecision
+	if q == nil || v.AnswerQueued || q.DecisionID != n.Decision || q.AttemptID != n.Attempt || q.DefinitionDigest != n.Digest || (n.RequestDigest != "" && n.RequestDigest != v.PendingRequestDigest) {
+		return 0
+	}
+	index, matches := 0, 0
+	for i, rec := range v.Run.DecisionLedger {
+		if rec.DefinitionID != n.Decision || rec.AttemptID != n.Attempt || rec.DefinitionDigest != n.Digest {
+			continue
+		}
+		matches++
+		if rec.Status == "pending" {
+			if index != 0 {
+				return 0
+			}
+			index = i + 1
+		}
+	}
+	if (n.RequestDigest == "" && matches != 1) || (n.Record != 0 && n.Record != index) {
+		return 0
+	}
+	return index
+}
 func (n personalNotice) current(v prifly.MonitorRunView) bool {
 	r := v.Run
 	switch n.Kind {
 	case "question":
-		q := r.PendingDecision
-		if q == nil || v.AnswerQueued || q.DecisionID != n.Decision || q.AttemptID != n.Attempt || q.DefinitionDigest != n.Digest {
-			return false
-		}
-		matches := 0
-		for _, rec := range r.DecisionLedger {
-			if rec.DefinitionID == n.Decision && rec.AttemptID == n.Attempt && rec.DefinitionDigest == n.Digest && rec.Status == "pending" {
-				matches++
-			}
-		}
-		return matches == 1
+		return n.questionRecord(v) != 0
 	case "inspection":
 		if n.Attempt != "" {
 			a := r.Attempts[n.Attempt]
@@ -126,9 +146,10 @@ func eventNotices(ctx context.Context, engine *prifly.Engine, row monitorRun, au
 			for _, e := range events {
 				cursor = e.Seq
 				var p struct {
-					Observation prifly.Observation     `json:"observation"`
-					Request     prifly.DecisionRequest `json:"request"`
-					Transitions []prifly.StateChange   `json:"transitions"`
+					Observation   prifly.Observation     `json:"observation"`
+					RequestDigest string                 `json:"request_digest"`
+					Request       prifly.DecisionRequest `json:"request"`
+					Transitions   []prifly.StateChange   `json:"transitions"`
 				}
 				if err = json.Unmarshal(e.Data, &p); err != nil {
 					return nil, err
@@ -142,7 +163,9 @@ func eventNotices(ctx context.Context, engine *prifly.Engine, row monitorRun, au
 					n.Attempt = p.Request.AttemptID
 					n.Decision = p.Request.DecisionID
 					n.Digest = p.Request.DefinitionDigest
-					if n.current(v) {
+					n.RequestDigest = p.RequestDigest
+					n.Record = n.questionRecord(v)
+					if n.Record > 0 {
 						out = append(out, n)
 					}
 					continue

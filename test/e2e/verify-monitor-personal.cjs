@@ -32,7 +32,21 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
    if(snapshot.run.status==='running'&&Object.values(snapshot.run.attempts||{}).some(a=>Object.keys(a.accepted?.outputs||{}).length)){cut=value;break;}
   }
   assert.ok(cut,'an accepted output before completion');
-  await page.goto(base+'/#'+new URLSearchParams({source:row.source,run:row.run_id,cut}));
+  const historyRoute=url=>url.pathname==='/api/history';
+  let held=false,began,releaseHistory;
+  const historyStarted=new Promise(resolve=>{began=resolve;});
+  const historyRelease=new Promise(resolve=>{releaseHistory=resolve;});
+  await page.route(historyRoute,async route=>{
+   if(held)return route.continue();
+   held=true;began();await historyRelease;await route.abort().catch(()=>{});
+  });
+  try{
+   await page.goto(base+'/#'+new URLSearchParams({source:row.source,run:row.run_id,cut}));
+   await historyStarted;
+   await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));});
+   releaseHistory();await page.waitForTimeout(120);
+   await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/history'&&r.ok(),{timeout:7000}),page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));})]);
+  }finally{releaseHistory();await page.unroute(historyRoute);}
   const artifact=page.locator('.personal-artifacts a').first();await artifact.waitFor();
   const artifactLink=await artifact.getAttribute('href');assert.equal(new URLSearchParams(artifactLink.slice(1)).get('cut'),String(cut));
   await artifact.click();await page.locator('#artifact-workspace #step-artifacts').waitFor();assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('tab'),'artifacts');

@@ -402,7 +402,7 @@ const questionRun={
  decision_catalog:{decisions:[{id:questionRecord.definition_id,title:'Continue <x>',choices:[{value:'yes',title:'Yes <x>'}]}]}
 };
 assert.equal(exactDecision(questionRun,questionIdentity),questionRecord);
-assert.deepEqual(pendingDecisionTarget(questionRun),questionIdentity);
+assert.deepEqual(pendingDecisionTarget(questionRun),{...questionIdentity,decision_record:'2'});
 assert.match(decisionDetailsHTML(questionRun,questionIdentity),/Continue &lt;x&gt;.*Ожидается ответ.*Yes &lt;x&gt;/s);
 assert.match(decisionDetailsHTML(questionRun,questionIdentity,false,true),/привязанном чате задачи/);
 assert.doesNotMatch(decisionDetailsHTML(questionRun,questionIdentity,false,true),/prifly run decision/);
@@ -411,6 +411,15 @@ questionRecord.status='answered';
 questionRecord.value='yes';
 assert.equal(pendingDecisionTarget(questionRun),null);
 assert.match(decisionDetailsHTML(questionRun,questionIdentity),/Ответ записан.*Yes &lt;x&gt;/s);
+const repeated={...questionRecord,status:'pending',value:undefined};
+questionRun.decision_ledger.push(repeated);
+assert.equal(exactDecision(questionRun,{...questionIdentity,decision_record:'2'}),questionRecord);
+assert.equal(exactDecision(questionRun,{...questionIdentity,decision_record:'3'}),repeated);
+assert.equal(pendingDecisionTarget(questionRun)?.decision_record,'3');
+questionRun.decision_ledger.push({...repeated});
+assert.equal(pendingDecisionTarget(questionRun),null);
+questionRun.decision_ledger.pop();
+questionRun.decision_ledger.pop();
 questionRun.decision_ledger.push(questionRecord);
 assert.match(decisionDetailsHTML(questionRun,questionIdentity),/Точная запись вопроса недоступна/);
 assert.match(decisionDetailsHTML(questionRun,null),/Точная запись вопроса недоступна/);

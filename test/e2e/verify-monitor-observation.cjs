@@ -109,7 +109,7 @@ async function verify(){
   await page.locator('[name=q]').fill('Наблюдение · Run');
   await until(async()=>await page.locator('.current-run').count()===2,'the two active Runs are not above history');
   for(const variant of ['a','b'])await page.locator('.current-run').filter({hasText:title(variant)}).getByRole('button',{name:`Закрепить: ${title(variant)}`}).click();
-  assert.match(await page.locator('#current-counts').innerText(),/2 в работе или ожидании.*0 останавливается/);
+  await page.locator('#current-counts').filter({hasText:/^2 в работе или ожидании.*0 останавливается/}).waitFor();
   await page.locator('[data-view=current]').click();
   assert.equal(await page.locator('#current-state').inputValue(),'running');
   await page.locator('#current-state').selectOption('stopping');
