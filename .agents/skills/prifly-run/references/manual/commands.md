@@ -100,6 +100,9 @@ Global: --project DIR  --json  --format text|json|csv
                                    extension-authoring-reference.yaml shows a complete extend.yaml, extensions included
   validate --workflow FILE          Shape, refs, graph and profile validation; FILE is resolved from the authority root, not the working directory
   preview --workflow FILE [--brief FILE] [--input-ref PORT=REF.json]
+  project schema-migration inspect --repository DIR --launch ID [--host HOST] [--package-profile NAME] [--id ID]
+  project schema-migration set --repository DIR --launch ID --host HOST --id ID --expected-build-key KEY --expected-generation N --reason TEXT [--command-id ID]
+  project schema-migration clear --repository DIR --launch ID --expected-generation N --reason TEXT [--command-id ID]
   run start --workflow FILE --brief FILE [--input PORT=FILE] [--input-ref PORT=REF.json] [--drive] [--grant ID] [--schema-migration ID]
 
   run fork --file REQUEST.json      Create a linked Run from exact sealed refs; old Run is unchanged
@@ -273,6 +276,21 @@ project queue reconcile QUEUE_SELECTION --intent-id ID --resolution not_started|
 
 Все queue forms принимают `--repository DIR`. QUEUE_SELECTION состоит из четырёх flags из раздела ниже.
 Точная процедура, phases и условия resolution: [queue](operations.md#локальная-очередь-задач).
+
+## Эпик
+
+```text
+  project epic open --file PLAN.json --command-id ID [--repository DIR]
+  project epic show --run RUN_ID [--repository DIR]
+  project epic command --file COMMAND.json [--repository DIR]
+  project epic answer --file ANSWER.json [--repository DIR]
+  project epic host --run RUN_ID [--watch] [--adapter ABSOLUTE_PATH --allow-execution] [--repository DIR]
+```
+
+`project questionnaire --prepare` и `project start` принимают связку `--epic-run RUN_ID --epic-task TASK --epic-chat CHAT --host HOST`.
+Для Git-запуска в worktree обе команды принимают `--workspace-commit COMMIT` с полным ID коммита.
+У связанного запуска обязательны стабильный `--command-id ID` и `--expected-launch-digest DIGEST`.
+Формы и восстановление показаны в [справочнике эпика](epics.md).
 
 ## Значения и ограничения
 
@@ -453,6 +471,8 @@ Default в таблице — значение parser до применения 
 
 Объявленные параметры сборки задаются в `project/compile-values.yaml` по [процедуре](launch.md#compile-parameters).
 Compile, prepare и start читают этот файл. `--value` не переопределяет declared compile parameter.
+Нужны Core `0.13.90+`, capability `project_compile_parameters` и Project profile `/3`–`/5`.
+[Руководство и полный пример](../examples/authoring/compile-parameters-guide.md) показывают декларацию пакета и значение проекта.
 
 <!-- cli-flags:projectExtend -->
 
@@ -504,10 +524,13 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 
 | Flag | Тип | Default | Значение/источник |
 |---|---|---|---|
-| `--schema-migration` | строка | `""` | Явный ID решения schema migration; нужен Project profile `/3+`; пустое значение сохраняет прежний admission. |
+| `--schema-migration` | строка | `""` | Разовый ID решения schema migration; приоритет над сохранённым выбором launch. Пустое значение использует saved при его наличии. Нужен Project profile `/3+`. |
 | `--repository` | строка | `"."` | directory that owns the shared Pri-Fly profile |
 | `--launch` | строка | `""` | declared launch ID from project.yaml |
 | `--host` | строка | `""` | host entry point that selects project skills |
+| `--epic-run` | строка | `""` | Run оркестратора для reviewed launch задачи эпика |
+| `--epic-task` | строка | `""` | ID задачи в утверждённом графе эпика |
+| `--epic-chat` | строка | `""` | ID текущего чата задачи эпика |
 | `--brief` | строка | `""` | confirmed RunBrief JSON file |
 | `--workspace` | строка | `""` | explicit worktree or checkout for assisted repository writes |
 | `--allow-execution` | boolean | `false` | approve the selected workflow programs, arguments and supporting files |
@@ -880,8 +903,10 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `project extend` |
 | `project init` |
 | `project local` |
+| `project schema-migration` |
 | `project questionnaire` |
 | `project queue` |
+| `project epic` |
 | `project recover` |
 | `project runners` |
 | `project start` |
@@ -1041,3 +1066,34 @@ Continue/resume/recover отказывают override и используют so
 | `--reason` | строка | `""` | Явная причина owner apply. |
 | `--command-id` | строка | `""` | Стабильная identity retry; без значения CLI создаёт новую. |
 | `--id` | строка | `""` | Записанный decision ID для inspect. |
+
+### project schema-migration
+
+Процедура: [сохранённый выбор launch](schema-migration.md#saved-launch-choice).
+Требуются capability `project_launch_schema_migration` и Project profile `/3+` для set; clear не компилирует profile.
+Поддержка находится в development после `0.13.90`. Closed contracts: Choice/inspection/result `/1`, Project summary/start `/10`.
+
+```text
+project schema-migration inspect --repository DIR --launch ID [--host HOST] [--package-profile NAME] [--id DECISION_ID]
+project schema-migration set --repository DIR --launch ID --host HOST [--package-profile NAME] --id DECISION_ID --expected-build-key KEY --expected-generation N --reason TEXT [--command-id ID]
+project schema-migration clear --repository DIR --launch ID --expected-generation N --reason TEXT [--command-id ID]
+```
+
+<!-- cli-flags:projectSchemaMigration -->
+
+| Flag | Тип | Default | Назначение |
+|---|---|---|---|
+| `--repository` | строка | `.` | Canonical root проекта; scope не переносится между repository. |
+| `--launch` | строка | `""` | Обязательный launch ID; clear работает после удаления launch из profile. |
+| `--host` | строка | `""` | Тот же host, который выбирает ресурсы compile/prepare/start; для clear не используется. |
+| `--package-profile` | строка | `""` | Тот же package profile; пустое значение использует standing/default выбор. |
+| `--id` | строка | `""` | Существующий Decision для set или read-only проверки candidate в inspect. |
+| `--expected-build-key` | строка | `""` | Обязателен для set; берётся из `current.build_key` inspect. |
+| `--expected-generation` | integer | `-1` | Обязателен для set/clear; inspect показывает 0 при отсутствии записи. |
+| `--reason` | строка | `""` | Обязательная причина владельца для set/clear. |
+| `--command-id` | строка | генерируется | Стабильный ID для явного повтора set/clear; другая payload того же ID получает conflict. |
+
+Inspect возвращает `state`, `valid`, `reasons`, optional `current` и проверенный `candidate` при `--id`.
+Set/clear возвращают `state`, `receipt` и `duplicate`. Никакая команда не создаёт SchemaMigrationDecision.
+
+При создании Run хост может задать `PRIFLY_CHAT_URL` для кнопки «Открыть чат». [Порядок передачи адреса](hosting.md#чат-запуска).

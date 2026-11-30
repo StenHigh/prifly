@@ -13,10 +13,10 @@ packages:
     origin:
       repository: https://github.com/StenHigh/prifly-aif-workflows.git
       path: aif-classic
-      ref: v1.57.0
-      commit: ee76702dec0d8e0958ef068ef58074ecf2db37e9
-      digest: sha256:e4da845ad76594b5b0e633280783725db6dd24b04b07d927182374d5f6cedd3e
-      extend_digest: sha256:1617df193b233b080e54403b5a90945e50f51b49cbb56bc80875a9eb0cd70455
+      ref: b6bcdac979225864b55a00bf26b15f976ac1b12b
+      commit: b6bcdac979225864b55a00bf26b15f976ac1b12b
+      digest: sha256:224e8d48912173a4a196174d6d39aa8d0909f89f7d2cc2a12df9366aecef5436
+      extend_digest: sha256:1be5524d6f36b3c17085bdaa38140e90dd3d0f9d6d23b06556c129e9992694b7
       catalog: https://github.com/StenHigh/prifly-workflows.git
 launches:
   aif-classic:

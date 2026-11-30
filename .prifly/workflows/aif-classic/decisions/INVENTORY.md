@@ -2,7 +2,7 @@
 
 This tree is checked against the local AI Factory skill revision used for the
 example. The YAML files are the finite, preflightable part of the questionnaire
-plus one declared runtime choice. They become a sealed Pri-Fly Decision Sheet.
+plus declared runtime choices. They become a sealed Pri-Fly Decision Sheet.
 The rest of the list is an inventory, not a claim that Core intercepts a native
 chat dialog.
 
@@ -64,6 +64,13 @@ Preflight YAML records plan depth, tests, Full/Ultra logging, Full/Ultra
 documentation, roadmap linkage, conditional milestone and free-form
 constraints. A selected `plan_profile` is passed to `aif-plan` as its leading
 mode (`fast`, `full` or `ultra`).
+
+## Epic review
+
+The project-owned epic launch adds `continue_epic_review` to its catalog.
+After three rounds with blockers still open, it asks the operator in the task
+chat. Each request belongs to its own attempt. A positive answer permits one
+series. A negative answer ends the Run with its latest findings.
 
 ## aif-implement
 

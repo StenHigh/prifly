@@ -1,34 +1,39 @@
 authoring: prifly-project-workflow/3
 package:
   id: aif:package/classic
-  version: 2.1.0
+  version: 3.5.0
   description: Canonical AI Factory development workflow with bounded plan improvement.
   requires_core_protocol: "1"
   profiles:
     default: fast
     values:
       fast:
+        epic_review_rounds: 1
+        epic_review_followups: 1
         plan_capture:
           kind: exact_file
           path: .ai-factory/PLAN.md
       full:
+        epic_review_rounds: 1
+        epic_review_followups: 1
         plan_capture:
           kind: direct_child_file
           path: .ai-factory/plans
       ultra:
+        epic_review_rounds: 1
+        epic_review_followups: 1
         plan_capture:
           kind: direct_child_tree
           path: .ai-factory/plans
           entrypoint: index.md
-  dependencies: [aif:package/composition-contracts@1.2.0]
+  dependencies: [aif:package/composition-contracts@2.0.0]
   references:
     contract_schema_challenge-findings: aif:schema/challenge-findings@1.0.0
     contract_schema_continue: aif:schema/continue@1.0.0
     contract_schema_feature-enabled: aif:schema/feature-enabled@1.0.0
-    contract_schema_gate-result: aif:schema/gate-result@1.2.0
+    contract_schema_gate-result: aif:schema/gate-result@1.3.0
     contract_schema_implementation: aif:schema/implementation@1.2.0
     contract_schema_round-limit: aif:schema/round-limit@1.1.0
-    contract_schema_task: aif:schema/task@1.1.0
     contract_schema_warmup-handoff: aif:schema/warmup-handoff@1.0.0
     assisted_adapter: core:adapter/assisted-session@1.0.0
     # 4.0.0 admits external_write beside none and workspace_write, with the same
@@ -38,14 +43,14 @@ package:
     local_policy: core:policy/local@4.0.0
     step_result_schema: core:schema/step-result@1.0.0
     step_result_schema_v2: core:schema/step-result@2.0.0
-    workspace_tree_manifest: core:schema/workspace-tree-manifest@1.0.0
     git_diff_schema: core:schema/git-diff@1.0.0
+    workspace_tree_manifest: core:schema/workspace-tree-manifest@1.0.0
 id: aif:workflow/classic
 schema_version: "8"
-version: 2.1.0
+version: 3.5.0
 title: AI Factory classic development workflow
 refs:
-  schema_task: "{{contract_schema_task}}"
+  schema_task: "{{schema_task}}"
   schema_warmup-handoff: "{{contract_schema_warmup-handoff}}"
   schema_plan_manifest: "{{workspace_tree_manifest}}"
   schema_implementation: "{{contract_schema_implementation}}"
@@ -215,6 +220,7 @@ stages:
     on:
       succeeded: commit
       partial: fix-after-review
+      no_work: abandoned
   commit:
     kind: step
     step_ref: step_commit

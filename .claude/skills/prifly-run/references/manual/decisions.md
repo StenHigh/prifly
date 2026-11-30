@@ -49,6 +49,8 @@ Receipt question tool, preselection, timeout и молчание не являю
 "$PRIFLY_BIN" --project "$authority_root" run next "$RUN" --json
 ```
 
+В Full откройте «Результаты и решения» и отправьте форму текущего вопроса. Для задачи эпика ответ доставляет хост через привязанный чат. Прямая команда выше применима к обычным Run.
+
 Для ответа используйте `pending_request_digest` и `run_version` текущего `run decisions`.
 `request_digest` receipt команды — другое значение.
 Сохранённый answer ещё не означает новую delivery. Capacity, stop или resource могут удерживать выполнение.
