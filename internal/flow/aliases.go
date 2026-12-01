@@ -116,7 +116,7 @@ func (r *aliasResolver) workflow(data []byte, format string) ([]byte, Ref, bool,
 	for _, stageID := range keys(stages) {
 		stage, _ := stages[stageID].(map[string]any)
 		field := "workflow_ref"
-		if stage["kind"] == "repeat" {
+		if stage["kind"] == "repeat" || stage["kind"] == OwnerAttemptStage {
 			field = "body_workflow_ref"
 		} else if stage["kind"] != "call" {
 			continue

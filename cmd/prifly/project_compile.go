@@ -987,7 +987,11 @@ func projectFolderWorkflowDefinition(value any) (map[string]any, error) {
 			result[key] = field
 		}
 	}
-	result["authoring"] = "prifly-workflow/1"
+	result["authoring"] = flow.WorkflowAuthoringVersion
+	stages, _ := result["stages"].(map[string]any)
+	if result["schema_version"] == flow.WorkflowRevisionOwnerAttemptVersion || flow.AuthoringUsesOwnerAttempt(stages) {
+		result["authoring"] = flow.WorkflowOwnerAuthoringVersion
+	}
 	return result, nil
 }
 

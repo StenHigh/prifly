@@ -241,6 +241,9 @@ func (e *Engine) RequestDecision(ctx context.Context, request DecisionRequest) (
 	if e.ReadOnly {
 		return local.ApplyResult{}, local.ErrReadOnly
 	}
+	if request.OwnerTarget != nil || request.SchemaVersion == OwnerRequestVersion {
+		return local.ApplyResult{}, fault("decision_request_unsupported", "the controller opens its own requests from accepted outputs")
+	}
 	if (request.SchemaVersion != DecisionRequestVersion && request.SchemaVersion != DecisionRequestTimingVersion) || request.RunID == "" || request.AttemptID == "" || request.EnvelopeDigest == "" || !decisionID.MatchString(request.DecisionID) || request.DefinitionDigest == "" {
 		return local.ApplyResult{}, errors.New("decision request has invalid identity")
 	}
@@ -409,6 +412,9 @@ func (e *Engine) answerDecision(ctx context.Context, answer DecisionAnswer, comm
 		if err != nil {
 			return local.Change{}, err
 		}
+		if r.PendingDecision.OwnerTarget != nil {
+			return r.acceptOwnerAnswer(answer, canonicalValue, observed)
+		}
 		found := false
 		for index := range r.DecisionLedger {
 			record := &r.DecisionLedger[index]
@@ -455,6 +461,12 @@ func pendingAnswerTarget(r *Run, answer DecisionAnswer, canonicalValue json.RawM
 	}
 	if err := ValidateDecisionValue(definition, canonicalValue); err != nil {
 		return DecisionDefinition{}, nil, local.Reject("invalid_decision_answer", err.Error())
+	}
+	if request.OwnerTarget != nil {
+		if !r.openOwnerRequest(request) || r.terminal() || r.cancelRequestedFor(request.OwnerTarget.InvocationID) {
+			return DecisionDefinition{}, nil, fault("decision_conflict", "the controller no longer owns the pending request")
+		}
+		return definition, nil, nil
 	}
 	attempt := r.Attempts[request.AttemptID]
 	if attempt == nil || attempt.Session == nil || (attempt.Session.SchemaVersion != AssistedSessionDecisionVersion && attempt.Session.SchemaVersion != AssistedSessionRoutedVersion && !timedSession(attempt)) || attempt.Session.HostState != sessionWaitingDecision || attempt.EnvelopeDigest != request.EnvelopeDigest {

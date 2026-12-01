@@ -48,6 +48,7 @@ type Plan struct {
 	compilation        *compilation
 	conditionChecked   map[Ref]bool
 	publicationSources map[Ref]PublicationSourceDefinition
+	ownerRepeats       map[string]bool
 	bounds             executionBounds
 }
 
@@ -212,9 +213,9 @@ func compileWorkflow(data []byte, format string, registry Registry, profile stri
 			plan.Branches[id] = branches
 			continue
 		}
-		if stage.Kind == "call" || stage.Kind == "repeat" || stage.Kind == "map" {
+		if stage.Kind == "call" || stage.Kind == "repeat" || stage.Kind == OwnerAttemptStage || stage.Kind == "map" {
 			ref, field := stage.WorkflowRef, "workflow_ref"
-			if stage.Kind == "repeat" || stage.Kind == "map" {
+			if stage.Kind == "repeat" || stage.Kind == OwnerAttemptStage || stage.Kind == "map" {
 				ref, field = stage.BodyWorkflowRef, "body_workflow_ref"
 			}
 			child, err := shared.child(plan, ref, "/definition/stages/"+escapePointer(id)+"/"+field)
@@ -224,7 +225,7 @@ func compileWorkflow(data []byte, format string, registry Registry, profile stri
 			switch stage.Kind {
 			case "call":
 				plan.Calls[id] = child
-			case "repeat":
+			case "repeat", OwnerAttemptStage:
 				plan.Repeats[id] = child
 			default:
 				plan.Maps[id] = child
@@ -345,7 +346,7 @@ func supportedWorkflowProfile(workflow map[string]any, profile string, shared *c
 	for _, id := range keys(stages) {
 		stage := stages[id].(map[string]any)
 		path := "/definition/stages/" + escapePointer(id)
-		if stage["kind"] != "step" && stage["kind"] != "finish" && !(profile == CoreProfile && (stage["kind"] == "choice" || stage["kind"] == "call" || stage["kind"] == "repeat" || stage["kind"] == "parallel" || stage["kind"] == "map" || stage["kind"] == "wait")) {
+		if stage["kind"] != "step" && stage["kind"] != "finish" && !(profile == CoreProfile && (stage["kind"] == "choice" || stage["kind"] == "call" || stage["kind"] == "repeat" || stage["kind"] == OwnerAttemptStage || stage["kind"] == "parallel" || stage["kind"] == "map" || stage["kind"] == "wait")) {
 			return problem("unsupported", path+"/kind", fmt.Sprintf("%s does not support %v", profile, stage["kind"]))
 		}
 		for _, field := range []string{"compensation", "on_error"} {
@@ -414,7 +415,7 @@ func supportedWorkflowProfile(workflow map[string]any, profile string, shared *c
 				bindingPath := path + "/" + field + "/" + escapePointer(port)
 				streamVersion := workflowVersion == "3" || workflowVersion == WorkflowRevisionVerdictVersion || WorkflowRevisionAtLeast(workflowVersion, WorkflowRevisionDecisionVersion)
 				streamBinding := profile == CoreProfile && streamVersion && (binding["from"] == "publication" && stage["kind"] == "call" && field == "input_bindings" || binding["from"] == "subscription" && stage["kind"] == "repeat" && (field == "initial_bindings" || field == "next_bindings"))
-				if !slices.Contains([]any{"workflow_input", "stage_output", "literal"}, binding["from"]) && !(profile == CoreProfile && stage["kind"] == "repeat" && field == "next_bindings" && binding["from"] == "iteration_output") && !streamBinding {
+				if !slices.Contains([]any{"workflow_input", "stage_output", "literal"}, binding["from"]) && !(profile == CoreProfile && (stage["kind"] == "repeat" || stage["kind"] == OwnerAttemptStage) && field == "next_bindings" && binding["from"] == "iteration_output") && !streamBinding {
 					return problem("unsupported", bindingPath+"/from", "binding source is not supported by "+profile)
 				}
 				for _, projection := range []string{"pointer", "projected_schema_ref"} {
@@ -515,10 +516,13 @@ const WorkflowRevisionResumeVersion = "8"
 // WorkflowRevisionDecisionVersion adds scoped runtime decision fields to choices.
 const WorkflowRevisionDecisionVersion = "9"
 
+const WorkflowRevisionOwnerAttemptVersion = "10"
+const OwnerAttemptStage = "owner_attempt"
+
 // verdictRevisions are the revisions the completeness rule applies to, in the
 // order they were introduced. Each answers for the set VerdictsRequiredBy gives
 // it, never for the global list.
-var verdictRevisions = []string{WorkflowRevisionVerdictVersion, WorkflowRevisionRetryVersion, WorkflowRevisionBlockedVersion, WorkflowRevisionContinuationVersion, WorkflowRevisionResumeVersion, WorkflowRevisionDecisionVersion}
+var verdictRevisions = []string{WorkflowRevisionVerdictVersion, WorkflowRevisionRetryVersion, WorkflowRevisionBlockedVersion, WorkflowRevisionContinuationVersion, WorkflowRevisionResumeVersion, WorkflowRevisionDecisionVersion, WorkflowRevisionOwnerAttemptVersion}
 
 // WorkflowRevisionAtLeast answers whether the first revision is the second or
 // newer, by the order they were introduced. A revision this build does not know
@@ -724,7 +728,7 @@ func (p *Plan) pinValueRefs(value any, registry Registry, path string, active ma
 				childContext = stepReference
 			} else if key == "schema_ref" || strings.HasSuffix(key, "_schema_ref") {
 				childContext = schemaReference
-			} else if key == "workflow_ref" && value["kind"] == "call" || key == "body_workflow_ref" && value["kind"] == "repeat" {
+			} else if key == "workflow_ref" && value["kind"] == "call" || key == "body_workflow_ref" && (value["kind"] == "repeat" || value["kind"] == OwnerAttemptStage) {
 				childContext = workflowReference
 			} else if key == "configuration" && (value["format"] == "json" || value["format"] == "blob") {
 				if _, isInput := value["required"].(bool); isInput {

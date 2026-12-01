@@ -153,7 +153,7 @@ func (e *Engine) conditionSource(r Run, p *flow.Plan, invocationID, bodyID strin
 		port = declared.Port
 		if a := r.activationForInvocation(invocationID, ref.StageID); a != nil {
 			input.ProducerActivationID = a.ID
-			if a.Kind == "call" || a.Kind == "repeat" {
+			if a.Kind == "call" || a.Kind == "repeat" || a.Kind == flow.OwnerAttemptStage {
 				child := r.currentBody(a)
 				if child == nil {
 					if a.Status != "failed" {

@@ -65,6 +65,11 @@ func (r Run) currentBody(a *Activation) *Invocation {
 		return nil
 	}
 	switch a.Kind {
+	case flow.OwnerAttemptStage:
+		if a.Owner == nil {
+			return nil
+		}
+		return r.Invocations[a.Owner.BodyID]
 	case "repeat":
 		return r.currentBodyForRepeat(a.ID)
 	case "parallel", "map":

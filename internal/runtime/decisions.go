@@ -71,15 +71,18 @@ type DecisionCatalog struct {
 
 // DecisionRecord explains what happened to one definition in one Run.
 type DecisionRecord struct {
-	SchemaVersion    string          `json:"schema_version"`
-	DefinitionID     string          `json:"definition_id"`
-	DefinitionDigest string          `json:"definition_digest"`
-	AttemptID        string          `json:"attempt_id,omitempty"`
-	Status           string          `json:"status"`
-	Source           string          `json:"source"`
-	Value            json.RawMessage `json:"value,omitempty"`
-	Observed         *Observation    `json:"observed,omitempty"`
-	ClosureReason    string          `json:"closure_reason,omitempty"`
+	OwnerTarget         *OwnerAttemptTarget `json:"owner_target,omitempty"`
+	RequestDigest       string              `json:"request_digest,omitempty"`
+	AuthorizedAttemptID string              `json:"authorized_attempt_id,omitempty"`
+	SchemaVersion       string              `json:"schema_version"`
+	DefinitionID        string              `json:"definition_id"`
+	DefinitionDigest    string              `json:"definition_digest"`
+	AttemptID           string              `json:"attempt_id,omitempty"`
+	Status              string              `json:"status"`
+	Source              string              `json:"source"`
+	Value               json.RawMessage     `json:"value,omitempty"`
+	Observed            *Observation        `json:"observed,omitempty"`
+	ClosureReason       string              `json:"closure_reason,omitempty"`
 	// Requested is when an attempt asked this runtime decision, kept on its
 	// record in a Run sealed at 41 so the wait for the answer is measured.
 	Requested *Observation `json:"requested,omitempty"`
@@ -98,14 +101,15 @@ type DecisionSheet struct {
 // DecisionRequest is emitted by an executor that supports the universal
 // Decision Bridge. It names exactly one declared runtime decision.
 type DecisionRequest struct {
-	SchemaVersion      string `json:"schema_version"`
-	RunID              string `json:"run_id"`
-	AttemptID          string `json:"attempt_id"`
-	EnvelopeDigest     string `json:"envelope_digest"`
-	DecisionID         string `json:"decision_id"`
-	DefinitionDigest   string `json:"definition_digest"`
-	ExpectedRunVersion int64  `json:"expected_run_version"`
-	YieldExecution     bool   `json:"yield_execution,omitempty"`
+	OwnerTarget        *OwnerAttemptTarget `json:"owner_target,omitempty"`
+	SchemaVersion      string              `json:"schema_version"`
+	RunID              string              `json:"run_id"`
+	AttemptID          string              `json:"attempt_id,omitempty"`
+	EnvelopeDigest     string              `json:"envelope_digest,omitempty"`
+	DecisionID         string              `json:"decision_id"`
+	DefinitionDigest   string              `json:"definition_digest"`
+	ExpectedRunVersion int64               `json:"expected_run_version"`
+	YieldExecution     bool                `json:"yield_execution,omitempty"`
 }
 
 // DecisionAnswer is the typed answer to one current DecisionRequest.

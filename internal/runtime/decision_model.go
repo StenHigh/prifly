@@ -1,6 +1,10 @@
 package runtime
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/stenhigh/prifly/internal/local"
+)
 
 func isDecisionState(version string) bool { return atLeast(version, CoreDecisionStateVersion) }
 
@@ -27,8 +31,23 @@ func decisionInvariant(r Run) error {
 		return err
 	}
 	pending := 0
-	for _, record := range r.DecisionLedger {
+	for i, record := range r.DecisionLedger {
 		definition, exists := decisionDefinition(r.DecisionCatalog, record.DefinitionID)
+		if record.SchemaVersion == OwnerRecordVersion {
+			if !exists || record.OwnerTarget == nil || record.OwnerTarget.RecordNumber != i+1 {
+				return local.ErrIntegrity
+			}
+			if err := validateOwnerRecord(r, record, definition); err != nil {
+				return err
+			}
+			if record.Status == "pending" {
+				pending++
+			}
+			continue
+		}
+		if record.OwnerTarget != nil || record.AuthorizedAttemptID != "" || record.RequestDigest != "" {
+			return local.ErrIntegrity
+		}
 		timedRecord := record.SchemaVersion == DecisionRecordTimingVersion
 		if !exists || (record.SchemaVersion != DecisionRecordVersion && !timedRecord) || record.DefinitionDigest == "" || record.Status == "" || record.Source == "" {
 			return errors.New("decision invariant: ledger record is invalid")
@@ -68,6 +87,15 @@ func decisionInvariant(r Run) error {
 		return nil
 	}
 	request := r.PendingDecision
+	if request.OwnerTarget != nil && request.SchemaVersion != OwnerRequestVersion {
+		return local.ErrIntegrity
+	}
+	if request.SchemaVersion == OwnerRequestVersion {
+		if pending != 1 || !r.openOwnerRequest(request) {
+			return errors.New("decision invariant: owner request has no pending controller")
+		}
+		return nil
+	}
 	timedRequest := request.SchemaVersion == DecisionRequestTimingVersion
 	if pending != 1 || (request.SchemaVersion != DecisionRequestVersion && !timedRequest) || timedRequest != request.YieldExecution {
 		return errors.New("decision invariant: pending request does not match ledger")

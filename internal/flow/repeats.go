@@ -276,7 +276,7 @@ func (p *Plan) checkRepeatFieldRef(ref FieldRef, body *Plan, available map[outpu
 // repeatCost excludes the controller's initial activation (charged by the
 // caller). Each prior body and its post-body decision is counted once, followed
 // by the selected last body and decision. No compiler work scales with n.
-func (p *Plan) repeatCost(stage Stage, body *Plan, route, outcome string) (executionCost, error) {
+func (p *Plan) repeatCost(id string, stage Stage, body *Plan, route, outcome string) (executionCost, error) {
 	continuing := executionCost{}
 	for _, outcome := range stage.ContinueOn {
 		cost, exists := body.bounds.outcomes[outcome]
@@ -288,6 +288,12 @@ func (p *Plan) repeatCost(stage Stage, body *Plan, route, outcome string) (execu
 	priorBody, err := p.addCost(continuing, executionCost{transitions: 1})
 	if err != nil {
 		return executionCost{}, err
+	}
+	// At an owner boundary the first body and its exits must fit without
+	// consent. Further automatic iterations reserve a bounded amount before
+	// admission, in every enclosing invocation.
+	if p.ownerRepeats[id] {
+		stage.MaxIterations = 1
 	}
 	prior := executionCost{
 		steps:       saturatedProduct(priorBody.steps, stage.MaxIterations-1, p.Workflow.Limits.MaxStepInstances),
@@ -317,4 +323,20 @@ func saturatedProduct(value, count, limit int64) int64 {
 		return limit + 1
 	}
 	return value * count
+}
+
+// OwnerRepeatCost returns the reservation for an extra automatic iteration
+// and its routing transition. The ordinary compiled prefix already covers
+// one body and every declared exit.
+func (p *Plan) OwnerRepeatCost(id string) (steps, transitions int64, ok bool) {
+	if !p.ownerRepeats[id] {
+		return 0, 0, false
+	}
+	body := p.Repeats[id]
+	return body.bounds.prefix.steps, body.bounds.prefix.transitions + 1, true
+}
+
+// AutomaticHeadroom is the budget left after reserving the compiled base path.
+func (p *Plan) AutomaticHeadroom() (steps, transitions int64) {
+	return p.Workflow.Limits.MaxStepInstances - p.bounds.prefix.steps, p.Workflow.Limits.MaxControlTransitions - p.bounds.prefix.transitions
 }

@@ -19,11 +19,11 @@ import (
 )
 
 type personalNotice struct {
-	Kind, Source, Authority, Run, Detail, Attempt, Check, Decision, Digest, RequestDigest, Delivery string
-	Record                                                                                          int
-	Seq, Cut                                                                                        int64
-	At, QueuedAt, Next                                                                              time.Time
-	Tries                                                                                           int
+	Kind, Source, Authority, Run, Detail, Attempt, Activation, Check, Decision, Digest, RequestDigest, Delivery string
+	Record                                                                                                      int
+	Seq, Cut                                                                                                    int64
+	At, QueuedAt, Next                                                                                          time.Time
+	Tries                                                                                                       int
 }
 
 func (n personalNotice) key() string {
@@ -39,7 +39,11 @@ func (n personalNotice) route() string {
 	case "question":
 		p.Set("tab", "facts")
 		p.Set("decision", n.Decision)
-		p.Set("decision_attempt", n.Attempt)
+		if n.Activation != "" {
+			p.Set("decision_activation", n.Activation)
+		} else {
+			p.Set("decision_attempt", n.Attempt)
+		}
 		p.Set("decision_digest", n.Digest)
 		if n.Record > 0 {
 			p.Set("decision_record", strconv.Itoa(n.Record))
@@ -93,6 +97,20 @@ func waitDelivery(a *prifly.Attempt) string {
 func (n personalNotice) questionRecord(v prifly.MonitorRunView) int {
 	q := v.Run.PendingDecision
 	if q == nil || v.AnswerQueued || q.DecisionID != n.Decision || q.AttemptID != n.Attempt || q.DefinitionDigest != n.Digest || (n.RequestDigest != "" && n.RequestDigest != v.PendingRequestDigest) {
+		return 0
+	}
+	if q.OwnerTarget != nil {
+		t := q.OwnerTarget
+		if n.Activation != t.ActivationID || n.RequestDigest == "" || t.RecordNumber < 1 || t.RecordNumber > len(v.Run.DecisionLedger) || (n.Record != 0 && n.Record != t.RecordNumber) {
+			return 0
+		}
+		record := v.Run.DecisionLedger[t.RecordNumber-1]
+		if record.Status != "pending" || record.OwnerTarget == nil || *record.OwnerTarget != *t || record.RequestDigest != n.RequestDigest {
+			return 0
+		}
+		return t.RecordNumber
+	}
+	if n.Activation != "" {
 		return 0
 	}
 	index, matches := 0, 0
@@ -161,6 +179,9 @@ func eventNotices(ctx context.Context, engine *prifly.Engine, row monitorRun, au
 				if kind == "decision.requested" {
 					n.Kind = "question"
 					n.Attempt = p.Request.AttemptID
+					if p.Request.OwnerTarget != nil {
+						n.Activation = p.Request.OwnerTarget.ActivationID
+					}
 					n.Decision = p.Request.DecisionID
 					n.Digest = p.Request.DefinitionDigest
 					n.RequestDigest = p.RequestDigest

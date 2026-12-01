@@ -506,11 +506,16 @@ function reasonText(reason){
  return reason.text || 'Причина не установлена по текущим данным';
 }
 function matchesDecision(record,identity){
- return record?.definition_id===identity.decision && record.attempt_id===identity.decision_attempt && record.definition_digest===identity.decision_digest;
+ if(!record || record.definition_id!==identity.decision || record.definition_digest!==identity.decision_digest)return false;
+ if(identity.decision_activation)return !identity.decision_attempt && record.owner_target?.stage_activation_id===identity.decision_activation && !!identity.decision_record;
+ return !record.owner_target && record.attempt_id===identity.decision_attempt;
 }
 function exactDecision(run,identity){
  const {decision,decision_attempt,decision_digest}=identity;
- if(!decision || !decision_attempt || !decision_digest || !run.attempts?.[decision_attempt])return null;
+ if(!decision || !decision_digest)return null;
+ if(identity.decision_activation){
+  if(decision_attempt || !run.activations?.[identity.decision_activation] || !identity.decision_record)return null;
+ }else if(!decision_attempt || !run.attempts?.[decision_attempt])return null;
  const ledger=run.decision_ledger||[];
  if(identity.decision_record!=null){
   if(!/^[1-9]\d*$/.test(identity.decision_record))return null;
@@ -525,7 +530,13 @@ function exactDecision(run,identity){
 function pendingDecisionTarget(run){
  const pending=run.pending_decision;
  if(!pending)return null;
- const identity={decision:pending.decision_id,decision_attempt:pending.attempt_id,decision_digest:pending.definition_digest};
+ const identity={decision:pending.decision_id,decision_digest:pending.definition_digest};
+ if(pending.owner_target){
+  identity.decision_activation=pending.owner_target.stage_activation_id;
+  identity.decision_record=String(pending.owner_target.record_number);
+  return exactDecision(run,identity)?.status==='pending'?identity:null;
+ }
+ identity.decision_attempt=pending.attempt_id;
  const ledger=run.decision_ledger||[];
  const index=ledger.findIndex(r=>r.status==='pending' && matchesDecision(r,identity));
  if(index<0)return null;
@@ -533,17 +544,17 @@ function pendingDecisionTarget(run){
  return exactDecision(run,identity)?.status==='pending'?identity:null;
 }
 function decisionRoute(params){
- const keys=['decision','decision_attempt','decision_digest','decision_record'];
+ const keys=['decision','decision_attempt','decision_activation','decision_digest','decision_record'];
  return keys.some(key=>params.has(key))?Object.fromEntries(keys.map(key=>[key,params.get(key)])):null;
 }
 function questionNotice(run,source,attemptID){
  const question=pendingDecisionTarget(run);
  if(!question || (attemptID && question.decision_attempt!==attemptID))return '';
- const attempt=run.attempts[question.decision_attempt];
- const stage=run.activations?.[attempt.stage_activation_id]?.stage_id;
+ const activation=question.decision_activation || run.attempts?.[question.decision_attempt]?.stage_activation_id;
+ const stage=run.activations?.[activation]?.stage_id;
  const title=catalogDecision(run,question.decision)?.title || question.decision;
  const href=reasonLink(source,run.id,{action:'facts',question});
- return `<div class="question-notice"><span><b>Нужен ответ${stage?' · '+esc(stage):''}</b> ${esc(title)}</span><a href="${esc(href)}" data-focus="question:${esc(question.decision_attempt)}">Открыть вопрос</a></div>`;
+ return `<div class="question-notice"><span><b>Нужен ответ${stage?' · '+esc(stage):''}</b> ${esc(title)}</span><a href="${esc(href)}" data-focus="question:${esc(question.decision_activation || question.decision_attempt)}">Открыть вопрос</a></div>`;
 }
 function decisionDetailsHTML(run,requested,historical=false,epic=false){
  const identity=requested || pendingDecisionTarget(run);
@@ -557,7 +568,9 @@ function decisionDetailsHTML(run,requested,historical=false,epic=false){
  const channel=record.status==='pending'
   ? (historical?'Это сохранённый вопрос. Проверьте текущий Run перед ответом.':epic?'Выберите ответ ниже или ответьте в привязанном чате задачи. Pri-Fly примет ответ после подтверждения хоста.':'Ответьте ниже или через команду prifly run decision … answer.')
   : '';
- return `<section class="decision-target" id="decision-target" tabindex="-1"><h4>${esc(definition?.title || record.definition_id)}</h4><p><strong>${status}</strong>${answer?' · '+esc(answer):''}</p>${definition?.description?`<p>${esc(definition.description)}</p>`:''}${choices.length?`<p>Варианты ответа</p><ul>${choices.map(choice=>`<li>${esc(choice.title)}</li>`).join('')}</ul>`:''}${channel?`<p class="muted">${esc(channel)}</p>`:''}</section>`;
+ const target=record.owner_target;
+ const ownerDetails=target?`<p>Действие · ${esc(target.action_ref.id)}</p><p>Результат · <code>${esc(target.target_label || target.target_ref.digest)}</code></p><p>Отчёт · <code>${esc(target.report_ref.digest)}</code></p>`:'';
+ return `<section class="decision-target" id="decision-target" tabindex="-1"><h4>${esc(definition?.title || record.definition_id)}</h4><p><strong>${status}</strong>${answer?' · '+esc(answer):''}</p>${definition?.description?`<p>${esc(definition.description)}</p>`:''}${ownerDetails}${choices.length?`<p>Варианты ответа</p><ul>${choices.map(choice=>`<li>${esc(choice.title)}</li>`).join('')}</ul>`:''}${channel?`<p class="muted">${esc(channel)}</p>`:''}</section>`;
 }
 function diagnosticBelongs(run,attempt,diagnostic){
  return attempt && diagnostic.attempt_id===attempt.id &&
@@ -646,7 +659,7 @@ function detailReasons(run,capacity){
  if(run.pending_decision){
   const pending=run.pending_decision, question=pendingDecisionTarget(run);
   const title=catalogDecision(run,pending.decision_id)?.title || pending.decision_id;
-  const scope=run.activations?.[run.attempts?.[pending.attempt_id]?.stage_activation_id]?.stage_id || '';
+  const scope=run.activations?.[pending.owner_target?.stage_activation_id || run.attempts?.[pending.attempt_id]?.stage_activation_id]?.stage_id || '';
   add('decision','Ожидается ответ: '+title,'facts',scope,question?{question}:{});
  }
  for(const attempt of values(run.attempts).filter(a=>!a.settled)){
@@ -1777,7 +1790,11 @@ $('run-answer').onsubmit=async event=>{
    status.textContent=result.queued?'Ответ ожидает подтверждения хоста.':'Pri-Fly принял ответ.';
   }
  }catch{
-  if(answerKey===key)status.textContent='Связь прервана. Проверьте состояние вопроса перед повторной отправкой.';
+  if(answerKey===key){
+   status.textContent='Связь прервана. Проверяю, принял ли Pri-Fly ответ…';
+   const refreshed=await refreshDetail(generation);
+   if(answerKey===key && !state.answer_queued)status.textContent=!refreshed?'Связь прервана. Состояние вопроса пока недоступно.':'Вопрос ещё открыт. Можно повторить отправку.';
+  }
  }finally{
   if(sendingKey===key)sendingKey='';
   if(answerKey===key){renderChatControls();schedule();}
@@ -2344,6 +2361,7 @@ async function refreshDetail(g){
  });
  if(personalView.enabled('journal') && tab==='overview' && recentKey!==JSON.stringify([source,selected,state.event_sequence]))readDetailPart('journal',g,signal=>refreshRecent(g,signal));
  if(tab==='journal')readDetailPart('journal',g,signal=>refreshEvents(g,signal));
+ return true;
 }
 function schedule(){
  if(document.hidden)return;
@@ -2412,7 +2430,7 @@ $('detail').addEventListener('click',e=>{
 });
 function openTab(name){
  const h=route();h.set('tab',name);h.delete('focus');h.delete('event');
- for(const key of ['decision','decision_attempt','decision_digest','decision_record'])h.delete(key);
+ for(const key of ['decision','decision_attempt','decision_activation','decision_digest','decision_record'])h.delete(key);
  goTo('#'+h);
 }
 for(const button of document.querySelectorAll('.tabs button[data-tab]'))button.onclick=()=>openTab(button.dataset.tab);

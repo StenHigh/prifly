@@ -32,6 +32,16 @@ func (e *Engine) load(ctx context.Context, id string) (Run, local.ReadView, erro
 	return r, v, err
 }
 
+// liveRun is the current control observation for an executing process. An
+// observation needs neither the event cursor nor an older journal snapshot.
+func (e *Engine) liveRun(ctx context.Context, id string) (Run, error) {
+	snapshot, err := e.Store.CurrentSnapshot(ctx, id)
+	if err != nil {
+		return Run{}, err
+	}
+	return e.decodeSnapshot(snapshot)
+}
+
 func (e *Engine) decodeSnapshot(snapshot local.Snapshot) (Run, error) {
 	var r Run
 	if err := decodeState(snapshot.Data, &r); err != nil {
@@ -688,6 +698,9 @@ func nextKind(r Run) (string, string) {
 		return "publication_checks", r.PendingArtifactPublication.ID
 	}
 	if r.PendingDecision != nil {
+		if target := r.PendingDecision.OwnerTarget; target != nil && !r.cancelRequestedFor(target.InvocationID) {
+			return "waiting_decision", r.PendingDecision.DecisionID
+		}
 		attempt := r.Attempts[r.PendingDecision.AttemptID]
 		// A mixed Run does not upgrade a legacy session's waiting contract.
 		if attempt != nil && !timedSession(attempt) && r.Activations[attempt.ActivationID] != nil && !r.cancelRequestedFor(r.Activations[attempt.ActivationID].InvocationID) {

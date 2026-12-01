@@ -5,6 +5,17 @@ import "strings"
 // Historical templates remain frozen in project.go. This entry point loads
 // only the shared host protocol; uncommon procedures live in delivered pages.
 func projectRunnerSkill(host projectHost) string {
+	const nextRule = "Never send a raw native question"
+	return strings.Replace(projectRunnerSkillBeforeOwnerAttempts(host), nextRule, projectRunnerOwnerAttemptInstructions+nextRule, 1)
+}
+
+const projectRunnerOwnerAttemptInstructions = `For a controller request (decision-request/3), show owner_target.action_ref,
+target_ref, report_ref and target_label when present. After an interrupted reply,
+read the exact ledger entry. An answered entry needs no second submission.
+A fresh target requires a fresh answer and its own pending request digest.
+`
+
+func projectRunnerSkillBeforeOwnerAttempts(host projectHost) string {
 	return strings.NewReplacer("{{host}}", host.ID, "{{question_tool}}", questionToolForRunner(host)).Replace(projectRunnerHandbookSkill)
 }
 

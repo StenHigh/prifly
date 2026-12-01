@@ -311,3 +311,22 @@ stages:
     outcome: rejected
     output_bindings: {}
     description: Terminal declared rejection.
+
+# Owner-authorized continuation (prifly-workflow/2, WorkflowRevision 10).
+# Example stage in a workflow whose automatic round returns implementation and gate.
+# The declared runtime decision has boolean allow/stop choices. The body starts
+# with review, which receives the exact implementation. It returns partial with
+# a repaired implementation and gate, or succeeded with the reviewed implementation.
+#  owner_reviews:
+#    kind: owner_attempt
+#    decision_id: review_repaired_commit
+#    body_workflow_ref: owner_review
+#    action_stage: review
+#    target_input: implementation
+#    target_pointer: /head_commit
+#    report_input: previous_gate
+#    initial_bindings: {implementation: $stages.round.implementation, previous_gate: $stages.round.gate}
+#    next_bindings: {implementation: $iteration.implementation, previous_gate: $iteration.gate}
+#    continue_on: [partial]
+#    on_complete: {succeeded: passed}
+#    on_stop: stopped

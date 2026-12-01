@@ -13,7 +13,7 @@ func ReferenceYAMLJSONBytes(data []byte) ([]byte, error) {
 		switch object["authoring"] {
 		case StepAuthoringVersion, StepSessionAuthoringVersion:
 			value, err = lowerStepAuthoring(object)
-		case WorkflowAuthoringVersion:
+		case WorkflowAuthoringVersion, WorkflowOwnerAuthoringVersion:
 			value, err = lowerWorkflowAuthoring(object)
 		default:
 			if _, marked := object["authoring"]; marked {

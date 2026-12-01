@@ -99,6 +99,12 @@ type Stage struct {
 	InputBindings   map[string]Binding `json:"input_bindings,omitempty"`
 	InitialBindings map[string]Binding `json:"initial_bindings,omitempty"`
 	NextBindings    map[string]Binding `json:"next_bindings,omitempty"`
+	DecisionID      string             `json:"decision_id,omitempty"`
+	ActionStage     string             `json:"action_stage,omitempty"`
+	TargetPointer   string             `json:"target_pointer,omitempty"`
+	TargetInput     string             `json:"target_input,omitempty"`
+	ReportInput     string             `json:"report_input,omitempty"`
+	OnStop          string             `json:"on_stop,omitempty"`
 	ContinueOn      []string           `json:"continue_on,omitempty"`
 	Until           Predicate          `json:"until,omitempty"`
 	MaxIterations   int64              `json:"max_iterations,omitempty"`
@@ -221,6 +227,17 @@ func (s Stage) MarshalJSON() ([]byte, error) {
 		}
 	case "call":
 		value["workflow_ref"], value["input_bindings"], value["on"] = s.WorkflowRef, s.InputBindings, s.On
+		if s.OnError != "" {
+			value["on_error"] = s.OnError
+		}
+	case OwnerAttemptStage:
+		value["decision_id"], value["action_stage"] = s.DecisionID, s.ActionStage
+		value["target_input"], value["report_input"] = s.TargetInput, s.ReportInput
+		if s.TargetPointer != "" {
+			value["target_pointer"] = s.TargetPointer
+		}
+		value["body_workflow_ref"], value["initial_bindings"], value["next_bindings"] = s.BodyWorkflowRef, s.InitialBindings, s.NextBindings
+		value["continue_on"], value["on_complete"], value["on_stop"] = s.ContinueOn, s.OnComplete, s.OnStop
 		if s.OnError != "" {
 			value["on_error"] = s.OnError
 		}

@@ -1,6 +1,9 @@
 package flow
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 type definitionIdentity struct{ id, version string }
 
@@ -92,6 +95,19 @@ func (p *Plan) StageOutputs(stageID string) map[string]OutputPort {
 	switch stage.Kind {
 	case "step":
 		return p.Steps[stageID].Outputs
+	case OwnerAttemptStage:
+		body := p.BodyPlan(stageID)
+		if body == nil {
+			return nil
+		}
+		outputs := maps.Clone(body.Workflow.Outputs)
+		if outputs == nil {
+			outputs = map[string]OutputPort{}
+		}
+		for port, input := range map[string]string{OwnerTargetPort: stage.TargetInput, OwnerReportPort: stage.ReportInput} {
+			outputs[port] = OutputPort{Port: body.Workflow.Inputs[input].Port, RequiredFor: []string{"on_stop"}}
+		}
+		return outputs
 	case "call", "repeat":
 		if child := p.BodyPlan(stageID); child != nil {
 			return child.Workflow.Outputs
@@ -164,7 +180,7 @@ func (p *Plan) BodyPlan(stageID string) *Plan {
 	switch p.Workflow.Definition.Stages[stageID].Kind {
 	case "call":
 		return p.Calls[stageID]
-	case "repeat":
+	case "repeat", OwnerAttemptStage:
 		return p.Repeats[stageID]
 	}
 	return nil

@@ -483,6 +483,18 @@ assert.equal(exactDecision(questionRun,{...questionIdentity,decision_record:'3'}
 assert.equal(pendingDecisionTarget(questionRun)?.decision_record,'3');
 assert.match(decisionDetailsHTML(questionRun,{...questionIdentity,decision_record:'2'}),/Ответ записан.*Yes &lt;x&gt;/s);
 assert.match(decisionDetailsHTML(questionRun,{...questionIdentity,decision_record:'3'}),/Ожидается ответ/);
+const ownerDigest='sha256:current';
+const controllerTarget={stage_activation_id:'activation:owner',record_number:2,action_ref:{id:'review'},target_ref:{digest:'target'},target_label:'c'.repeat(40),report_ref:{digest:'report'}};
+const ownerRecord={definition_id:questionIdentity.decision,definition_digest:ownerDigest,status:'pending',owner_target:controllerTarget};
+const oldOwnerRecord={...ownerRecord,status:'answered',value:true,owner_target:{...controllerTarget,record_number:1,target_label:'b'.repeat(40)}};
+const ownerRun={...questionRun,attempts:{},activations:{'activation:owner':{stage_id:'owner'}},pending_decision:{decision_id:ownerRecord.definition_id,definition_digest:ownerDigest,owner_target:controllerTarget},decision_ledger:[oldOwnerRecord,ownerRecord]};
+const ownerIdentity=pendingDecisionTarget(ownerRun);
+assert.equal(ownerIdentity.decision_activation,'activation:owner');
+assert.equal(ownerIdentity.decision_record,'2');
+assert.equal(exactDecision(ownerRun,ownerIdentity),ownerRecord);
+assert.equal(exactDecision(ownerRun,{...ownerIdentity,decision_record:'1'}),oldOwnerRecord);
+assert.equal(exactDecision(ownerRun,{...ownerIdentity,decision_attempt:'attempt:a'}),null);
+assert.match(decisionDetailsHTML(ownerRun,ownerIdentity),new RegExp(controllerTarget.target_label));
 const currentQuestion=runStatus({source:'one',run_id:'catalog',branch_outcomes:[{run_id:'test',status:'running',run_count:1,rounds:3,used_rounds:3,limit:3,reason:{code:'decision',text:'Continue <x>',action:'facts',question:pendingDecisionTarget(questionRun)}}]});
 const exactQuestion=/Нужен ответ.*Использованы 3 из 3 раундов.*Continue &lt;x&gt;.*decision_record=3.*Ответить/s;
 assert.match(currentQuestion,exactQuestion);

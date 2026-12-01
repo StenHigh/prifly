@@ -122,6 +122,10 @@ uses exact Attempt/envelope/decision ID/current Run version. For session/6+,
 write no more files and submit no result until a fresh handoff. Read run decisions;
 answer only an unanswered pending question with pending_request_digest and its
 current version. A saved answer is not resumed work: drive, next, then fresh task.
+For a controller request (decision-request/3), show owner_target.action_ref,
+target_ref, report_ref and target_label when present. After an interrupted reply,
+read the exact ledger entry. An answered entry needs no second submission.
+A fresh target requires a fresh answer and its own pending request digest.
 Never send a raw native question as a declared decision without adapter mapping.
 For an undeclared question follow applicable pinned instructions and actual
 owner answers; stop the dependent task if none settles it. Do not choose a hidden

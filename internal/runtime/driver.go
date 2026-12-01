@@ -290,6 +290,10 @@ func (e *Engine) Drive(ctx context.Context, runID string, options ...DriveOption
 				if err != nil {
 					return err
 				}
+			case flow.OwnerAttemptStage:
+				if err := e.driveOwnerAttempt(ctx, r, v, p, a); err != nil {
+					return err
+				}
 			case "repeat":
 				if a.Status == "ready" {
 					err = e.enterRepeat(ctx, r, v, p, a)
@@ -756,6 +760,9 @@ func (e *Engine) admit(ctx context.Context, r Run, v local.ReadView, p *flow.Pla
 				return local.Change{}, err
 			}
 		}
+		if err := r.bindOwnerAttempt(a, attemptID); err != nil {
+			return local.Change{}, err
+		}
 		stepState.AttemptIDs = append(stepState.AttemptIDs, attemptID)
 		// Attempts accumulate: another scope's running work is not this one's,
 		// and replacing the set would silently drop an admitted attempt.
@@ -818,7 +825,7 @@ func (e *Engine) failPreparation(ctx context.Context, loaded Run, view local.Rea
 				return local.Change{}, local.Reject("stage_conflict", "preparation failure cannot settle an admitted attempt")
 			}
 			step.Status, step.Settled = "failed", &obs
-		} else if (a.Kind == "finish" || a.Kind == "call" || a.Kind == "repeat" || a.Kind == "wait" || fanOut(a.Kind)) && a.StepID == "" {
+		} else if (a.Kind == "finish" || a.Kind == "call" || a.Kind == "repeat" || a.Kind == flow.OwnerAttemptStage || a.Kind == "wait" || fanOut(a.Kind)) && a.StepID == "" {
 			category = "workflow"
 		} else {
 			return local.Change{}, local.Reject("stage_conflict", "unsupported preparation activation")
@@ -1107,7 +1114,7 @@ func (e *Engine) executePending(ctx context.Context, r Run, v local.ReadView, a 
 		return err
 	}
 	var remaining time.Duration
-	_, err = e.apply(ctx, e.owner, newID("command"), r.ID, "attempt.dispatching", map[string]any{"attempt_id": a.ID}, &v.Snapshot.Version, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
+	dispatch, err := e.apply(ctx, e.owner, newID("command"), r.ID, "attempt.dispatching", map[string]any{"attempt_id": a.ID}, &v.Snapshot.Version, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		current := r.Attempts[a.ID]
 		if current == nil || current.Dispatch != nil || current.Status != "pending" || r.admissionsBlockedFor(activation.InvocationID) || r.cancelRequestedFor(activation.InvocationID) {
 			return local.Change{}, local.Reject("dispatch_blocked", "attempt changed or is restricted")
@@ -1167,7 +1174,9 @@ func (e *Engine) executePending(ctx context.Context, r Run, v local.ReadView, a 
 		defer timer.Stop()
 		ticker := time.NewTicker(watchInterval)
 		defer ticker.Stop()
-		version, sequence := int64(0), int64(0)
+		// The dispatch transaction just checked cancellation for this scope.
+		// Read the full state only when a subsequent observation advances it.
+		version, sequence := dispatch.Receipt.Version, dispatch.Receipt.EventSeq
 		for {
 			select {
 			case <-watchDone:
@@ -1200,7 +1209,7 @@ func (e *Engine) executePending(ctx context.Context, r Run, v local.ReadView, a 
 				if err == nil && (currentVersion != version || currentSequence != sequence) {
 					version, sequence = currentVersion, currentSequence
 					var current Run
-					current, _, err = e.load(readCtx, r.ID)
+					current, err = e.liveRun(readCtx, r.ID)
 					if err == nil && current.cancelRequestedFor(activation.InvocationID) {
 						readCancel()
 						cancel(context.Canceled)
@@ -1251,7 +1260,7 @@ func (e *Engine) executePending(ctx context.Context, r Run, v local.ReadView, a 
 	outcome, runErr := local.RunProcess(processCtx, local.ProcessSpec{Executable: executor.Config.Executable, ExecutableDigest: executor.ExecutableDigest, Args: executor.Config.Args, Dir: a.Workspace, Env: env, Envelope: a.Envelope, MaxRuntime: remaining, GracePeriod: time.Duration(executor.Config.GraceMS) * time.Millisecond, KillWait: 2 * time.Second, MaxStdoutBytes: programOutputLimit(executor.Config), MaxStderrBytes: programOutputLimit(executor.Config), MaxResultBytes: 1 << 20, Output: liveOutput, BeforeStart: func() error {
 		readCtx, readCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer readCancel()
-		current, _, err := e.load(readCtx, r.ID)
+		current, err := e.liveRun(readCtx, r.ID)
 		if err != nil {
 			return err
 		}
@@ -2148,6 +2157,14 @@ func (e *Engine) finishCancellation(ctx context.Context, runID, invocationID str
 	_, err := e.apply(ctx, e.owner, newID("command"), runID, "run.finished", map[string]any{"kind": "cancel"}, nil, local.CommandGuarded, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		if !r.cancelRequestedFor(invocationID) || len(r.Active) > 0 || r.ActiveCheckID != "" || r.HasUnresolvedEffects {
 			return local.Change{}, local.Reject("unsettled", "active obligations prevent cancellation")
+		}
+		if req := r.PendingDecision; req != nil && req.OwnerTarget != nil && r.withinInvocation(req.OwnerTarget.InvocationID, invocationID) {
+			if !r.openOwnerRequest(req) {
+				return local.Change{}, local.ErrIntegrity
+			}
+			rec := &r.DecisionLedger[req.OwnerTarget.RecordNumber-1]
+			rec.Status, rec.Observed = "cancelled", &obs
+			r.PendingDecision = nil
 		}
 		if pending := r.PendingAcceptance; pending != nil && r.withinInvocation(pending.InvocationID, invocationID) {
 			r.PendingAcceptance = nil
