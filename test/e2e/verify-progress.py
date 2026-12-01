@@ -8,7 +8,7 @@ reports a phase and then fails while printing "pass": the failure stays the
 outcome and the phase is only the program's last word. Nothing here is specific
 to tests or to any project.
 
-Requires an explicitly built binary. Keeps its temporary project for inspection.
+Requires an explicitly built binary. Pass --target to keep the project for inspection.
 """
 
 import argparse
@@ -19,6 +19,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from fixture_environment import cli_environment, scratch_root
 
 WAIT_SECONDS = 20
 
@@ -31,7 +33,7 @@ def main():
     parser.add_argument("--target", type=Path, help="absent or empty directory; otherwise a new temporary directory")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
-    root = (args.target or Path(tempfile.mkdtemp(prefix="prifly-progress-", dir="/tmp"))).resolve()
+    root = (args.target or Path(tempfile.mkdtemp(prefix="prifly-progress-", dir=scratch_root()))).resolve()
     if root.exists() and (not root.is_dir() or any(root.iterdir())):
         parser.error("target must be absent or empty; no existing project files were changed")
     report = {"binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "root": str(root)}
@@ -67,13 +69,13 @@ printf '{{"schema_version":"program-progress/1","phase":"baseline","message":"co
     settings_path.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
 
     def cli(*arguments):
-        command = subprocess.run([str(binary), "--project", str(target), "--json", *arguments], capture_output=True, text=True, timeout=60)
+        command = subprocess.run([str(binary), "--project", str(target), "--json", *arguments], env=cli_environment(), capture_output=True, text=True, timeout=60)
         assert command.returncode == 0, f"CLI {arguments[:2]} exited {command.returncode}: {command.stderr[:400]}"
         return json.loads(command.stdout.strip().splitlines()[-1])
 
     driver = subprocess.Popen([str(binary), "--project", str(target), "--json", "run", "start", "--workflow", "workflows/shell.json",
                                "--brief", "brief.json", "--command-id", f"command:progress-{variant}", "--drive"],
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                              env=cli_environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         deadline, run_id, running = time.monotonic() + WAIT_SECONDS, "", None
         while time.monotonic() < deadline and running is None:
@@ -102,7 +104,7 @@ printf '{{"schema_version":"program-progress/1","phase":"baseline","message":"co
         assert final["attempt_status"] != "succeeded", final
     else:
         assert attempt.get("accepted") is not None, attempt
-    text = subprocess.run([str(binary), "--project", str(target), "run", "progress", run_id], capture_output=True, text=True, timeout=60)
+    text = subprocess.run([str(binary), "--project", str(target), "run", "progress", run_id], env=cli_environment(), capture_output=True, text=True, timeout=60)
     assert text.returncode == 0 and "phase=baseline" in text.stdout and "last report, not its outcome" in text.stdout, text.stdout
     return {"run_id": run_id, "version_while_running": version_while_running, "final_phase": final["phase"], "attempt_status": final["attempt_status"]}
 

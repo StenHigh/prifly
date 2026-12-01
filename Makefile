@@ -2,6 +2,7 @@ GO ?= $(CURDIR)/.tools/go/bin/go
 # The platforms this build is released for; every reading gate reads both.
 PLATFORMS ?= linux darwin
 GOFMT ?= $(dir $(GO))gofmt
+GO_TEST_ENV := python3 -B test/e2e/go_test_environment.py
 TEST_TIMEOUT ?= 20m
 RACE_TIMEOUT ?= 60m
 export GOTOOLCHAIN := local
@@ -13,14 +14,14 @@ export GOMODCACHE := $(CURDIR)/.cache/go-mod
 build:
 	$(GO) build -trimpath -buildvcs=false -o bin/prifly ./cmd/prifly
 test:
-	$(GO) test -timeout $(TEST_TIMEOUT) ./...
+	$(GO_TEST_ENV) $(GO) test -timeout $(TEST_TIMEOUT) ./...
 race:
-	$(GO) test -race -timeout $(RACE_TIMEOUT) ./...
+	$(GO_TEST_ENV) $(GO) test -race -timeout $(RACE_TIMEOUT) ./...
 # While developing: the packages an edit can affect, the ones that import them,
 # and the tests that read the edited files by path. Never a substitute for
 # ci-check before a commit leaves the machine, nor for qualify before a release.
 test-changed:
-	python3 scripts/test-changed.py --go "$(GO)"
+	$(GO_TEST_ENV) python3 scripts/test-changed.py --go "$(GO)"
 check-fast: test-changed fmt-check refusal-check
 # CI splits the engine's tests across parallel jobs. Each test is in exactly one
 # shard; shard-check proves it, so a test that fell out of every shard fails the
@@ -29,15 +30,16 @@ SHARDS ?= 3
 SHARD ?= 0
 RUNTIME_PACKAGE := ./internal/runtime
 test-shard:
-	$(GO) test -timeout $(TEST_TIMEOUT) -run "$$(python3 scripts/test-shard.py --go "$(GO)" --package $(RUNTIME_PACKAGE) --shards $(SHARDS) --shard $(SHARD))" $(RUNTIME_PACKAGE)
+	$(GO_TEST_ENV) $(GO) test -timeout $(TEST_TIMEOUT) -run "$$(python3 scripts/test-shard.py --go "$(GO)" --package $(RUNTIME_PACKAGE) --shards $(SHARDS) --shard $(SHARD))" $(RUNTIME_PACKAGE)
 test-rest:
-	$(GO) test -timeout $(TEST_TIMEOUT) $$($(GO) list ./... | grep -v '/internal/runtime$$')
+	$(GO_TEST_ENV) $(GO) test -timeout $(TEST_TIMEOUT) $$($(GO) list ./... | grep -v '/internal/runtime$$')
 shard-check:
 	python3 scripts/test-shard.py --go "$(GO)" --package $(RUNTIME_PACKAGE) --shards $(SHARDS) --check
 ui-check:
 	node cmd/prifly/monitor_ui_test.cjs
 	node cmd/prifly/light_ui_test.cjs
 scripts-check:
+	python3 -B test/e2e/test_fixture_environment.py
 	python3 -B scripts/test_light_projection.py
 	python3 -B scripts/test_release_ci_contract.py
 	python3 -B scripts/test_ensure_release_checks.py

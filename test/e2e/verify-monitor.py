@@ -10,13 +10,12 @@ script creates and against no other.
 The monitor is given its own HOME so its source catalog cannot see, record or
 touch authorities belonging to the person running this.
 
-Requires an explicitly built binary. Keeps its temporary project for inspection.
+Requires an explicitly built binary. Pass --target to keep the project for inspection.
 """
 
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import socket
 import subprocess
@@ -25,6 +24,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+
+from fixture_environment import cli_environment, scratch_root
 
 RUNS = 6
 PAGE = 50
@@ -45,7 +46,7 @@ def main():
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     binary_digest = hashlib.sha256(binary.read_bytes()).hexdigest()
-    target = (args.target or Path(tempfile.mkdtemp(prefix="prifly-monitor-", dir="/tmp"))).resolve()
+    target = (args.target or Path(tempfile.mkdtemp(prefix="prifly-monitor-", dir=scratch_root()))).resolve()
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         parser.error("target must be absent or empty; no existing project files were changed")
     project, home = target / "project", target / "home"
@@ -55,12 +56,12 @@ def main():
     for i in range(RUNS):
         subprocess.run([str(binary), "--project", str(project), "--json", "run", "start", "--workflow", "workflows/shell.json",
                         "--brief", "brief.json", "--command-id", f"command:monitor-{i}", "--drive"],
-                       check=True, timeout=60, stdout=subprocess.DEVNULL)
+                       env=cli_environment(home), check=True, timeout=60, stdout=subprocess.DEVNULL)
 
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     monitor = subprocess.Popen([str(binary), "monitor", "--addr", f"127.0.0.1:{port}", "--scan-root", str(target)],
-                               env={**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")},
+                               env=cli_environment(home),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         def get(path):

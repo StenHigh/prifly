@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run bounded P2-05 context/check examples through an explicitly built CLI.
 
-Uses only Python's standard library and local processes. Retains an isolated
-project, exact command stdout/stderr, artifacts and hashes for inspection.
+Uses only Python's standard library and local processes. Pass --target to keep the project or
+--evidence to keep the verification output.
 These cases are engineering evidence, not the complete P2-05 acceptance gate.
 """
 
@@ -12,10 +12,13 @@ import hashlib
 import json
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
 import traceback
+
+from fixture_environment import cli_environment, scratch_root
 
 
 def encoded(value):
@@ -35,7 +38,7 @@ def main():
     parser.add_argument("--evidence", type=Path, help="new report file; defaults to PROJECT/verification/summary.json")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
-    target = args.target.resolve() if args.target else Path(tempfile.mkdtemp(prefix="prifly-context-", dir="/tmp")).resolve()
+    target = args.target.resolve() if args.target else Path(tempfile.mkdtemp(prefix="prifly-context-", dir=scratch_root())).resolve()
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise RuntimeError("Target must be an empty directory")
     results = target / "verification"
@@ -45,6 +48,9 @@ def main():
     if evidence.exists() or evidence.is_symlink():
         raise RuntimeError("Evidence file must not already exist")
     evidence.parent.mkdir(parents=True, exist_ok=True)
+    evidence_root = evidence.with_name(evidence.name + ".files") if args.evidence and not args.target else target
+    if evidence_root != target:
+        evidence_root.mkdir()
     fixture_root = Path(__file__).resolve().parents[1] / "fixtures"
     scripts = {
         "verify-context.py": Path(__file__).resolve(),
@@ -52,7 +58,7 @@ def main():
         "content-checker.py": fixture_root / "content-checker.py",
     }
     report = {
-        "schema_version": "context-example-evidence/1", "outcome": "failed", "project": str(target),
+        "schema_version": "context-example-evidence/1", "outcome": "failed", "project": str(target), "evidence_root": str(evidence_root),
         "binary": {"path": str(binary), "sha256": digest(binary.read_bytes())},
         "scripts": {name: {"path": str(path), "sha256": digest(path.read_bytes())} for name, path in scripts.items()},
         "host": {"platform": platform.platform(), "machine": platform.machine(), "python": sys.version},
@@ -76,7 +82,7 @@ def main():
         entry = {"label": label, "argv": argv}
         report["commands"].append(entry)
         try:
-            command = subprocess.run(argv, capture_output=True, timeout=120)
+            command = subprocess.run(argv, env=cli_environment(), capture_output=True, timeout=120)
             entry["exit_code"] = command.returncode
             streams = {"stdout": command.stdout, "stderr": command.stderr}
         except subprocess.TimeoutExpired as error:
@@ -388,6 +394,8 @@ def main():
             if not report["binary"]["unchanged_after_verification"] or not all(item["unchanged_after_verification"] for item in report["scripts"].values()):
                 report["outcome"] = "failed"
                 report["failure"] = {"type": "ExecutableChanged", "message": "binary or fixture script changed during verification"}
+            if evidence_root != target:
+                shutil.move(str(results), evidence_root / "verification")
             evidence_file.write(encoded(report))
     print(json.dumps({"outcome": report["outcome"], "project": str(target), "evidence": str(evidence), "commands": len(report["commands"]), "cases": len(report["cases"]), "failure": report.get("failure")}, indent=2))
     return 0 if report["outcome"] == "passed" else 1

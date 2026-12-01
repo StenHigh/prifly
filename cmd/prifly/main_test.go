@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +52,24 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	_ = os.RemoveAll(userDir)
 	os.Exit(code)
+}
+
+// External released binaries cannot use the in-process monitor overrides in TestMain.
+func fixtureCLICommand(t *testing.T, executable string, args ...string) *exec.Cmd {
+	t.Helper()
+	home := t.TempDir()
+	legacyConfig := ".config"
+	if runtime.GOOS == "darwin" {
+		legacyConfig = "Library/Application Support"
+	}
+	for _, base := range []string{".prifly", filepath.Join(legacyConfig, "Pri-Fly")} {
+		if err := os.MkdirAll(filepath.Join(home, base, "monitor", "server.log"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(executable, args...)
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+	return cmd
 }
 
 func emptyCLIWorkflow(t *testing.T) flow.WorkflowRevision {

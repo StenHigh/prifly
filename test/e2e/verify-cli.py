@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real CLI, local processes, durable hooks and sealed outputs.
 
-Requires an explicitly built binary. Keeps its temporary project and receipts
-for inspection. This is separate from the wrapper's isolated protocol tests.
+Requires an explicitly built binary. Pass --target to keep the project and receipts. This is separate from the wrapper's isolated protocol tests.
 """
 
 import argparse
@@ -12,6 +11,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+
+from fixture_environment import cli_environment, scratch_root
 
 
 def main():
@@ -23,7 +24,7 @@ def main():
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     binary_digest = hashlib.sha256(binary.read_bytes()).hexdigest()
-    target = args.target.resolve() if args.target else Path(tempfile.mkdtemp(prefix="prifly-cli-", dir="/tmp"))
+    target = args.target.resolve() if args.target else Path(tempfile.mkdtemp(prefix="prifly-cli-", dir=scratch_root()))
     example = Path(__file__).resolve().parents[2] / "test/fixtures/foundation/create-demo.py"
     subprocess.run([sys.executable, "-B", str(example), "--binary", str(binary), "--target", str(target)], check=True, timeout=60, stdout=subprocess.PIPE)
     results = target / "verification"
@@ -33,7 +34,7 @@ def main():
         path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
     def cli(*arguments):
-        command = subprocess.run([str(binary), "--project", str(target), "--json", *arguments], capture_output=True, text=True, timeout=30)
+        command = subprocess.run([str(binary), "--project", str(target), "--json", *arguments], env=cli_environment(), capture_output=True, text=True, timeout=30)
         if command.returncode:
             raise RuntimeError(f"CLI {arguments[:2]} failed ({command.returncode}): {command.stderr}")
         return json.loads(command.stdout)
@@ -145,7 +146,7 @@ def main():
     view = cli("run", "drive", control_id)
     assert not view["run"]["attempts"]
     stop = next(s for s in view["run"]["stops"] if s["status"] == "active")
-    blocked = subprocess.run([str(binary), "--project", str(target), "--json", "run", "resume", control_id, "--expected-version", str(view["run_version"]), "--reason", "Not yet released", "--command-id", "command:verify-control-blocked"], capture_output=True, text=True, timeout=30)
+    blocked = subprocess.run([str(binary), "--project", str(target), "--json", "run", "resume", control_id, "--expected-version", str(view["run_version"]), "--reason", "Not yet released", "--command-id", "command:verify-control-blocked"], env=cli_environment(), capture_output=True, text=True, timeout=30)
     assert blocked.returncode != 0 and not blocked.stdout
     assert json.loads(blocked.stderr)["code"] == "active_stop"
     cli("run", "release", control_id, "--expected-epoch", str(view["run"]["control_epoch"]), "--stop", f"{stop['id']}:{stop['generation']}", "--reason", "Explicitly release reviewed stop", "--command-id", "command:verify-control-release")

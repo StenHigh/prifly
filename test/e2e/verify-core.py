@@ -3,7 +3,7 @@
 
 No dependencies, AI, credentials or external services are needed. One shell
 worker deliberately exits with code 9; other workers produce or consume JSON.
-The project, exported artifacts and raw CLI responses remain inspectable.
+Pass --target to keep the project or --evidence to keep the verification output.
 This checks representative Core semantics, not full F2.
 """
 
@@ -13,10 +13,13 @@ import hashlib
 import json
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+
+from fixture_environment import cli_environment, scratch_root
 
 
 def encoded(value):
@@ -36,7 +39,7 @@ def main():
     parser.add_argument("--evidence", type=Path, help="new evidence file; defaults to PROJECT/verification/summary.json")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
-    target = (args.target or Path(tempfile.mkdtemp(prefix="prifly-core-", dir="/tmp"))).resolve()
+    target = (args.target or Path(tempfile.mkdtemp(prefix="prifly-core-", dir=scratch_root()))).resolve()
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         parser.error("target must be absent or empty; no existing project files were changed")
     evidence = args.evidence.absolute() if args.evidence else target / "verification/summary.json"
@@ -46,8 +49,11 @@ def main():
     transcript = results / "transcript"
     transcript.mkdir(parents=True)
     evidence.parent.mkdir(parents=True, exist_ok=True)
+    evidence_root = evidence.with_name(evidence.name + ".files") if args.evidence and not args.target else target
+    if evidence_root != target:
+        evidence_root.mkdir()
     report = {
-        "schema_version": "core-example-evidence/1", "outcome": "failed", "project": str(target),
+        "schema_version": "core-example-evidence/1", "outcome": "failed", "project": str(target), "evidence_root": str(evidence_root),
         "binary": {"path": str(binary), "sha256": digest(binary.read_bytes())},
         "script_sha256": digest(Path(__file__).read_bytes()),
         "host": {"platform": platform.platform(), "machine": platform.machine(), "python": platform.python_version()},
@@ -70,7 +76,7 @@ def main():
 
     def cli(label, *arguments, rejection=None):
         argv = [str(binary), "--project", str(target), "--json", *map(str, arguments)]
-        result = subprocess.run(argv, capture_output=True, timeout=60)
+        result = subprocess.run(argv, env=cli_environment(), capture_output=True, timeout=60)
         entry = {"label": label, "argv": argv, "exit_code": result.returncode}
         for stream in ("stdout", "stderr"):
             data = getattr(result, stream)
@@ -933,6 +939,8 @@ step.complete("pass", "Scoped call input copied to the declared output.")
             if not report["binary"]["unchanged_after_verification"]:
                 report["outcome"] = "failed"
                 report["failure"] = {"type": "BinaryChanged", "message": "executable changed during verification"}
+            if evidence_root != target:
+                shutil.move(str(results), evidence_root / "verification")
             evidence_file.write(encoded(report))
     print(json.dumps({"outcome": report["outcome"], "project": str(target), "evidence": str(evidence), "commands": len(report["commands"]), "failure": report.get("failure")}, indent=2))
     return 0 if report["outcome"] == "passed" else 1

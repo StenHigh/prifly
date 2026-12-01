@@ -10,6 +10,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "test" / "e2e"))
+from fixture_environment import cli_environment, scratch_root
+
 
 HERE = Path(__file__).resolve().parent
 
@@ -31,13 +34,13 @@ class Demo:
 
     def call(self, *args, project=False):
         command = self.args(*args, project=project)
-        response = subprocess.run(command, capture_output=True, text=True, timeout=45, cwd=self.project)
+        response = subprocess.run(command, env=cli_environment(), capture_output=True, text=True, timeout=45, cwd=self.project)
         if response.returncode:
             raise RuntimeError(f"{command[3:]} returned {response.returncode}\n{response.stderr[-4000:]}")
         return json.loads(response.stdout)
 
     def expect_problem(self, code, *args, project=False):
-        response = subprocess.run(self.args(*args, project=project), capture_output=True, text=True,
+        response = subprocess.run(self.args(*args, project=project), env=cli_environment(), capture_output=True, text=True,
                                   timeout=45, cwd=self.project)
         assert response.returncode != 0 and json.loads(response.stderr)["code"] == code, response.stderr
 
@@ -109,7 +112,7 @@ class Demo:
         args = ("project", "start", *bound, "--command-id", f"example:start:{identity}",
                 "--expected-launch-digest", prepared["review_digest"])
         if background:
-            return subprocess.Popen(self.args(*args, project=True), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            return subprocess.Popen(self.args(*args, project=True), env=cli_environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, cwd=self.project)
         started = self.call(*args, project=True)
         if replay:
@@ -161,7 +164,7 @@ def run_example(binary, root):
     ])
     (demo.project / ".prifly/fixture-lose-chat-reply").touch()
     lost = subprocess.run(demo.args("project", "epic", "host", "--run", demo.run_id, "--adapter", demo.adapter,
-                                    "--allow-execution", project=True), capture_output=True, timeout=45)
+                                    "--allow-execution", project=True), env=cli_environment(), capture_output=True, timeout=45)
     assert lost.returncode != 0
     assert demo.task("A")["status"] == "reconcile"
     demo.tick()
@@ -222,5 +225,5 @@ if __name__ == "__main__":
         destination.mkdir()
         run_example(executable, destination)
     else:
-        with tempfile.TemporaryDirectory(prefix="prifly-epic-artifacts-") as directory:
+        with tempfile.TemporaryDirectory(prefix="prifly-epic-artifacts-", dir=scratch_root()) as directory:
             run_example(executable, Path(directory))

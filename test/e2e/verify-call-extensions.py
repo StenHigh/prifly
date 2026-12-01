@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import tempfile
 
+from fixture_environment import cli_environment, scratch_root
+
 CORPUS = Path(__file__).resolve().parents[1] / 'fixtures/project-call-extensions'
 
 
@@ -28,8 +30,7 @@ class Fixture:
         self.case = case
         self.commit_verdict = 'pass'
         self.repository, self.authority = root / 'repository', root / 'authority'
-        self.environment = dict(os.environ, HOME=str(root / 'home'))
-        (root / 'home').mkdir()
+        self.environment = cli_environment(root / 'home')
         self.repository.mkdir()
         self.git('init', '-q')
         self.cli('project', 'init', '--repository', self.repository, '--state-root', self.authority)
@@ -246,7 +247,7 @@ json.dump(result,os.fdopen(3,'w'))
 
 
 def program_case(binary):
-    with tempfile.TemporaryDirectory(prefix='prifly-call-program-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-call-program-', dir=scratch_root()) as tmp:
         f = Fixture(binary, Path(tmp))
         configure_program(f)
         review = f.prepare()
@@ -276,7 +277,7 @@ def freshness_cases(binary):
     changes['local-resource']=lambda f: (f.repository/'.prifly/local.yaml').write_text((f.repository/'.prifly/local.yaml').read_text()+'\nresources:\n  quality: {limit: 2}\n')
     results=[]
     for name, change in changes.items():
-        with tempfile.TemporaryDirectory(prefix='prifly-call-freshness-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-call-freshness-', dir=scratch_root()) as tmp:
             f=Fixture(binary,Path(tmp),'review' if name=='nested-descendant' else 'product')
             review=f.prepare()
             before=f.authority_cli('run','list')
@@ -288,7 +289,7 @@ def freshness_cases(binary):
             assert json.loads(p.stderr)['code']=='project_start_stale_launch',(name,p.stderr)
             assert before==f.authority_cli('run','list'), 'stale review dispatched work'
             results.append({'mutation':name,'code':'project_start_stale_launch','dispatched':False})
-    with tempfile.TemporaryDirectory(prefix='prifly-call-file-freshness-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-call-file-freshness-', dir=scratch_root()) as tmp:
         f=Fixture(binary,Path(tmp))
         configure_program(f)
         review=f.prepare()
@@ -311,7 +312,7 @@ def assessment_task(f):
 
 def control_cases(binary):
     results=[]
-    with tempfile.TemporaryDirectory(prefix='prifly-call-resource-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-call-resource-', dir=scratch_root()) as tmp:
         import copy
         first=Fixture(binary,Path(tmp))
         first.start()
@@ -329,7 +330,7 @@ def control_cases(binary):
         second.finish()
         assert first.claim!=second.claim
         results.append({'control':'resource competition','code':'resource_busy','released_after_settlement':True,'runs':[first.run,second.run]})
-    with tempfile.TemporaryDirectory(prefix='prifly-call-cancel-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-call-cancel-', dir=scratch_root()) as tmp:
         f=Fixture(binary,Path(tmp))
         edit(f,'project/steps/review-leaf.yaml',lambda d:d.update(effects={'class':'none','retry_class':'never'}))
         checkpoint(f);f.start();task=assessment_task(f)
@@ -350,7 +351,7 @@ def control_cases(binary):
         ended=f.authority_cli('run','status',f.run)['run']
         assert ended['status']=='cancelled' and not ended['active_attempt_ids']
         results.append({'control':'child cancellation','waiting':'blocked_child','settled':'cancelled','external_actor_stop_proven':False})
-    with tempfile.TemporaryDirectory(prefix='prifly-call-unknown-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-call-unknown-', dir=scratch_root()) as tmp:
         f=Fixture(binary,Path(tmp));f.start();task=assessment_task(f)
         state=f.authority_cli('run','status',f.run)['run']
         activation=state['activations'][state['attempts'][task['attempt_id']]['stage_activation_id']]
@@ -367,7 +368,7 @@ def control_cases(binary):
         results.append({'control':'unknown effect','code':'recovery_required','resume_refusal':'recover_source_unsettled','settlement':'explicit controlled-host not_applied attestation'})
     for mode in ['error','timeout']:
         for handled in [True,False]:
-            with tempfile.TemporaryDirectory(prefix='prifly-call-error-') as tmp:
+            with tempfile.TemporaryDirectory(prefix='prifly-call-error-', dir=scratch_root()) as tmp:
                 f=Fixture(binary,Path(tmp));configure_program(f,mode)
                 for path in ['project/workflows/review-inner.yaml','project/workflows/review.yaml']:
                     edit(f,path,lambda d:d['stages']['assess'].pop('on_error',None))
@@ -389,7 +390,7 @@ def control_cases(binary):
 def limit_cases(binary):
     results=[]
     for field,value in [('max_child_depth',0),('max_step_instances',1),('max_control_transitions',1)]:
-        with tempfile.TemporaryDirectory(prefix='prifly-call-limits-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-call-limits-', dir=scratch_root()) as tmp:
             f=Fixture(binary,Path(tmp))
             edit(f,'workflow.yaml',lambda d:d['limits'].update({field:value}))
             checkpoint(f)
@@ -398,7 +399,7 @@ def limit_cases(binary):
             assert not (f.root/'refused/prifly.package.json').exists()
             results.append({'limit':field,'code':'limit_exceeded','dispatched':False})
     for mode,code in [('destructive','unsupported'),('legacy-policy','resource_limit')]:
-        with tempfile.TemporaryDirectory(prefix='prifly-call-policy-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-call-policy-', dir=scratch_root()) as tmp:
             f=Fixture(binary,Path(tmp))
             if mode=='destructive':
                 edit(f,'project/steps/review-leaf.yaml',lambda d:d.update(effects={'class':'destructive','retry_class':'never'}))
@@ -408,7 +409,7 @@ def limit_cases(binary):
             p=f.raw('--project',f.authority,'project','questionnaire','--repository',f.repository,'--launch','quality','--host',f.host,'--prepare')
             assert p.returncode!=0 and json.loads(p.stderr)['code']==code,(mode,p.stderr)
             results.append({'policy':mode,'code':code,'dispatched':False})
-    with tempfile.TemporaryDirectory(prefix='prifly-call-trust-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-call-trust-', dir=scratch_root()) as tmp:
         f=Fixture(binary,Path(tmp));configure_program(f)
         args=['--project',f.authority,'project','questionnaire','--repository',f.repository,'--launch','quality','--host',f.host,'--prepare']
         p=f.raw(*args)
@@ -421,7 +422,7 @@ def limit_cases(binary):
 
 
 def replay_cases(binary):
-    with tempfile.TemporaryDirectory(prefix='prifly-call-replay-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-call-replay-', dir=scratch_root()) as tmp:
         f=Fixture(binary,Path(tmp));f.commit_verdict='needs_revision';f.start();f.finish()
         original=f.run
         original_view=f.authority_cli('run','status',original)
@@ -509,7 +510,7 @@ def negative_cases(binary):
     ]
     result=[]
     for name,code,change in changes:
-        with tempfile.TemporaryDirectory(prefix='prifly-call-negative-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-call-negative-', dir=scratch_root()) as tmp:
             f=Fixture(binary,Path(tmp));change(f)
             before=f.authority_cli('run','list')
             output=f.root/'refused'
@@ -530,12 +531,12 @@ def main():
     results = []
     for case in (['review', 'product'] if args.section in ['all','journeys'] else []):
         for verdict in ['pass', 'fail', 'needs_revision']:
-            with tempfile.TemporaryDirectory(prefix='prifly-call-extension-') as tmp:
+            with tempfile.TemporaryDirectory(prefix='prifly-call-extension-', dir=scratch_root()) as tmp:
                 f = Fixture(binary, Path(tmp), case)
                 f.start()
                 results.append(dict(case=case, verdict=verdict, host='codex-app', **f.finish(verdict)))
     for host in (['codex-cli', 'claude-code'] if args.section in ['all','journeys'] else []):
-        with tempfile.TemporaryDirectory(prefix='prifly-call-host-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-call-host-', dir=scratch_root()) as tmp:
             f = Fixture(binary, Path(tmp), host=host)
             f.start()
             results.append(dict(case='review', host=host, **f.finish()))

@@ -18,6 +18,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test" / "e2e"))
+from fixture_environment import cli_environment, scratch_root
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,13 +49,13 @@ def main():
     if evidence.exists():
         parser.error("evidence path already exists; never overwrite an earlier qualification")
 
-    root = Path(tempfile.mkdtemp(prefix="prifly-suspend-", dir="/private/tmp"))
+    root = Path(tempfile.mkdtemp(prefix="prifly-suspend-", dir=scratch_root()))
     project = root / "project"
     ready, release = project / "suspend-worker-ready", project / "suspend-worker-release"
     transcript = []
 
     def invoke(label, *command, parse=True, timeout=60):
-        result = subprocess.run([str(item) for item in command], capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run([str(item) for item in command], env=cli_environment() if command[0] == binary else None, capture_output=True, text=True, timeout=timeout)
         entry = {"label": label, "argv": [str(item) for item in command], "exit_code": result.returncode,
                  "stdout": result.stdout, "stderr": result.stderr}
         transcript.append(entry)
@@ -76,7 +79,7 @@ def main():
         config_path.write_text(json.dumps(config, indent=2) + "\n")
         started = invoke("start", binary, "--project", project, "--json", "run", "start", "--workflow", "workflows/shell.json", "--brief", "brief.json")
         run_id = started["receipt"]["run_id"]
-        driver = subprocess.Popen([str(binary), "--project", str(project), "--json", "run", "drive", run_id], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        driver = subprocess.Popen([str(binary), "--project", str(project), "--json", "run", "drive", run_id], env=cli_environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         deadline = time.monotonic() + 30
         while not ready.exists():
             if driver.poll() is not None:
