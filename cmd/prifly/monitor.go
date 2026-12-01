@@ -45,6 +45,12 @@ var monitorArtifactsCSS []byte
 //go:embed monitor-graph.js
 var monitorGraphJS []byte
 
+//go:embed monitor-family.js
+var monitorFamilyJS []byte
+
+//go:embed monitor-family.css
+var monitorFamilyCSS []byte
+
 //go:embed monitor-theme.js
 var monitorThemeJS []byte
 
@@ -245,6 +251,14 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 	mux.HandleFunc("/monitor-graph.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = w.Write(monitorGraphJS)
+	})
+	mux.HandleFunc("/monitor-family.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write(monitorFamilyJS)
+	})
+	mux.HandleFunc("/monitor-family.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = w.Write(monitorFamilyCSS)
 	})
 	mux.HandleFunc("/monitor.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")

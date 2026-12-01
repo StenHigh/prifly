@@ -2,12 +2,75 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
+
+func TestMonitorFamilyKeepsEverySiblingAndOnlyRecordedParents(t *testing.T) {
+	t.Parallel()
+	m := newMonitorCatalog("", nil)
+	add := func(source, id, parent string) {
+		if m.runs[source] == nil {
+			m.runs[source] = map[string]monitorRun{}
+		}
+		m.runs[source][id] = monitorRun{Source: source, RunSummary: prifly.RunSummary{ID: id, ForkSourceRunID: parent, Subject: "Та же задача", Status: "ready"}}
+	}
+	add("one", "root", "")
+	add("one", "independent", "")
+	add("two", "root", "")
+	add("two", "foreign", "root")
+	for i := 0; i < 72; i++ {
+		add("one", fmt.Sprintf("child-%02d", i), "root")
+	}
+	add("one", "needle", "child-71")
+	add("one", "orphan", "foreign")
+	add("one", "loop-a", "loop-b")
+	add("one", "loop-b", "loop-a")
+	read := func(query string, code int) []monitorFamilyRow {
+		t.Helper()
+		w := httptest.NewRecorder()
+		m.listHTTP(w, httptest.NewRequest("GET", "/api/runs?view=timeline&"+query, nil))
+		if w.Code != code {
+			t.Fatalf("%s returned %d: %s", query, w.Code, w.Body)
+		}
+		if code != http.StatusOK {
+			return nil
+		}
+		var data struct{ Runs []monitorFamilyRow }
+		if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil {
+			t.Fatal(err)
+		}
+		return data.Runs
+	}
+	rows := read("source=one&family=root&q=needle", 200)
+	if len(rows) != 74 {
+		t.Fatalf("incomplete family: %d", len(rows))
+	}
+	for _, row := range rows {
+		if row.Matched != (row.ID == "needle") || row.ID == "needle" && row.Parent != "child-71" {
+			t.Fatalf("wrong search context or parent: %+v", row)
+		}
+	}
+	short := read("source=one&family=root&q=%23child-71", 200)
+	for _, row := range short {
+		if row.Matched != (row.ID == "child-71") {
+			t.Fatalf("displayed ID did not find the same Run: %+v", row)
+		}
+	}
+	if orphan := read("source=one&family=orphan", 200); len(orphan) != 1 || orphan[0].Parent != "foreign" || !orphan[0].MissingParent {
+		t.Fatal(orphan)
+	}
+	if cycle := read("source=one&family=loop-a", 200); len(cycle) != 2 || !cycle[0].MissingParent || cycle[1].Parent != "loop-a" {
+		t.Fatal(cycle)
+	}
+	read("source=one&family=foreign", 404)
+	read("source=one&family=child-00", 404)
+	read("family=root", 400)
+}
 
 func TestMonitorBranchPathsCountOnlyTheirOwnRounds(t *testing.T) {
 	t.Parallel()

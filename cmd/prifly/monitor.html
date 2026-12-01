@@ -1,15 +1,34 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pri-Fly · Прогоны</title><link rel="icon" href="/monitor-logo.jpg"><script src="/monitor-theme.js"></script><link rel="stylesheet" href="/monitor.css"><link rel="stylesheet" href="/monitor-history.css"><script defer src="/monitor-history.js"></script><link rel="stylesheet" href="/monitor-artifacts.css"><script defer src="/monitor-artifacts.js"></script><script defer src="/monitor-graph.js"></script><meta name="theme-color" content="#10171f"><link rel="manifest" href="/monitor.webmanifest" crossorigin="use-credentials"><link rel="stylesheet" href="/monitor-personal.css"><script defer src="/monitor-personal.js"></script><script defer src="/monitor.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Pri-Fly · Прогоны</title><link rel="icon" href="/monitor-logo.jpg"><script src="/monitor-theme.js"></script><link rel="stylesheet" href="/monitor.css"><link rel="stylesheet" href="/monitor-history.css"><script defer src="/monitor-history.js"></script><link rel="stylesheet" href="/monitor-artifacts.css"><script defer src="/monitor-artifacts.js"></script><script defer src="/monitor-graph.js"></script><meta name="theme-color" content="#10171f"><link rel="manifest" href="/monitor.webmanifest" crossorigin="use-credentials"><link rel="stylesheet" href="/monitor-personal.css"><script defer src="/monitor-personal.js"></script><link rel="stylesheet" href="/monitor-family.css"><script defer src="/monitor-family.js"></script><script defer src="/monitor.js"></script></head>
 <body>
-<header><a class="brand" href="#"><img src="/monitor-logo.jpg" width="42" height="42" alt="">Pri-Fly <span>Flight control</span></a><a class="top-link" href="#">Все Run</a><a class="top-link" href="epics">Эпики</a><a id="observe-link" href="#observe=1">Наблюдение <span id="pin-count">0</span></a><div class="header-tools"><button id="personal-settings" type="button" aria-haspopup="dialog">Настройки</button><span id="connection" role="status">Подключение…</span><button id="retry-list" type="button" hidden>Повторить чтение</button><label class="theme-picker">Тема<select id="theme"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system" selected>Системная</option></select></label></div></header>
+<header class="monitor-header">
+ <a class="brand" href="#"><img src="/monitor-logo.jpg" width="42" height="42" alt="">Pri-Fly <span>Flight control</span></a>
+ <div class="monitor-connection"><span id="connection" role="status">Подключение…</span><button id="retry-list" type="button" hidden>Повторить чтение</button></div>
+ <button type="button" class="compact-toggle" aria-expanded="false" aria-controls="monitor-menu">Меню</button>
+ <div id="monitor-menu">
+  <nav aria-label="Монитор"><a class="top-link" href="#">Все Run</a><a class="top-link" href="epics">Эпики</a><a id="observe-link" href="#observe=1">Наблюдение <span id="pin-count">0</span></a></nav>
+  <div class="header-tools"><button id="personal-settings" type="button" aria-haspopup="dialog">Настройки</button><label class="theme-picker">Тема<select id="theme"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system" selected>Системная</option></select></label></div>
+ </div>
+</header>
 <main>
 <section id="run-list" aria-labelledby="runs-title"><div class="heading list-heading"><h1 id="runs-title" tabindex="-1">Прогоны</h1><div id="totals" class="totals"></div></div>
-<form id="filters" class="filters"><input type="hidden" name="attention"><label class="search">Поиск<input name="q" type="search" placeholder="Задача, Run, workflow или путь…"></label><details class="advanced-filters"><summary id="filter-summary">Фильтры и вид</summary><div class="filter-fields"><label>Проект<select name="project"><option value="">Все проекты</option></select></label><label>Статус<select name="status"><option value="">Все статусы</option></select></label><label>Исполнитель<select name="executor"><option value="">Все исполнители</option></select></label><label>С даты<input name="from" type="date"></label><label>По дату<input name="to" type="date" aria-describedby="date-range-error"><span id="date-range-error" hidden></span></label><label>Вид<select name="view" title="Порядок корней и соседних Run; исходный Run всегда выше продолжений"><option value="related">Связанные Run · ранние сверху</option><option value="related-newest">Связанные Run · новые сверху</option><option value="flat">Плоский список</option><option value="board">Доска Runs</option></select></label><label>Порядок<select name="sort"><option value="">Последние изменения</option><option value="created">Сначала новые</option><option value="oldest">Сначала старые</option><option value="status">По статусу</option></select></label></div></details></form>
+<form id="filters" class="filters">
+ <input type="hidden" name="attention">
+ <div class="filter-bar">
+  <input class="search" name="q" type="search" aria-label="Поиск прогонов" placeholder="Поиск задач, Run, workflow и путей">
+  <button type="button" id="filter-summary" aria-expanded="false" aria-controls="catalogue-filter-fields" title="Фильтры и вид">
+   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h9m5 0h4M3 17h4m5 0h9"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></svg>
+   <span class="filter-label">Фильтры и вид</span><span id="filter-count"></span>
+  </button>
+ </div>
+ <div class="filter-fields" id="catalogue-filter-fields" hidden><label>Проект<select name="project"><option value="">Все проекты</option></select></label><label>Статус<select name="status"><option value="">Все статусы</option></select></label><label>Исполнитель<select name="executor"><option value="">Все исполнители</option></select></label><label>С даты<input name="from" type="date"></label><label>По дату<input name="to" type="date" aria-describedby="date-range-error"><span id="date-range-error" hidden></span></label><label>Вид<select name="view" title="Представление каталога Run"><option value="timeline">Линии по времени</option><option value="related">Связанные Run · ранние сверху</option><option value="related-newest">Связанные Run · новые сверху</option><option value="flat">Плоский список</option><option value="board">Доска Runs</option></select></label><label>Порядок<select name="sort"><option value="">Последние изменения</option><option value="created">Сначала новые</option><option value="oldest">Сначала старые</option><option value="status">По статусу</option></select></label></div>
+</form>
 <p id="catalogue-message" role="status"></p>
 <nav id="catalog-views" class="observation-actions" aria-label="Выборка прогонов"><button type="button" data-view="attention">Нужен ответ</button><button type="button" data-view="current">Текущие</button><button type="button" data-view="recent">Все Run</button><button type="button" data-view="done">Завершены</button><button type="button" data-view="failed">С ошибкой</button><button type="button" data-view="history">Связанные</button><label id="current-status" hidden>Текущее состояние <select id="current-state"><option value="running">В работе или ожидании</option><option value="stopping">Остановка выполняется</option></select></label></nav>
 <nav class="pagination pagination-top" aria-label="Страницы прогонов сверху"><span id="matches"></span><button id="previous-top" type="button">← Назад</button><span id="page-top"></span><button id="next-top" type="button">Далее →</button></nav>
 <div class="table-wrap"><table role="table" class="run-table" aria-describedby="execution-note"><thead role="rowgroup"><tr role="row"><th scope="col">Задача / Run</th><th scope="col">Проект / workflow</th><th scope="col">Состояние</th><th scope="col">Исполнение</th><th scope="col">Создан</th></tr></thead><tbody id="runs" role="rowgroup"><tr><td colspan="5">Загрузка прогонов…</td></tr></tbody></table></div>
+<div id="family-roots" hidden></div>
 <div id="board" hidden></div>
 <nav class="pagination" aria-label="Страницы прогонов"><button id="previous" type="button">← Назад</button><span id="page"></span><button id="next" type="button">Далее →</button></nav>
 <section id="current" aria-labelledby="current-title" hidden><div class="observation-heading"><h2 id="current-title">Сейчас в работе</h2><small id="current-counts"></small></div><div id="current-runs" class="observation-grid"></div></section>
@@ -17,11 +36,34 @@
 <details id="storage"><summary id="storage-title">Размер хранилищ: измерение…</summary><div id="storage-details"></div></details></div>
 <p class="muted table-note" id="execution-note">Исполнение: шаг — созданная работа, попытка — отдельное исполнение шага; у одного шага их может быть несколько. Учтённая попытка завершена и записана, это не успех. Будущие и невыбранные стадии не считаются, и это не доля сценария.</p></details>
 </section>
-<section id="detail" hidden aria-labelledby="detail-title"><div class="observation-actions"><a href="#" id="back-to-runs">← Все Run</a><a id="skip-run" href="#detail-title">К содержимому Run</a><button type="button" id="pin-run" hidden>Закрепить</button><span id="pin-message" role="status"></span><button type="button" id="switch-runs" aria-controls="neighbor-runs">Список Run</button></div>
-<div class="run-columns"><aside id="neighbor-runs" aria-label="Выбор Run" hidden><label for="neighbor-query">Найти Run</label><input id="neighbor-query" type="search" placeholder="Задача, проект или ID"><small id="neighbor-open" hidden></small><div id="neighbor-results" aria-live="polite"></div><div class="neighbor-pages"><button id="neighbor-prev" aria-label="Предыдущая страница">←</button><span id="neighbor-page"></span><button id="neighbor-next" aria-label="Следующая страница">→</button></div></aside><div class="run-content">
+<section id="family-view" hidden aria-labelledby="family-title">
+ <nav class="family-toolbar" aria-label="История ветвей"><a id="family-back" href="#" data-focus="family-back"><svg class="family-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span id="family-back-text">К исходным Run</span></a>
+  <button type="button" id="family-all" data-focus="family-all" hidden><svg class="family-icon" aria-hidden="true" viewBox="0 0 24 24"><path class="family-unfold" d="m7 7 5-5 5 5m-5-5v7m-5 8 5 5 5-5m-5 5v-7"/><path class="family-fold" d="m7 4 5 5 5-5m-5-3v8m-5 11 5-5 5 5m-5 3v-8"/></svg><span id="family-all-text">Развернуть всё</span></button>
+  <button type="button" id="family-find" data-focus="family-find" title="Найти Run в ветвях" aria-label="Найти Run в ветвях" aria-haspopup="dialog" hidden><svg class="family-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg></button></nav>
+ <h1 id="family-title" tabindex="-1">История ветвей</h1><p id="family-subject"></p>
+ <p id="family-count"></p>
+ <p id="family-error" role="status"></p><button type="button" id="family-retry" hidden>Повторить чтение</button>
+ <p id="family-hint" hidden>У пунктирной связи нажмите «из #…», чтобы увидеть весь путь.</p>
+ <div id="family-graph" hidden><svg id="family-rails" aria-hidden="true"></svg><ol id="family-rows" class="family-rows" aria-label="Связанные Run по времени"></ol></div>
+</section>
+<dialog id="family-search" aria-labelledby="family-search-title">
+ <div class="family-dialog-head"><h2 id="family-search-title">Найти Run в ветвях</h2><button type="button" id="family-search-close" aria-label="Закрыть поиск"><svg class="family-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+ <input id="family-query" type="search" aria-label="Поиск по названию, ID или состоянию" placeholder="Поиск по названию, ID или состоянию">
+ <p id="family-search-count" role="status"></p><ul id="family-hits"></ul><button type="button" id="family-find-more" hidden>Ещё совпадения</button>
+</dialog>
+<section id="detail" hidden aria-labelledby="detail-title">
 <div class="run-chat-bar">
-<a id="run-chat" target="_blank" rel="noopener noreferrer" aria-disabled="true" aria-describedby="run-chat-note">Открыть чат <span aria-hidden="true">↗</span></a>
-<small id="run-chat-note">Загрузка ссылки…</small>
+ <a href="#" id="back-to-runs">← Все Run</a><a id="skip-run" href="#detail-title">К содержимому Run</a>
+ <a id="run-chat" target="_blank" rel="noopener noreferrer" aria-disabled="true" aria-describedby="run-chat-note">Открыть чат <span aria-hidden="true">↗</span></a>
+ <small id="run-chat-note">Загрузка ссылки…</small>
+ <button type="button" class="compact-toggle" aria-label="Ещё действия Run" aria-expanded="false" aria-controls="run-tools">Ещё</button>
+ <div id="run-tools">
+  <button type="button" id="pin-run" hidden>Закрепить</button><button type="button" id="switch-runs" aria-controls="neighbor-runs">Список Run</button>
+  <button id="personal-debug" type="button" aria-pressed="false">Технические данные Run</button><button id="personal-watch" type="button" aria-pressed="false">Уведомить об успехе</button>
+ </div>
+</div>
+<span id="pin-message" role="status"></span>
+<div class="run-columns"><aside id="neighbor-runs" aria-label="Выбор Run" hidden><label for="neighbor-query">Найти Run</label><input id="neighbor-query" type="search" placeholder="Задача, проект или ID"><small id="neighbor-open" hidden></small><div id="neighbor-results" aria-live="polite"></div><div class="neighbor-pages"><button id="neighbor-prev" aria-label="Предыдущая страница">←</button><span id="neighbor-page"></span><button id="neighbor-next" aria-label="Следующая страница">→</button></div></aside><div class="run-content">
 <details id="run-chat-help" hidden>
 <summary>Как найти беседу вручную</summary>
 <p>Откройте ChatGPT → Codex / Remote → подключённый компьютер.</p>
@@ -30,10 +72,9 @@
 <div hidden><dt id="run-chat-title-label">Задача</dt><dd id="run-chat-title"></dd></div>
 </dl>
 </details>
-</div>
 <div class="heading"><div><h2 id="detail-title" tabindex="-1">Прогон</h2></div></div><p id="detail-error" role="alert" hidden></p><button id="retry-run" type="button" hidden>Повторить чтение</button><div id="overview"></div>
 <div id="run-history"></div><nav class="tabs" aria-label="Подробности прогона"><button data-tab="overview" aria-pressed="true"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Обзор</button><button data-tab="artifacts" aria-pressed="false"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5"/></svg>Артефакты</button><button data-tab="workflow" aria-pressed="false"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h6v5H3z M15 15h6v5h-6z M6 9v8h9"/></svg>Граф</button><button data-tab="timeline" aria-pressed="false"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18 M7 7h7 M10 12h9 M7 17h4"/></svg>Шкала времени</button><button data-tab="executors" aria-pressed="false"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M4 20v-2a7 7 0 0 1 14 0v2 M16 5a3 3 0 0 1 0 6 M19 14a5 5 0 0 1 2 5"/></svg>Исполнители</button><button data-tab="facts" aria-pressed="false"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h15v18H4z M7 9l2 2 4-5 M8 15h7"/></svg>Результаты и решения</button><button data-tab="journal" aria-pressed="false"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5"/></svg>Журнал Pri-Fly</button></nav>
-<div class="personal-run-controls"><button id="personal-debug" type="button" aria-pressed="false">Технические данные Run</button><button id="personal-watch" type="button" aria-pressed="false">Уведомить об успехе</button></div><div id="overview-pane"><div id="activity"></div><div id="personal-results"></div><section id="recent-events" hidden><h3>Недавние события</h3><div id="recent-rows"></div><button type="button" id="open-journal">Весь журнал</button></section><details class="facts-section" id="overview-technical"><summary>Время, ресурсы и входы</summary><div id="overview-metadata"></div></details></div>
+<div id="overview-pane"><div id="activity"></div><div id="personal-results"></div><section id="recent-events" hidden><h3>Недавние события</h3><div id="recent-rows"></div><button type="button" id="open-journal">Весь журнал</button></section><details class="facts-section" id="overview-technical"><summary>Время, ресурсы и входы</summary><div id="overview-metadata"></div></details></div>
 <section id="artifacts-pane" hidden><h3 id="artifacts-title" tabindex="-1">Артефакты шага</h3><div id="artifact-workspace"></div></section>
 <section id="timeline-pane" hidden><h3 id="timeline-title" tabindex="-1">Шкала времени</h3><div id="run-timeline"></div></section>
 <section id="executors-pane" hidden><h3 id="executors-title" tabindex="-1">Исполнители</h3><div id="run-executors"></div></section>

@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
 <title>Эпики · Pri-Fly</title>
 <script src="monitor-theme.js"></script>
 <link rel="stylesheet" href="monitor.css">
@@ -10,8 +10,14 @@
 <script defer src="monitor-epics.js"></script>
 </head>
 <body>
-<header><a class="brand" href="./">Pri-Fly</a><nav aria-label="Монитор"><a href="./">Все Run</a><a href="epics" aria-current="page">Эпики</a><a href="./#observe=1">Наблюдение</a></nav>
-<label class="theme-picker">Тема <select id="theme"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label></header>
+<header class="monitor-header">
+ <a class="brand" href="./">Pri-Fly</a>
+ <button type="button" class="compact-toggle" aria-expanded="false" aria-controls="monitor-menu">Меню</button>
+ <div id="monitor-menu">
+  <nav aria-label="Монитор"><a href="./">Все Run</a><a href="epics" aria-current="page">Эпики</a><a href="./#observe=1">Наблюдение</a></nav>
+  <label class="theme-picker">Тема <select id="theme"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+ </div>
+</header>
 <main>
 <section id="catalogue" aria-labelledby="catalogue-title">
 <div class="ep-heading"><h1 id="catalogue-title">Эпики</h1><button type="button" id="refresh">Обновить</button></div>

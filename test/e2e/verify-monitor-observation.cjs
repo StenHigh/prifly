@@ -1,4 +1,5 @@
 'use strict';
+const {clickPanelAction}=require('./verify-monitor-personal.cjs');
 
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -49,7 +50,7 @@ async function verify(){
  });
  for(const event of ['requestfinished','requestfailed'])page.on(event,request=>inFlight.delete(request));
  const setProgress=async enabled=>{
-  await page.locator('#personal-settings').click();
+  await clickPanelAction(page,'monitor-menu','personal-settings');
   await page.waitForFunction(()=>document.querySelector('#personal-blocks')?.inert===false);
   const block=page.locator('#personal-blocks [name=progress]');
   await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/personal')&&r.request().method()==='POST'&&r.ok()),block.setChecked(enabled)]);
@@ -105,7 +106,7 @@ async function verify(){
   }
   await page.goto(base);
   await require('./verify-monitor-personal.cjs').setTechnicalViews(page);
-  assert.equal(await page.locator('[name=view]').inputValue(),'related');
+  assert.equal(await page.locator('[name=view]').inputValue(),'timeline');
   await page.locator('[name=q]').fill('Наблюдение · Run');
   await until(async()=>await page.locator('.current-run').count()===2,'the two active Runs are not above history');
   for(const variant of ['a','b'])await page.locator('.current-run').filter({hasText:title(variant)}).getByRole('button',{name:`Закрепить: ${title(variant)}`}).click();
@@ -120,10 +121,10 @@ async function verify(){
   await page.locator('[data-view=failed]').click();
   assert.equal(new URL(page.url()).searchParams.get('status'),'failed');
   await page.locator('[data-view=history]').click();
-  assert.equal(await page.locator('[name=view]').inputValue(),'related');
+  assert.equal(await page.locator('[name=view]').inputValue(),'timeline');
   checks.push('O01/O03: current preview and separate status queries; all catalogue presets; related default');
 
-  await page.locator('#observe-link').click();
+  await clickPanelAction(page,'monitor-menu','observe-link');
   await phase('a','build-a').waitFor();await phase('b','compare-b').waitFor();
   for(const enabled of [false,true]){
    await setProgress(enabled);
@@ -149,7 +150,7 @@ async function verify(){
    await pin(variant).getByRole('link',{name:/Открыть Run/}).click();
    await page.getByRole('heading',{name:title(variant)}).waitFor();
    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('source'),running[variant].source);
-   await page.locator('#observe-link').click();
+   await clickPanelAction(page,'monitor-menu','observe-link');
    await pin(variant).waitFor();
   }
   const light=await context.newPage();
@@ -181,8 +182,11 @@ async function verify(){
    await light.screenshot({path:path.join(target,'light-two-runs-desktop.png')});
    screenshots.push('light-two-runs-desktop.png');
    await light.setViewportSize({width:390,height:844});
-   for(const row of await rows.all()){
-    const box=await row.boundingBox();
+   const mobileRows=await until(async()=>{
+    const boxes=await rows.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+    return boxes.length===2 && boxes.every(box=>box.height>0) && boxes;
+   },'Both Light cards must be visible after resizing');
+   for(const box of mobileRows){
     assert.ok(box.x>=0 && box.x+box.width<=390 && box.y+box.height<=844,JSON.stringify(box));
    }
    assert.ok(await light.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -229,7 +233,7 @@ async function verify(){
   }finally{
    await page.unroute(runRoute,failInspector);
   }
-  await page.locator('#observe-link').click();
+  await clickPanelAction(page,'monitor-menu','observe-link');
   await phase('a','build-a').waitFor();
   signal(fixture.a,'advance');
   await phase('a','verify-a').waitFor();
@@ -292,7 +296,7 @@ async function verify(){
   await page.route(runRoute,failA);
   await pin('a').getByText(/Показаны устаревшие данные/).waitFor();
   signal(fixture.b,'finish');
-  await pin('b').locator('.badge.completed').waitFor();
+  await pin('b').getByText('Успешно',{exact:true}).waitFor();
   await phase('b','publish-b').waitFor();
   assert.match(await pin('b').innerText(),/Последняя фаза до завершения/);
   assert.doesNotMatch(await pin('b').innerText(),/устаревшие данные/);
@@ -310,24 +314,24 @@ async function verify(){
 
   await page.reload();
   await pin('a').locator('.badge.failed').waitFor();
-  await pin('b').locator('.badge.completed').waitFor();
+  await pin('b').getByText('Успешно',{exact:true}).waitFor();
   assert.deepEqual(await page.locator('.pinned-run').evaluateAll(cards=>cards.map(card=>card.dataset.runId)),[fixture.a.run_id,fixture.b.run_id]);
   assert.equal(await page.getByRole('heading',{name:'Название задачи не прочитано'}).count(),2);
   const [history]=await listing(fixture.history);
   assert.ok(history);
   await go(page,history);
-  await page.locator('#pin-run').click();
+  await clickPanelAction(page,'run-tools','pin-run');
   await page.getByText(/Снимите одно из двух закреплений/).waitFor();
-  await page.locator('#observe-link').click();
+  await clickPanelAction(page,'monitor-menu','observe-link');
   await pin('a').getByRole('button',{name:/Снять закрепление/}).click();
   await pin('b').getByRole('button',{name:/Снять закрепление/}).click();
   const clones=await listing(saved.uncertain.run_id);
   assert.equal(clones.length,2);
   for(const clone of clones){
    await go(page,clone);
-   await page.locator('#pin-run').click();
+   await clickPanelAction(page,'run-tools','pin-run');
   }
-  await page.locator('#observe-link').click();
+  await clickPanelAction(page,'monitor-menu','observe-link');
   assert.equal(await page.locator('.pinned-run').count(),2);
   assert.equal((await page.locator('.pinned-run').evaluateAll(cards=>new Set(cards.map(card=>card.dataset.source)).size)),2);
   checks.push('O12: reload, maximum two, unpin, same Run ID from two independent sources');

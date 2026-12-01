@@ -6,8 +6,14 @@ async function abortHeldRoute(route){
  catch(error){if(!error.message.includes('Route is already handled'))throw error;}
 }
 
+async function clickPanelAction(page, panel, id) {
+ const toggle=page.locator('.compact-toggle[aria-controls="'+panel+'"]');
+ if(await toggle.isVisible() && await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+ await page.locator('#'+id).click();
+}
+
 async function setTechnicalViews(page) {
- await page.locator('#personal-settings').click();
+ await clickPanelAction(page,'monitor-menu','personal-settings');
  await page.waitForFunction(()=>document.querySelector('#personal-blocks')?.inert===false && document.querySelector('#personal-policy')?.inert===false && document.querySelector('#personal-status')?.textContent!=='Загрузка настроек…');
  for(const key of ['workflow','timeline','executors','journal','history','resources','raw','sources','storage']){
   const box=page.locator('#personal-blocks [name='+key+']');
@@ -78,7 +84,7 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
   await page.goto(link.href);await page.locator('#events [data-seq="1"]').first().waitFor();
   assert.equal(await page.locator('[data-tab=journal]').isVisible(),true);
   assert.equal(await page.evaluate(()=>document.documentElement.hasAttribute('data-show-journal')),false);
-  await page.locator('#personal-settings').click();const block=page.locator('#personal-blocks [name=timeline]');
+  await clickPanelAction(page,'monitor-menu','personal-settings');const block=page.locator('#personal-blocks [name=timeline]');
   let releaseFirst,firstStored;
   const release=new Promise(resolve=>{releaseFirst=resolve;});
   const stored=new Promise(resolve=>{firstStored=resolve;});
@@ -119,7 +125,7 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
    assert.ok(await modes.locator('[name=detailed]').isChecked(),'saving the earlier policy discarded its next editable value');
    assert.ok(await modes.locator('[name=enabled]').isEnabled(),'the connected device must be controllable without reopening the dialog');
   }finally{finishDevice();await page.unroute(settingsRoute);}
-  const other=await desktop.newPage();await other.goto(base);await other.locator('#personal-settings').click();
+  const other=await desktop.newPage();await other.goto(base);await clickPanelAction(other,'monitor-menu','personal-settings');
   await other.waitForFunction(()=>document.querySelector('#personal-blocks [name=timeline]').checked);
   assert.equal(await other.locator('#personal-policy [name=success]').inputValue(),'marked');await desktop.close();
   await page.locator('#personal-dialog button[value=close]').click();
@@ -144,4 +150,4 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
   assert.deepEqual(result,[{title:'Нужен ваш ответ',body:'Открыть Run в Pri-Fly',path:link.pathname+link.hash}]);
  }finally{await phone.close();if(browser.contexts().includes(desktop))await desktop.close();}
 }
-module.exports={setTechnicalViews,verifyPersonal};
+module.exports={clickPanelAction,setTechnicalViews,verifyPersonal};
