@@ -144,6 +144,7 @@ class EditorContractTest(unittest.TestCase):
             "extension-points-v1",
             "run-decision-v1",
             "workflow-v1",
+            "workflow-v2",
             "step-v1",
             "step-v2",
             "check-v1",
@@ -164,7 +165,7 @@ class EditorContractTest(unittest.TestCase):
         self.assertEqual({item["document"] for item in manifest["schemas"]}, expected)
         for item in manifest["schemas"]:
             self.assertEqual(Path(item["path"]).name, item["path"])
-            if item["document"] in {"project-profile-v2", "project-profile-v3", "project-profile-v4", "project-profile-v5", "project-workflow-folder-v2", "project-workflow-folder-v3", "step-v1", "extension-v1", "extension-v2", "extension-v3", "extension-v4", "extension-v5"}:
+            if item["document"] in {"project-profile-v2", "project-profile-v3", "project-profile-v4", "project-profile-v5", "project-workflow-folder-v2", "project-workflow-folder-v3", "workflow-v2", "step-v1", "extension-v1", "extension-v2", "extension-v3", "extension-v4", "extension-v5"}:
                 self.assertEqual(item["patterns"], [])
             else:
                 self.assertTrue(item["patterns"])
