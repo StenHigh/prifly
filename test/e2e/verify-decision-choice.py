@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from fixture_environment import cli_environment
+
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples/workflows/decision-choice"
 
@@ -22,8 +24,10 @@ def verify(binary, target):
     authority = target / "authority"
     repository.mkdir(parents=True)
 
+    env = cli_environment()
+
     def cli(*args, fail=None):
-        p = subprocess.run([binary, "--json", *map(str, args)], capture_output=True, text=True, timeout=60)
+        p = subprocess.run([binary, "--json", *map(str, args)], env=env, capture_output=True, text=True, timeout=60)
         if fail:
             assert p.returncode and fail in p.stderr, (args, p.returncode, p.stderr)
             return

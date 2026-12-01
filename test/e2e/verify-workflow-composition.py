@@ -3,10 +3,11 @@
 import argparse
 import importlib.util
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile
+
+from fixture_environment import cli_environment, scratch_root
 
 
 def module(name, path):
@@ -25,8 +26,7 @@ class Fixture(transport.Fixture):
     def __init__(self, binary, root, operator='parallel', mode='required'):
         self.binary, self.root, self.host = binary, root, 'codex-app'
         self.repository, self.authority = root / 'repository', root / 'authority'
-        self.environment = dict(os.environ, HOME=str(root / 'home'))
-        (root / 'home').mkdir()
+        self.environment = cli_environment(root / 'home')
         self.repository.mkdir()
         self.git('init', '-q')
         self.cli('project', 'init', '--repository', self.repository, '--state-root', self.authority)
@@ -183,7 +183,7 @@ def freshness(binary):
         'import': ('.prifly/workflows/smsplace/workflow.yaml', lambda d: d.update(imports=dict(extra='delivery'))),
     }
     results = []
-    with tempfile.TemporaryDirectory(prefix='prifly-composition-freshness-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-composition-freshness-', dir=scratch_root()) as tmp:
         fixture = Fixture(binary, Path(tmp))
         for name, (relative, update) in changes.items():
             review = fixture.prepare()
@@ -224,7 +224,7 @@ def refusals(binary):
         'program allowlist': ('.prifly/workflows/delivery/workflow.yaml', lambda d: d['execution_bindings']['steps']['fixture:step/tests'].update(executable='not-allowed'), 'project_execution_not_allowed'),
     }
     results = []
-    with tempfile.TemporaryDirectory(prefix='prifly-composition-refusals-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-composition-refusals-', dir=scratch_root()) as tmp:
         fixture = Fixture(binary, Path(tmp))
         for name, (relative, update, expected) in changes.items():
             path = fixture.repository / relative
@@ -249,7 +249,7 @@ def refusals(binary):
 def limits(binary):
     results = []
     for case in ['parent depth', 'group depth', 'source folders', 'layer count', 'document bytes']:
-        with tempfile.TemporaryDirectory(prefix='prifly-composition-limit-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-composition-limit-', dir=scratch_root()) as tmp:
             fixture = Fixture(binary, Path(tmp))
             if case == 'parent depth':
                 registrations = {}
@@ -299,7 +299,7 @@ def limits(binary):
 
 
 def parallel_wait(binary, mode):
-    with tempfile.TemporaryDirectory(prefix='prifly-composition-wait-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-composition-wait-', dir=scratch_root()) as tmp:
         fixture = Fixture(binary, Path(tmp), 'parallel', mode)
         fixture.start()
         held = None
@@ -334,7 +334,7 @@ def parallel_wait(binary, mode):
 
 
 def replay(binary):
-    with tempfile.TemporaryDirectory(prefix='prifly-composition-replay-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-composition-replay-', dir=scratch_root()) as tmp:
         fixture = Fixture(binary, Path(tmp), 'sequence')
         fixture.commit_verdict = 'needs_revision'
         fixture.start()
@@ -372,7 +372,7 @@ def replay(binary):
 
 
 def parallel_replay(binary):
-    with tempfile.TemporaryDirectory(prefix='prifly-composition-parallel-replay-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-composition-parallel-replay-', dir=scratch_root()) as tmp:
         fixture = Fixture(binary, Path(tmp))
         fixture.commit_verdict = 'needs_revision'
         fixture.start()
@@ -387,7 +387,7 @@ def parallel_replay(binary):
 
 
 def candidate_recheck(binary):
-    with tempfile.TemporaryDirectory(prefix='prifly-composition-candidate-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-composition-candidate-', dir=scratch_root()) as tmp:
         fixture = Fixture(binary, Path(tmp))
         digests = []
         for version in [1, 2]:
@@ -403,7 +403,7 @@ def candidate_recheck(binary):
 def choice_controls(binary):
     results = []
     for case in ['default', 'unknown']:
-        with tempfile.TemporaryDirectory(prefix='prifly-composition-choice-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-composition-choice-', dir=scratch_root()) as tmp:
             fixture = Fixture(binary, Path(tmp), 'choice')
             if case == 'default':
                 fixture.task_body['fixture_mode'] = 'never'
@@ -423,7 +423,7 @@ def choice_controls(binary):
 
 
 def cancellation(binary):
-    with tempfile.TemporaryDirectory(prefix='prifly-composition-cancel-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='prifly-composition-cancel-', dir=scratch_root()) as tmp:
         fixture = Fixture(binary, Path(tmp))
         edit(fixture, '.prifly/workflows/ui/steps/reader.yaml', lambda d: d.update(effects=dict(**{'class': 'none'}, retry_class='never')))
         checkpoint(fixture)
@@ -472,7 +472,7 @@ def cancellation(binary):
 def regrouped(binary):
     results = []
     for mode in ['required', 'unknown']:
-        with tempfile.TemporaryDirectory(prefix='prifly-composition-regrouped-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-composition-regrouped-', dir=scratch_root()) as tmp:
             fixture = Fixture(binary, Path(tmp), 'parallel', mode)
             profile_path = fixture.repository / '.prifly/project.yaml'
             profile = json.loads(profile_path.read_text())
@@ -499,7 +499,7 @@ def regrouped(binary):
 def technical_errors(binary):
     results = []
     for case in ['choice', 'sequence', 'parallel', 'step', 'workflow']:
-        with tempfile.TemporaryDirectory(prefix='prifly-composition-error-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-composition-error-', dir=scratch_root()) as tmp:
             fixture = Fixture(binary, Path(tmp), 'choice' if case in ['choice', 'sequence', 'parallel'] else 'parallel')
             def group_route(document):
                 group = document['arrange'][0]
@@ -567,7 +567,7 @@ def technical_errors(binary):
 def settings_inheritance(binary):
     results = []
     for case in ['forward', 'reverse', 'independent-reset', 'resolved']:
-        with tempfile.TemporaryDirectory(prefix='prifly-composition-settings-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-composition-settings-', dir=scratch_root()) as tmp:
             fixture = Fixture(binary, Path(tmp))
             def root_input(document):
                 document['inputs']['browser'] = source.port(required=False,
@@ -620,7 +620,7 @@ def settings_inheritance(binary):
 def program_ownership(binary):
     results = []
     for case in ['foreign-provider', 'unselected-private']:
-        with tempfile.TemporaryDirectory(prefix='prifly-composition-program-owner-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-composition-program-owner-', dir=scratch_root()) as tmp:
             fixture = Fixture(binary, Path(tmp))
             config = dict(executable='fixture-python', args=['FOREIGN_PROGRAM'], files={},
                           timeout_ms=10000, grace_ms=100, max_output_bytes=4096)
@@ -662,7 +662,7 @@ def program_ownership(binary):
 def explicit_layers(binary):
     results = []
     for case in ['siblings-forward', 'siblings-reverse', 'common-ancestor']:
-        with tempfile.TemporaryDirectory(prefix='prifly-composition-explicit-layers-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-composition-explicit-layers-', dir=scratch_root()) as tmp:
             fixture = Fixture(binary, Path(tmp))
             if case != 'common-ancestor':
                 edit(fixture, '.prifly/workflows/classic/extend.yaml', lambda d: d.pop('layers'))
@@ -703,12 +703,12 @@ def main():
     cases = []
     for operator in ['sequence', 'parallel', 'choice']:
         for mode in ['required', 'not-required', 'unknown']:
-            with tempfile.TemporaryDirectory(prefix='prifly-composition-') as tmp:
+            with tempfile.TemporaryDirectory(prefix='prifly-composition-', dir=scratch_root()) as tmp:
                 fixture = Fixture(binary, Path(tmp), operator, mode)
                 fixture.start()
                 cases.append(fixture.finish())
     for mode in ['unavailable', 'partial']:
-        with tempfile.TemporaryDirectory(prefix='prifly-composition-unavailable-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='prifly-composition-unavailable-', dir=scratch_root()) as tmp:
             fixture = Fixture(binary, Path(tmp), 'parallel', mode)
             fixture.start()
             cases.append(fixture.finish())

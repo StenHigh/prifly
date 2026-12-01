@@ -8,13 +8,15 @@ import shutil
 import subprocess
 import tempfile
 
+from fixture_environment import cli_environment, scratch_root
+
 
 CORPUS = Path(__file__).resolve().parents[1] / "fixtures" / "project-authoring"
 LAUNCH_CORPUS = Path(__file__).resolve().parents[1] / "fixtures" / "project-launch"
 
 
 def run(binary, *arguments):
-    return subprocess.run([str(binary), "--json", *map(str, arguments)], capture_output=True, text=True, timeout=30)
+    return subprocess.run([str(binary), "--json", *map(str, arguments)], env=cli_environment(), capture_output=True, text=True, timeout=30)
 
 
 def launch_fixture_repository(binary, source, root):
@@ -49,7 +51,7 @@ def launch_fixture_repository(binary, source, root):
 def check_launch_case(binary, source):
     expectation = json.loads((source / "expect.json").read_text())
     for mode in expectation["modes"]:
-        with tempfile.TemporaryDirectory(prefix="prifly-project-launch-", dir="/tmp") as temporary:
+        with tempfile.TemporaryDirectory(prefix="prifly-project-launch-", dir=scratch_root()) as temporary:
             repository, authority, brief = launch_fixture_repository(binary, source, Path(temporary))
             result = run(binary, "--project", authority, "project", "start", "--repository", repository, "--launch", expectation["launch"], "--host", expectation["host"], "--brief", brief, "--workspace", mode)
             assert result.returncode == 0, result.stderr
@@ -58,7 +60,7 @@ def check_launch_case(binary, source):
             assert launch["workspace"]["mode"] == mode, launch
             assert launch["run"]["run"]["id"], launch
     if expectation.get("negative") == "checkout_dirty":
-        with tempfile.TemporaryDirectory(prefix="prifly-project-launch-", dir="/tmp") as temporary:
+        with tempfile.TemporaryDirectory(prefix="prifly-project-launch-", dir=scratch_root()) as temporary:
             repository, authority, brief = launch_fixture_repository(binary, source, Path(temporary))
             (repository / "dirty.txt").write_text("not committed\n")
             result = run(binary, "--project", authority, "project", "start", "--repository", repository, "--launch", expectation["launch"], "--host", expectation["host"], "--brief", brief, "--workspace", "checkout")
@@ -68,7 +70,7 @@ def check_launch_case(binary, source):
 
 def check_case(binary, source):
     expectation = json.loads((source / "expect.json").read_text())
-    with tempfile.TemporaryDirectory(prefix="prifly-authoring-", dir="/tmp") as temporary:
+    with tempfile.TemporaryDirectory(prefix="prifly-authoring-", dir=scratch_root()) as temporary:
         root = Path(temporary)
         repository = root / "repository"
         shutil.copytree(source / "repository", repository)
@@ -138,7 +140,7 @@ def git(*arguments):
 def check_workflow_catalog(binary):
     """Install the accepted corpus folder through a local workflow repository and catalog; no network."""
     fixture = CORPUS / "accept-workflow-folder" / "repository"
-    with tempfile.TemporaryDirectory(prefix="prifly-workflow-catalog-", dir="/tmp") as temporary:
+    with tempfile.TemporaryDirectory(prefix="prifly-workflow-catalog-", dir=scratch_root()) as temporary:
         root = Path(temporary)
         source = root / "source"
         source.mkdir()

@@ -7,12 +7,13 @@ throwaway authorities. Production hosts and consumer packages are never changed.
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import socket
 import subprocess
 import time
 import urllib.request
+
+from fixture_environment import cli_environment
 
 
 def port():
@@ -57,7 +58,7 @@ def main():
     full_base = f'http://127.0.0.1:{full_port}/'
     light_base = f'http://127.0.0.1:{light_port}/light/'
     processes, logs = [], []
-    env = {**os.environ, 'HOME': str(home), 'XDG_CONFIG_HOME': str(home / '.config')}
+    env = cli_environment(home)
     try:
         for mode, addr in [('full', full_port), ('light', light_port)]:
             command = [str(binary), '--project', str(fixtures / sources[0]), 'monitor', '--addr', f'127.0.0.1:{addr}']

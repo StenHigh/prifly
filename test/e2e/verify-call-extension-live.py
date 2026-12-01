@@ -3,11 +3,12 @@
 import argparse
 import importlib.util
 import json
-import os
 from pathlib import Path
 import shlex
 import time
 import uuid
+
+from fixture_environment import cli_environment
 
 spec = importlib.util.spec_from_file_location('call_fixtures', Path(__file__).with_name('verify-call-extensions.py'))
 fixtures = importlib.util.module_from_spec(spec)
@@ -23,7 +24,7 @@ def read_state(path):
     f = fixtures.Fixture.__new__(fixtures.Fixture)
     for key, value in state['fixture'].items():
         setattr(f, key, Path(value) if key in PATH_FIELDS else value)
-    f.environment = dict(os.environ, HOME=str(f.root / 'home'))
+    f.environment = cli_environment(f.root / 'home')
     return state, f
 
 

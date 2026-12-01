@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from fixture_environment import cli_environment, scratch_root
+
 FIXTURE = Path(__file__).resolve().parents[2] / "examples/nested-extension-points"
 CASES = ("success", "repair", "failed", "continue", "blocked", "fail", "no_work", "call-partial", "missing-output", "absent", "disabled")
 
@@ -18,7 +20,7 @@ def digest(raw):
 
 
 def run(binary, *args, expect_ok=True):
-    process = subprocess.run([str(binary), "--json", *map(str, args)], capture_output=True, text=True, timeout=120)
+    process = subprocess.run([str(binary), "--json", *map(str, args)], env=cli_environment(), capture_output=True, text=True, timeout=120)
     if not expect_ok:
         assert process.returncode != 0, (args, process.stdout)
         return json.loads(process.stderr.strip().splitlines()[-1])
@@ -33,7 +35,7 @@ def git(*args):
 
 
 def run_case(binary, case, extension_authoring="prifly-extension/4", setup=None):
-    with tempfile.TemporaryDirectory(prefix="prifly-points-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="prifly-points-", dir=scratch_root()) as temporary:
         root = Path(temporary)
         repository, authority = root / "repository", root / "authority"
         repository.mkdir()
@@ -235,30 +237,23 @@ def run_case(binary, case, extension_authoring="prifly-extension/4", setup=None)
                 invalid_refs[name] = code
             return {"case": case, "outcome": wanted, "handoffs": seen, "runs": len(runs), "fresh_carrier_checked": case not in ("absent", "disabled"), "report_log_refs_checked": True, "producer_directories_removed": True, "invalid_refs": invalid_refs, "continue": continuation, "missing_output_refusal": missing_refusal, "stale_prepare_refusal": stale_prepare["code"] if stale_prepare else None}
         finally:
-            try:
-                for run_id in runs:
-                    state = call("run", "status", run_id)["run"]
-                    if state["status"] not in ("completed", "failed", "cancelled"):
-                        call("run", "cancel", run_id, "--reason", "Synthetic fixture cleanup")
-                        driven = subprocess.run([str(binary), "--json", "--project", str(authority), "run", "drive", run_id], capture_output=True, text=True, timeout=120)
-                        if driven.returncode:
-                            assert json.loads(driven.stderr)["code"] == "recovery_required", driven.stderr
-                            view = call("run", "status", run_id)["run"]
-                            for attempt in view["attempts"].values():
-                                if attempt["status"] == "uncertain":
-                                    call("run", "resolve", run_id, "--attempt", attempt["id"], "--outcome", "not_applied", "--reason", "Synthetic fixture performed no external action")
-                            call("run", "cancel", run_id, "--reason", "Settle synthetic fixture")
-                            call("run", "drive", run_id)
-                for claim in call("claim", "list")["claims"]:
-                    if claim["status"] == "active":
-                        call("claim", "release", "--id", claim["id"], "--generation", claim["generation"])
-                assert not any(c["status"] == "active" for c in call("claim", "list")["claims"])
-            finally:
-                registry = Path.home() / ".prifly/monitor/sources"
-                if registry.is_dir():
-                    for entry in registry.iterdir():
-                        if entry.is_file() and Path(entry.read_text().strip()).resolve() == authority.resolve():
-                            entry.unlink()
+            for run_id in runs:
+                state = call("run", "status", run_id)["run"]
+                if state["status"] not in ("completed", "failed", "cancelled"):
+                    call("run", "cancel", run_id, "--reason", "Synthetic fixture cleanup")
+                    driven = subprocess.run([str(binary), "--json", "--project", str(authority), "run", "drive", run_id], env=cli_environment(), capture_output=True, text=True, timeout=120)
+                    if driven.returncode:
+                        assert json.loads(driven.stderr)["code"] == "recovery_required", driven.stderr
+                        view = call("run", "status", run_id)["run"]
+                        for attempt in view["attempts"].values():
+                            if attempt["status"] == "uncertain":
+                                call("run", "resolve", run_id, "--attempt", attempt["id"], "--outcome", "not_applied", "--reason", "Synthetic fixture performed no external action")
+                        call("run", "cancel", run_id, "--reason", "Settle synthetic fixture")
+                        call("run", "drive", run_id)
+            for claim in call("claim", "list")["claims"]:
+                if claim["status"] == "active":
+                    call("claim", "release", "--id", claim["id"], "--generation", claim["generation"])
+            assert not any(c["status"] == "active" for c in call("claim", "list")["claims"])
 
 
 

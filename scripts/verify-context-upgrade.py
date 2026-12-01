@@ -15,6 +15,10 @@ import platform
 import subprocess
 import tempfile
 import time
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test" / "e2e"))
+from fixture_environment import cli_environment, scratch_root
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,8 +66,9 @@ def main():
     evidence = args.evidence.absolute()
     evidence.parent.mkdir(parents=True, exist_ok=True)
     with evidence.open("xb") as evidence_file:
-        temporary = Path(tempfile.mkdtemp(prefix="prifly-context-upgrade-", dir="/tmp")).resolve()
-        project, transcript = temporary / "project", temporary / "transcript"
+        temporary = Path(tempfile.mkdtemp(prefix="prifly-context-upgrade-", dir=scratch_root())).resolve()
+        project = temporary / "project"
+        transcript = evidence.with_name(evidence.name + ".transcript")
         transcript.mkdir()
         report = {
             "schema_version": "context-upgrade-evidence/1", "outcome": "failed", "binaries": identities,
@@ -105,7 +110,7 @@ def main():
         def cli(binary, label, *arguments, rejection=None):
             argv = [str(binary), "--project", str(project), "--json", *map(str, arguments)]
             try:
-                result = subprocess.run(argv, capture_output=True, timeout=120)
+                result = subprocess.run(argv, env=cli_environment(), capture_output=True, timeout=120)
             except subprocess.TimeoutExpired as error:
                 record(label, argv, None, error.stdout or b"", error.stderr or b"")["timeout_seconds"] = 120
                 raise
@@ -158,7 +163,7 @@ def main():
             before = set(workspace.glob("*/worker-ready"))
             argv = [str(binary), "--project", str(project), "--json", "run", "drive", run_id]
             with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-                process = subprocess.Popen(argv, stdout=stdout, stderr=stderr)
+                process = subprocess.Popen(argv, env=cli_environment(), stdout=stdout, stderr=stderr)
                 try:
                     deadline, paused = time.monotonic() + 120, False
                     while process.poll() is None:

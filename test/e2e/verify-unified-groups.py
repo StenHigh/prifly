@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Native /5 point groups, inherited /4, private hook and explicit carrier Call."""
 import argparse
-from contextlib import contextmanager
 import hashlib
 import importlib.util
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
+
+from fixture_environment import scratch_root
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -25,22 +25,8 @@ transport = module("unified_transport", ROOT / "test/e2e/verify-extension-points
 CASES = ("sequence", "parallel", "choice", "choice-default", "choice-unknown", "audit-fail", "technical-error", "cancel-after-audit")
 
 
-@contextmanager
-def fixture_directory():
-    with tempfile.TemporaryDirectory(prefix="prifly-unified-group-") as temporary:
-        try:
-            yield temporary
-        finally:
-            authority = (Path(temporary) / "authority").resolve()
-            registry = Path.home() / ".prifly/monitor/sources"
-            if registry.is_dir():
-                for entry in registry.iterdir():
-                    if entry.is_file() and Path(entry.read_text().strip()).resolve() == authority:
-                        entry.unlink()
-
-
 def run_case(binary, case):
-    with fixture_directory() as temporary:
+    with tempfile.TemporaryDirectory(prefix="prifly-unified-group-", dir=scratch_root()) as temporary:
         root = Path(temporary)
         repository, authority = root / "repository", root / "authority"
         repository.mkdir()
