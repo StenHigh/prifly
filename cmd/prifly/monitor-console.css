@@ -1,0 +1,102 @@
+/* Hallmark v2 · Console · graphite and paper · scope: app · Run catalogue and family timelines. */
+@font-face {
+ font-family: "Golos Text";
+ src: url("/fonts/golos-text/GolosText.ttf") format("truetype");
+ font-style: normal;
+ font-weight: 400 900;
+ font-display: swap;
+}
+:root {
+ font-family: "Golos Text", system-ui, sans-serif;
+ --bg: #f5f4ef;
+ --panel: #fffefa;
+ --raised: #fff;
+ --ink: #242621;
+ --muted: #555c57;
+ --line: #d2d4cc;
+ --node-line: #797f77;
+ --hover: #ebede6;
+ --accent: #215d82;
+ --tint: #e1edf3;
+ --selection: #724800;
+ --selection-bg: #fff0cd;
+}
+:root[data-theme=dark] {
+ --bg: #17191b;
+ --panel: #202326;
+ --raised: #292d31;
+ --ink: #edece7;
+ --muted: #b2b6b6;
+ --line: #414648;
+ --node-line: #828a8d;
+ --hover: #2b3033;
+ --accent: #94ccea;
+ --tint: #293c48;
+ --selection: #ffda88;
+ --selection-bg: #453921;
+}
+.list-heading { justify-content: flex-start; align-items: baseline; gap: 4px 20px; }
+.list-heading h1 { margin: 0; font-size: 26px; line-height: 1.25; text-wrap: balance; }
+.totals { flex-wrap: wrap; gap: 4px 16px; }
+.totals > span { display: inline; }
+.totals b { font: 600 14px var(--mono); letter-spacing: 0; }
+#catalog-views, .run-content .tabs {
+ gap: 4px;
+ padding-block: 4px;
+ border-block: 1px solid var(--line);
+}
+#catalog-views button, .run-content .tabs button {
+ border: 1px solid transparent; border-radius: 4px;
+ background: transparent; color: var(--muted);
+}
+#catalog-views button[aria-pressed=true], .run-content .tabs button[aria-pressed=true] {
+ color: var(--selection); border-color: currentColor; background: var(--selection-bg);
+}
+button:active:not(:disabled) { background: var(--tint); }
+#catalog-views button:focus-visible, .tabs button:focus-visible { outline-offset: -3px; }
+:focus-visible { outline-color: var(--selection); }
+input:not([type=range]), select { border-color: var(--node-line); }
+button:disabled { background: var(--bg); color: var(--muted); cursor: not-allowed; }
+.run-table th { background: var(--hover); font-size: 12px; text-transform: none; letter-spacing: 0; }
+.family-list, #family-graph { border-radius: 4px; }
+.family-root-link { padding-block: 4px; }
+.family-main > b { font-weight: 600; }
+.family-meta time, .family-date { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.family-state[data-mark=question], .family-answer, .family-row-answer { color: var(--selection); }
+.family-day { font-size: 12px; font-weight: 600; color: var(--ink); }
+#detail[data-active-tab=overview] .detail-primary {
+ border-width: 1px 0; border-radius: 0; margin-block: 8px; padding: 8px 12px;
+}
+@media (min-width: 901px) {
+ .monitor-header { min-height: 54px; padding-block: 8px; }
+ .monitor-header .brand img { width: 34px; height: 34px; }
+ .list-heading { margin-bottom: 8px; }
+ .filters { margin-block: 8px; }
+ .run-content .tabs button { min-height: 34px; padding: 4px 12px; }
+ .pagination-top { margin: 0; padding-block: 4px; }
+ .family-list > li { padding: 4px 12px; }
+ .family-root-link { min-height: 44px; }
+ .family-root-link .family-main {
+  flex: 1; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.9fr);
+  align-items: baseline; gap: 8px 20px;
+ }
+ .family-main .family-meta { margin: 0; }
+ .family-main .family-meta time { margin-inline-start: auto; }
+ .family-links, .family-tip, .family-leaf-action { margin-inline-start: 32px; }
+ .family-links a, .family-tip-link, .family-outcomes > summary { min-height: 28px; }
+}
+@media (max-width: 900px) {
+ .list-heading { flex-wrap: wrap; }
+}
+
+/* Keep all six catalogue views visible as they wrap on a phone. */
+#catalog-views {
+ gap: 2px 4px;
+ margin-block: 4px;
+ padding-block: 0;
+}
+#catalog-views button {
+ min-height: 28px;
+ padding: 0 4px;
+ line-height: 1.25;
+}

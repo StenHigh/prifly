@@ -232,6 +232,7 @@ assert.match(activityRows(recovered)[0].detail,/1 узлов взято/);
  assert.equal(partialCause(chosen).kind,'unknown','a choice without its recorded decision is not guessed');
  assert.match(nowHTML(chosen,[],choices),/выбрала ветвь <b>owner<\/b>[^]*The developer decides/);
  // Other terminal outcomes get no partial explanation.
+ assert.match(nowHTML(nested,[],[],true),/<summary[^>]*>Run не продолжится<\/summary>[^]*<\/details>[^]*port busy/);
  const rejected=nowHTML({...base,outcome:'rejected'},[]);
  assert.match(rejected,/не продолжится/);assert.doesNotMatch(rejected,/partial|Причина/);
  // A live Run with nothing recorded still says so; a stray unsettled row on a terminal one is not shown as work.
@@ -406,6 +407,10 @@ assert.equal(detailReasons({...failing,steps:{step:{status:'failed',attempt_ids:
 assert.equal(detailReasons({...failing,diagnostics:[{...diagnostic,stage_activation_id:'another'}]})[0].code,'unknown');
 const uncertain={status:'uncertain',attempts:{old,left:{id:'left',started:{},session:{host_state:'awaiting_host'}},right:{id:'right',session:{host_state:'disconnected'}}}};
 const reasons=detailReasons(uncertain);
+const compactResult=reasonsHTML(detailReasons({status:'completed',outcome:'succeeded'}),'s','r',undefined,true);
+assert.doesNotMatch(compactResult,/Run завершён/);
+assert.match(compactResult,/Открыть результаты и решения/);
+assert.match(reasonsHTML(detailReasons(failing),'s','r',undefined,true),/Истёк срок попытки/);
 const explanation=reasonsHTML(reasons,'source:a','run:a');
 assert.match(explanation,/Связь с хостом потеряна[^]*Другие причины · 2/);
 assert.match(explanation,/Задание выдано. Принятие хостом не записано/);

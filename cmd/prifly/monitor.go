@@ -51,6 +51,15 @@ var monitorFamilyJS []byte
 //go:embed monitor-family.css
 var monitorFamilyCSS []byte
 
+//go:embed monitor-console.css
+var monitorConsoleCSS []byte
+
+//go:embed fonts/golos-text/GolosText.ttf
+var monitorGolosFont []byte
+
+//go:embed fonts/golos-text/OFL.txt
+var monitorGolosLicense []byte
+
 //go:embed monitor-theme.js
 var monitorThemeJS []byte
 
@@ -227,6 +236,19 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 	mux.HandleFunc("/monitor.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = w.Write(monitorCSS)
+	})
+	mux.HandleFunc("/monitor-console.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = w.Write(monitorConsoleCSS)
+	})
+	mux.HandleFunc("/fonts/golos-text/GolosText.ttf", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "font/ttf")
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		_, _ = w.Write(monitorGolosFont)
+	})
+	mux.HandleFunc("/fonts/golos-text/OFL.txt", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write(monitorGolosLicense)
 	})
 	mux.HandleFunc("/monitor-theme.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
@@ -502,14 +524,14 @@ func monitorHost(listen string) func(http.Handler) http.Handler {
 			}
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
-			framePolicy := "frame-ancestors 'none'"
+			documentPolicy := "frame-ancestors 'none'"
 			switch r.URL.Path {
 			case "/":
-				framePolicy = "frame-ancestors 'self'; frame-src 'self'"
+				documentPolicy = "frame-ancestors 'self'; frame-src 'self'; font-src 'self'"
 			case "/epics":
-				framePolicy += "; frame-src 'self'"
+				documentPolicy += "; frame-src 'self'"
 			}
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; "+framePolicy+"; base-uri 'none'")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; "+documentPolicy+"; base-uri 'none'")
 			next.ServeHTTP(w, r)
 		})
 	}
