@@ -90,6 +90,9 @@ func (g *generator) schema(t reflect.Type) map[string]any {
 			fields = func(t reflect.Type) {
 				for i := 0; i < t.NumField(); i++ {
 					field := t.Field(i)
+					if ownerAttemptField(t, field.Name) {
+						continue
+					}
 					if t == reflect.TypeFor[prifly.Run]() && field.Name == "SchemaMigration" {
 						continue
 					}
@@ -266,6 +269,9 @@ func (g *generator) schema(t reflect.Type) map[string]any {
 						optional = false
 					}
 					if !g.continuation && continuationRequired(t, field.Name) {
+						optional = false
+					}
+					if t == reflect.TypeFor[prifly.DecisionRequest]() && (field.Name == "AttemptID" || field.Name == "EnvelopeDigest") {
 						optional = false
 					}
 					if !optional {
@@ -594,6 +600,7 @@ var documentContracts = []struct {
 	build             func() ([]byte, error)
 }{
 	{"light", "generate read-only Light contracts", lightSchema},
+	{"owner-attempt", "generate owner-authorized attempt contracts", ownerAttemptSchema},
 	{"schema-migration", "generate explicit shared schema migration contracts", schemaMigrationSchema},
 	{"launch-schema-migration", "generate saved launch migration choice contracts", launchSchemaMigrationSchema},
 	{"epic-orchestration", "generate epic orchestration and launch contracts", epicOrchestrationSchema},
@@ -634,6 +641,7 @@ var documentContracts = []struct {
 	{"workflow-revision-v7", "generate WorkflowRevision v7 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV7") }},
 	{"workflow-revision-v8", "generate WorkflowRevision v8 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV8") }},
 	{"workflow-revision-v9", "generate WorkflowRevision v9 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV9") }},
+	{"workflow-revision-v10", "generate WorkflowRevision v10 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV10") }},
 	{"choice-decision-v2", "generate ChoiceDecision v2 evidence contract", func() ([]byte, error) { return json.Marshal(choiceSchemaV2()) }},
 	{"run-start-v2", "generate RunStart v2 contract", func() ([]byte, error) { return flow.ProtocolSchema("RunStartV2") }},
 	{"package-manifest-v2", "generate PackageManifest v2 contract", func() ([]byte, error) { return flow.ProtocolSchema("PackageManifestV2") }},

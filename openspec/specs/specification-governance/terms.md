@@ -565,13 +565,11 @@ local-owner profile описывает происхождение ответа, 
 <a id="decision-request"></a>
 ### DecisionRequest / DecisionAnswer — Запрос и ответ runtime-решения
 
-**DecisionRequest** — versioned сообщение совместимого executor о ровно одном
-объявленном runtime-выборе текущей Attempt; оно несёт Run/Attempt identity,
-definition и request digest, поэтому не является произвольным native chat
-question. **DecisionAnswer** — typed ответ на этот exact pending request с
-ожидаемой generation Run. Просроченный, конфликтный или неизвестный ответ не
-передаётся другому step и не делает successor ready. Ни один из этих DTO не
-является Approval, Grant, ActionIntent либо DecisionArtifact.
+**DecisionRequest** закрепляет один объявленный runtime-выбор в конкретном Run.
+В версиях `/1` и `/2` executor отправляет запрос текущей Attempt. В версии `/3` запрос создаёт authority для управляющей стадии.
+Поле `owner_target` связывает активацию стадии, действие, принятую цель и отчёт.
+**DecisionAnswer** содержит значение, digest ожидающего запроса и ожидаемую версию Run.
+Authority отклоняет ответ с устаревшей версией или digest. Решение не выдаёт Approval, Grant или ActionIntent.
 
 Для `assisted-session/6` Request `/2` содержит обязательный
 `yield_execution: true`: host прекращает работу по прежней delivery. Только
@@ -594,6 +592,8 @@ question. **DecisionAnswer** — typed ответ на этот exact pending re
 Журнал объясняет происхождение выбора в Run report; automatic recommendation
 никогда не выдаётся за ответ человека. Запись не разрешает внешний effect и не
 заменяет ActionIntent или Approval.
+
+В версии `decision-record/3` поле `request_digest` связывает ответ с конкретным вопросом управляющей стадии. При допуске Core сохраняет идентификатор единственной разрешённой Attempt в `authorized_attempt_id`.
 
 Record `/2` дополнительно сохраняет `cancelled` или `expired` без значения
 ответа, с `closure_reason`. Эта edition относится только к runtime-решению
@@ -1960,6 +1960,8 @@ P2-04 вводит state/read/next/preview v3 для нового Run, если 
 | [DecisionRequest](#decision-request) | `internal/runtime/sessions.go` | `runtime.SessionSubmission.DecisionRequest` | `decision_request` |
 | [DecisionRecord](#decision-record) | `internal/runtime/decisions.go` | `runtime.DecisionRecord` | — |
 | [DecisionRecord](#decision-record) | `internal/runtime/model.go` | `runtime.Run.DecisionLedger` | `decision_ledger` |
+| [DecisionRequest](#decision-request) | `internal/runtime/decisions.go` | `runtime.DecisionRequest.OwnerTarget` | `owner_target` |
+| [DecisionRecord](#decision-record) | `internal/runtime/decisions.go` | `runtime.DecisionRecord.AuthorizedAttemptID` | `authorized_attempt_id` |
 | [ActionIntent](#action-intent) | `internal/runtime/actions.go` | `runtime.ActionIntent` | — |
 | [ActionAdmission](#action-admission) | `internal/runtime/actions.go` | `runtime.ActionAdmission` | — |
 | [ActionDelivery](#action-delivery) | `internal/runtime/actions.go` | `runtime.ActionDelivery` | — |

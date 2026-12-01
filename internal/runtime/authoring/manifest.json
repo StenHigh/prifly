@@ -12,6 +12,7 @@
     {"document": "extension-v2", "id": "urn:prifly:yaml-authoring:extension:2", "path": "extension-v2.schema.json", "patterns": []},
     {"document": "run-decision-v1", "id": "urn:prifly:yaml-authoring:run-decision:1", "path": "run-decision-v1.schema.json", "patterns": [".prifly/workflows/*/decisions/**/*.yaml"]},
     {"document": "workflow-v1", "id": "urn:prifly:yaml-authoring:workflow:1", "path": "workflow-v1.schema.json", "patterns": [".prifly/workflows/*/workflows/**/*.yaml", ".prifly/workflows/*/project/workflows/**/*.yaml"]},
+    {"document": "workflow-v2", "id": "urn:prifly:yaml-authoring:workflow:2", "path": "workflow-v2.schema.json", "patterns": []},
     {"document": "step-v1", "id": "urn:prifly:yaml-authoring:step:1", "path": "step-v1.schema.json", "patterns": []},
     {"document": "step-v2", "id": "urn:prifly:yaml-authoring:step:2", "path": "step-v2.schema.json", "patterns": [".prifly/workflows/*/steps/**/*.yaml", ".prifly/workflows/*/project/steps/**/*.yaml"]},
     {"document": "check-v1", "id": "urn:prifly:yaml-authoring:check:1", "path": "check-v1.schema.json", "patterns": [".prifly/workflows/*/checks/**/*.yaml", ".prifly/workflows/*/project/checks/**/*.yaml"]},

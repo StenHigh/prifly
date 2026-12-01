@@ -22,6 +22,14 @@ type ChoiceDecisionRecord struct {
 // workflows, to the same catalogue that project start seals in the Run.
 func ValidateChoiceDecisions(plan *flow.Plan, catalog *DecisionCatalog) error {
 	for _, p := range workflowPlans(plan) {
+		for _, stage := range p.Workflow.Definition.Stages {
+			if stage.Kind == flow.OwnerAttemptStage {
+				def, ok := decisionDefinition(catalog, stage.DecisionID)
+				if !ok || !ownerDecisionDefinition(def) {
+					return fault("unknown_decision", "controller needs a runtime yes/no decision")
+				}
+			}
+		}
 		for _, id := range slices.Sorted(maps.Keys(p.DecisionIDs)) {
 			def, ok := decisionDefinition(catalog, id)
 			if !ok || def.Phase != "runtime" || def.Destination.Kind != "session_context" {

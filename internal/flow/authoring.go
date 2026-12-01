@@ -11,6 +11,7 @@ import (
 // lowered to an ordinary WorkflowRevision before validation, pinning or run
 // admission; runtime never interprets authoring shortcuts.
 const WorkflowAuthoringVersion = "prifly-workflow/1"
+const WorkflowOwnerAuthoringVersion = "prifly-workflow/2"
 
 // StepAuthoringVersion identifies the concise YAML source form for a
 // StepDefinition v2. It is lowered before schema validation and sealing.
@@ -83,7 +84,7 @@ func workflowValue(data []byte, format string) (any, bool, error) {
 	if format != "yaml" && format != "yml" {
 		return nil, false, problem("unsupported_authoring", "/authoring", "concise workflow authoring is available only in YAML")
 	}
-	if marker != WorkflowAuthoringVersion {
+	if marker != WorkflowAuthoringVersion && marker != WorkflowOwnerAuthoringVersion {
 		return nil, false, problem("unsupported_authoring", "/authoring", "workflow authoring version is not supported")
 	}
 	lowered, err := lowerWorkflowAuthoring(object)
@@ -126,6 +127,11 @@ func lowerWorkflowAuthoring(source map[string]any) (map[string]any, error) {
 	}
 	if _, exists := limits["max_child_depth"]; !exists {
 		limits["max_child_depth"] = json.Number("0")
+	}
+	for id, raw := range stages {
+		if raw.(map[string]any)["kind"] == OwnerAttemptStage && source["authoring"] != WorkflowOwnerAuthoringVersion {
+			return nil, problem("unsupported_authoring", "/stages/"+escapePointer(id), "owner_attempt requires "+WorkflowOwnerAuthoringVersion)
+		}
 	}
 	version := ""
 	if raw, declared := source["schema_version"]; declared {
@@ -615,7 +621,7 @@ func authorStages(value any, refs map[string]any) (map[string]any, error) {
 			if _, exists := stage["output_bindings"]; !exists {
 				stage["output_bindings"] = map[string]any{}
 			}
-		case "repeat":
+		case "repeat", OwnerAttemptStage:
 			for _, field := range []string{"initial_bindings", "next_bindings"} {
 				if _, exists := stage[field]; !exists {
 					stage[field] = map[string]any{}
@@ -895,7 +901,20 @@ func authoredDecisionPredicate(value any) bool {
 	return slices.ContainsFunc(children, authoredDecisionPredicate)
 }
 
+// AuthoringUsesOwnerAttempt selects the authoring marker before package lowering.
+func AuthoringUsesOwnerAttempt(stages map[string]any) bool {
+	for _, raw := range stages {
+		if stage, _ := raw.(map[string]any); stage["kind"] == OwnerAttemptStage {
+			return true
+		}
+	}
+	return false
+}
+
 func authorSchemaVersion(source, inputs, stages map[string]any) string {
+	if AuthoringUsesOwnerAttempt(stages) {
+		return WorkflowRevisionOwnerAttemptVersion
+	}
 	// Deriving the lowest contract that can express the source keeps concise
 	// YAML and hand-written JSON sealing to the same bytes. Naming a verdict
 	// impossible is the one thing only v4 can express, so it alone raises the

@@ -192,6 +192,9 @@ var workflowCompositionPointsContracts []byte
 //go:embed light.schema.json
 var lightContracts []byte
 
+//go:embed owner-attempt.schema.json
+var ownerAttemptContracts []byte
+
 //go:embed schema-migration.schema.json
 var schemaMigrationPublicContracts []byte
 
@@ -205,7 +208,7 @@ var launchSchemaMigrationPublicContracts []byte
 var epicOrchestrationPublicContracts []byte
 
 func publicBundles() [][]byte {
-	return append(historicalPublicBundles(), choiceDecisionV2Contracts, workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts)
+	return append(historicalPublicBundles(), choiceDecisionV2Contracts, workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts, ownerAttemptContracts)
 }
 
 func historicalPublicBundles() [][]byte {

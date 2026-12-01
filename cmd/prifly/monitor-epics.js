@@ -34,7 +34,7 @@ function route(source, epic, task='', reader) {
  if(reader){p.set('child',reader.get('run'));copyReaderFields(p,reader);}
  return '#'+p;
 }
-const readerFields=['tab','cut','node','invocation','definition','artifact','file','event','decision','decision_attempt','decision_digest'];
+const readerFields=['tab','cut','node','invocation','definition','artifact','file','event','decision','decision_attempt','decision_activation','decision_digest','decision_record'];
 function copyReaderFields(to,from){
  for(const key of readerFields){
   if(from.has(key))to.set(key,from.get(key));
@@ -176,7 +176,7 @@ function renderTask(t) {
  const downstream=detail.tasks.filter(x=>x.definition.depends_on?.includes(def.id));
  const why=reason(t);
  const pending=t.pending_decision;
- const question=child && pending ? './#'+new URLSearchParams({source:sharedSource,run:child,tab:'facts',decision:pending.decision_id,decision_attempt:pending.attempt_id,decision_digest:pending.definition_digest,focus:'1'}) : '';
+ const question=child && pending ? './#'+new URLSearchParams({source:sharedSource,run:child,tab:'facts',decision:pending.decision_id,...(pending.owner_target?{decision_activation:pending.owner_target.stage_activation_id,decision_record:String(pending.owner_target.record_number)}:{decision_attempt:pending.attempt_id}),decision_digest:pending.definition_digest,focus:'1'}) : '';
  const previous=(state.run_history||[]).filter(id=>id!==child);
  const chatHistory=(state.chat_history||[]).map(c=>{const url=chatURL(c);return '<li>'+esc(chatLabels[c.status]||c.status)+' · '+(url?link(url,c.id || c.operation_id):esc(c.id || c.operation_id))+'</li>';}).join('');
  let info='<div class="ep-heading"><h2 id="selected-title" tabindex="-1">Задача '+esc(def.id)+'</h2>'+badge(t.status)+'</div><p>'+esc(def.description)+'</p>'+

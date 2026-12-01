@@ -639,7 +639,7 @@ func (e *Engine) validateSchemaMigrationBinding(ctx context.Context, record Pack
 }
 
 func schemaMigrationBindingInvariant(r Run) error {
-	if r.SchemaVersion != CoreSchemaMigrationStateVersion {
+	if r.SchemaVersion != CoreSchemaMigrationStateVersion && (r.SchemaVersion != CoreOwnerStateVersion || r.SchemaMigration == nil) {
 		if r.SchemaMigration != nil {
 			return local.ErrIntegrity
 		}

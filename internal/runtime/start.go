@@ -1536,6 +1536,9 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 		if migrationBinding != nil {
 			stateVersion = higherState(stateVersion, CoreSchemaMigrationStateVersion)
 		}
+		if hasOwnerStage(plan) {
+			stateVersion = CoreOwnerStateVersion
+		}
 		ledger := decisionInitialLedger(options.DecisionSheet, obs)
 		*r = Run{SchemaMigration: migrationBinding, QueueTask: options.QueueTask, QueueRequestBytes: queueRequestBytes, SchemaVersion: stateVersion, ID: runID, AuthorityID: e.Installation.ID, ProjectID: e.Config.ID, ProjectTitle: options.ProjectTitle, Profile: plan.Profile, TrustProfile: "core-local/cooperative", InteractionMode: "with_human", ExecutionMode: "managed", CapacityProfile: "foundation:one-slot", Status: "ready", RootInvocationID: rootID, WorkflowRef: workflowRef, Workflow: plan.Canonical, Definitions: defs, Executors: executors, EffectiveConfiguration: effective, Fork: fork, Recovery: provenance, Brief: briefRef, LockRef: lockRef, Inputs: inputs, Outputs: map[string]ArtifactRef{}, DecisionCatalog: options.DecisionCatalog, DecisionSheet: options.DecisionSheet, DecisionLedger: ledger, Ready: []string{startStage}, Active: []string{}, Activations: map[string]*Activation{}, Steps: map[string]*Step{}, Attempts: map[string]*Attempt{}, Stops: []Stop{}, Publications: []Publication{}, Diagnostics: []Diagnostic{}, Created: obs, CoreBuild: Version, Gaps: []TimingGap{}, Transitions: []StateChange{}, ModelProfileTranslations: options.ModelProfiles, StageResources: options.StageResources, ResourceLimits: options.ResourceLimits}
 		if configurations != nil {
@@ -1675,6 +1678,9 @@ func activateFor(r *Run, p *flow.Plan, invocationID, stageID, activationID, step
 		return err
 	}
 	a := &Activation{ID: activationID, StageID: stageID, InvocationID: invocationID, Kind: stage.Kind, Status: "ready", Created: obs}
+	if stage.Kind == flow.OwnerAttemptStage {
+		a.Owner = &OwnerAttemptProgress{}
+	}
 	if stage.Kind == "repeat" {
 		if !isRepeatState(r.SchemaVersion) {
 			return local.ErrIntegrity
@@ -1827,7 +1833,18 @@ func bindingRefsForBody(r Run, invocationID, bodyID string, bindings map[string]
 				}
 				return nil, errors.New("binding join producer has not settled")
 			}
-			if a != nil && (a.Kind == "call" || a.Kind == "repeat") {
+			if a != nil && a.Kind == flow.OwnerAttemptStage && a.Status == "completed" && a.Owner != nil && (b.Port == flow.OwnerTargetPort || b.Port == flow.OwnerReportPort) {
+				rec := r.DecisionLedger[a.Owner.RecordNumber-1]
+				if string(rec.Value) == "false" {
+					if b.Port == flow.OwnerReportPort {
+						refs[name] = rec.OwnerTarget.Report
+					} else {
+						refs[name] = rec.OwnerTarget.Target
+					}
+				}
+				continue
+			}
+			if a != nil && (a.Kind == "call" || a.Kind == "repeat" || a.Kind == flow.OwnerAttemptStage) {
 				child := r.currentBody(a)
 				if a.Status == "completed" && child != nil && child.Status == "completed" {
 					if ref, ok := child.Outputs[b.Port]; ok {

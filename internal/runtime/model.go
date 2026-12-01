@@ -543,7 +543,8 @@ type Activation struct {
 	Settled      *Observation `json:"settled,omitempty"`
 	// Repeat owns only the bounded loop's current progress. Previous body
 	// invocations and decisions remain separately identified in the journal.
-	Repeat *RepeatProgress `json:"repeat,omitempty"`
+	Owner  *OwnerAttemptProgress `json:"owner_attempt,omitempty"`
+	Repeat *RepeatProgress       `json:"repeat,omitempty"`
 	// Parallel owns only the fan-out's current progress. Every branch remains
 	// a separately identified invocation and every decision stays in the journal.
 	Parallel *ParallelProgress `json:"parallel,omitempty"`

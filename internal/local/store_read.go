@@ -12,6 +12,20 @@ func (s *Store) Read(ctx context.Context, runID string, after int64, limit int) 
 	return s.ReadAt(ctx, runID, -1, after, limit)
 }
 
+// CurrentSnapshot reads the verified live projection without loading historical
+// event payloads. The read transaction covers any referenced packed bytes.
+func (s *Store) CurrentSnapshot(ctx context.Context, runID string) (Snapshot, error) {
+	if !validIdentity(runID) {
+		return Snapshot{}, errors.New("invalid run identity")
+	}
+	conn, err := s.begin(ctx, false)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer rollbackClose(conn)
+	return loadSnapshotWithPacking(ctx, conn, runID, s.packedColumn("snapshot_packed"))
+}
+
 // ReadCut returns the current boundary of durable authority observations.
 func (s *Store) ReadCut(ctx context.Context) (int64, error) {
 	conn, err := s.begin(ctx, false)

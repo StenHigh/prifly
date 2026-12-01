@@ -10,10 +10,11 @@ import (
 // MonitorDecisionTarget selects one occurrence, even when a session asks the
 // same definition again. Record is one-based in the Run's append-only ledger.
 type MonitorDecisionTarget struct {
-	Decision string `json:"decision"`
-	Attempt  string `json:"decision_attempt"`
-	Digest   string `json:"decision_digest"`
-	Record   string `json:"decision_record"`
+	Decision   string `json:"decision"`
+	Attempt    string `json:"decision_attempt,omitempty"`
+	Activation string `json:"decision_activation,omitempty"`
+	Digest     string `json:"decision_digest"`
+	Record     string `json:"decision_record"`
 }
 
 // MonitorBranchReason adds Full's exact navigation target to the board's
@@ -49,12 +50,21 @@ type MonitorRoundStep struct {
 
 func monitorPendingQuestion(r Run) (*MonitorDecisionTarget, string) {
 	d := r.PendingDecision
-	if d == nil || d.RunID != r.ID || d.AttemptID == "" || d.DefinitionDigest == "" || r.Attempts[d.AttemptID] == nil {
+	if d == nil || d.RunID != r.ID || d.DefinitionDigest == "" {
 		return nil, ""
 	}
 	def, ok := decisionDefinition(r.DecisionCatalog, d.DecisionID)
 	digest, err := DecisionDefinitionDigest(def)
 	if !ok || err != nil || digest != d.DefinitionDigest {
+		return nil, ""
+	}
+	if d.OwnerTarget != nil {
+		if !r.openOwnerRequest(d) {
+			return nil, ""
+		}
+		return &MonitorDecisionTarget{Decision: d.DecisionID, Activation: d.OwnerTarget.ActivationID, Digest: d.DefinitionDigest, Record: strconv.Itoa(d.OwnerTarget.RecordNumber)}, def.Title
+	}
+	if d.AttemptID == "" || r.Attempts[d.AttemptID] == nil {
 		return nil, ""
 	}
 	target := (*MonitorDecisionTarget)(nil)
@@ -65,7 +75,7 @@ func monitorPendingQuestion(r Run) (*MonitorDecisionTarget, string) {
 		if target != nil {
 			return nil, ""
 		}
-		target = &MonitorDecisionTarget{d.DecisionID, d.AttemptID, d.DefinitionDigest, strconv.Itoa(i + 1)}
+		target = &MonitorDecisionTarget{Decision: d.DecisionID, Attempt: d.AttemptID, Digest: d.DefinitionDigest, Record: strconv.Itoa(i + 1)}
 	}
 	return target, def.Title
 }
@@ -91,7 +101,11 @@ func monitorBranchFacts(r Run, choices []ChoiceDecision) *MonitorBranchFacts {
 		}
 		facts := MonitorBranchFacts{Reason: MonitorBranchReason{MonitorReason: MonitorReason{Code: "decision", Text: title, Action: "facts", AttemptID: pending.AttemptID}, Question: target}}
 		if target != nil && err == nil {
-			prior := trace.precedingRepeat(r.Activations[r.Attempts[target.Attempt].ActivationID])
+			activationID := target.Activation
+			if target.Attempt != "" {
+				activationID = r.Attempts[target.Attempt].ActivationID
+			}
+			prior := trace.precedingRepeat(r.Activations[activationID])
 			if prior != nil && prior.Limit > 0 {
 				facts.RoundScope, facts.Rounds, facts.Limit = prior.RoundScope, prior.Rounds, prior.Limit
 			}

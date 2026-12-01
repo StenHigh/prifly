@@ -132,7 +132,7 @@ func ProtocolSchemaNames() ([]string, error) {
 		"PublicationSourceDefinitionV4", "PublicationSourceDefinitionV5", "PublicationSourceDefinitionV6",
 		"PublicationSourceDefinitionV7", "PublicationSourceDefinitionV8",
 		"StepDefinitionV2", "StepDefinitionV3", "StepDefinitionV4", "StepDefinitionV5", "StepDefinitionV6", "StepDefinitionV7", "StepDefinitionV8", "StepDefinitionV9", "StepDefinitionV10", "StepDefinitionV11", "StepDefinitionV12", "StepDefinitionV13", "StepDefinitionV14",
-		"WorkflowRevisionV2", "WorkflowRevisionV3", "WorkflowRevisionV4", "WorkflowRevisionV5", "WorkflowRevisionV6", "WorkflowRevisionV7", "WorkflowRevisionV8", "WorkflowRevisionV9",
+		"WorkflowRevisionV2", "WorkflowRevisionV3", "WorkflowRevisionV4", "WorkflowRevisionV5", "WorkflowRevisionV6", "WorkflowRevisionV7", "WorkflowRevisionV8", "WorkflowRevisionV9", "WorkflowRevisionV10",
 	}
 	for name := range defs {
 		names = append(names, name)
@@ -252,7 +252,7 @@ func buildProtocolSchema(name string) ([]byte, error) {
 		extension = workflowRevisionV2Schema
 	case "WorkflowRevisionV7":
 		extension = workflowRevisionV2Schema
-	case "WorkflowRevisionV8", "WorkflowRevisionV9":
+	case "WorkflowRevisionV8", "WorkflowRevisionV9", "WorkflowRevisionV10":
 		extension = workflowRevisionV2Schema
 	}
 	if extension != nil {
@@ -289,7 +289,7 @@ func buildProtocolSchema(name string) ([]byte, error) {
 		if name == "StepDefinitionV14" {
 			stepDefinitionV14(root)
 		}
-		revisions := []string{"WorkflowRevisionV3", "WorkflowRevisionV4", "WorkflowRevisionV5", "WorkflowRevisionV6", "WorkflowRevisionV7", "WorkflowRevisionV8", "WorkflowRevisionV9"}
+		revisions := []string{"WorkflowRevisionV3", "WorkflowRevisionV4", "WorkflowRevisionV5", "WorkflowRevisionV6", "WorkflowRevisionV7", "WorkflowRevisionV8", "WorkflowRevisionV9", "WorkflowRevisionV10"}
 		revisionMutators := []func(){
 			func() { workflowRevisionV3(root, defs) },
 			func() { workflowRevisionV4(root, defs) },
@@ -298,6 +298,7 @@ func buildProtocolSchema(name string) ([]byte, error) {
 			func() { workflowRevisionV7(root) },
 			func() { workflowRevisionV8(root) },
 			func() { workflowRevisionV9(root, defs) },
+			func() { workflowRevisionV10(root, defs) },
 		}
 		for i := 0; i <= slices.Index(revisions, name); i++ {
 			revisionMutators[i]()

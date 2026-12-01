@@ -93,7 +93,17 @@ func monitorBoard(r Run, view local.MonitorRead) *MonitorBoard {
 		}
 	}
 	if d := r.PendingDecision; d != nil {
-		add("decision", "decision", "Ожидается ответ: "+d.DecisionID, "facts", "", d.AttemptID)
+		text := "Ожидается ответ: " + d.DecisionID
+		activation := ""
+		if d.OwnerTarget != nil {
+			activation = d.OwnerTarget.ActivationID
+			label := d.OwnerTarget.TargetLabel
+			if label == "" {
+				label = d.OwnerTarget.Target.Digest
+			}
+			text += " · " + d.OwnerTarget.ActionRef.ID + " · " + label + " · " + d.OwnerTarget.Report.Digest
+		}
+		add("decision", "decision", text, "facts", activation, d.AttemptID)
 	}
 	ids := make([]string, 0, len(r.Activations))
 	for id, a := range r.Activations {

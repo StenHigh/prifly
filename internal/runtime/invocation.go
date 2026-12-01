@@ -26,19 +26,23 @@ type Invocation struct {
 	// BranchID is the declared identity of a parallel branch member. It is a
 	// name from the definition, never a position, so reordering the definition
 	// produces a different branch rather than silently renumbering this one.
-	BranchID           string                 `json:"branch_id,omitempty"`
-	WorkflowRef        flow.Ref               `json:"workflow_ref"`
-	Status             string                 `json:"status"`
-	Outcome            *string                `json:"outcome"`
-	Inputs             map[string]ArtifactRef `json:"input_refs"`
-	Outputs            map[string]ArtifactRef `json:"output_refs"`
-	Ready              []string               `json:"ready_stages"`
-	Created            Observation            `json:"created"`
-	Settled            *Observation           `json:"settled,omitempty"`
-	ControlTransitions int64                  `json:"control_transitions"`
-	StepInstances      int64                  `json:"step_instances"`
-	ResumeRequired     bool                   `json:"resume_required"`
-	CancelRequested    bool                   `json:"cancel_requested"`
+	BranchID              string                 `json:"branch_id,omitempty"`
+	WorkflowRef           flow.Ref               `json:"workflow_ref"`
+	Status                string                 `json:"status"`
+	Outcome               *string                `json:"outcome"`
+	Inputs                map[string]ArtifactRef `json:"input_refs"`
+	Outputs               map[string]ArtifactRef `json:"output_refs"`
+	Ready                 []string               `json:"ready_stages"`
+	Created               Observation            `json:"created"`
+	Settled               *Observation           `json:"settled,omitempty"`
+	OwnerRequestDigest    string                 `json:"owner_request_digest,omitempty"`
+	OwnerRecordNumber     int                    `json:"owner_record_number,omitempty"`
+	AuthorizedTransitions int64                  `json:"authorized_transitions,omitempty"`
+	AuthorizedSteps       int64                  `json:"authorized_steps,omitempty"`
+	ControlTransitions    int64                  `json:"control_transitions"`
+	StepInstances         int64                  `json:"step_instances"`
+	ResumeRequired        bool                   `json:"resume_required"`
+	CancelRequested       bool                   `json:"cancel_requested"`
 }
 
 // MarshalJSON preserves the legacy Run encoding, including empty/null ready
@@ -416,12 +420,29 @@ func (r *Run) chargeInvocation(invID string, controls, steps int64) error {
 	if r.ControlTransitions != lineage[len(lineage)-1].ControlTransitions {
 		return faultf("invalid_invocation", "root and Run control counters disagree")
 	}
+	// Below the authorization boundary each invocation still enforces its own
+	// finite cap. Ancestors retain the actual charge separately from their
+	// automatic budget. No later sibling inherits an unused allowance.
+	authorizedAncestor := len(lineage)
 	for i, inv := range lineage {
-		if !invocationBudgetFits(inv.ControlTransitions, controls, limits[i].MaxControlTransitions) || !invocationBudgetFits(inv.StepInstances, steps, limits[i].MaxStepInstances) {
+		if inv.AuthorizedSteps < 0 || inv.AuthorizedTransitions < 0 || inv.AuthorizedSteps > inv.StepInstances || inv.AuthorizedTransitions > inv.ControlTransitions {
+			return local.ErrIntegrity
+		}
+		if i < authorizedAncestor && (!invocationBudgetFits(inv.ControlTransitions-inv.AuthorizedTransitions, controls, limits[i].MaxControlTransitions) || !invocationBudgetFits(inv.StepInstances-inv.AuthorizedSteps, steps, limits[i].MaxStepInstances)) {
 			return local.Reject("budget_exhausted", "invocation or ancestor control transition or step instance limit reached")
 		}
+		if inv.OwnerRequestDigest != "" {
+			if r.ownerRecord(inv) == nil {
+				return local.ErrIntegrity
+			}
+			authorizedAncestor = i + 1
+		}
 	}
-	for _, inv := range lineage {
+	for i, inv := range lineage {
+		if i >= authorizedAncestor {
+			inv.AuthorizedTransitions += controls
+			inv.AuthorizedSteps += steps
+		}
 		inv.ControlTransitions += controls
 		inv.StepInstances += steps
 	}
@@ -528,6 +549,9 @@ func (r Run) invocationLimits(invID string) ([]*Invocation, []flow.Limits, error
 				return nil, nil, faultf("invalid_invocation", "branch is not a member of its pinned stage")
 			}
 			ref = stage.ParallelBranches[index].WorkflowRef
+		}
+		if stage.Kind == flow.OwnerAttemptStage {
+			ref = stage.BodyWorkflowRef
 		}
 		if stage.Kind == "repeat" {
 			ref = stage.BodyWorkflowRef

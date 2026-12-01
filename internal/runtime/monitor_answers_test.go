@@ -67,22 +67,7 @@ func TestMonitorDecisionDelivery(t *testing.T) {
 			}
 			plan := exampleEpicPlan()
 			if mode == "epic" {
-				epic := newEpic(plan, e.Installation.ID, e.Config.ID)
-				epic.Tasks["a"].RunID = id
-				epic.Tasks["a"].Chat = &EpicChat{ID: "original", URL: "codex://threads/original", Status: "ready"}
-				binding := EpicRunBinding{OrchestratorID: plan.OrchestratorRunID, TaskID: "a", ChatID: "original", Host: plan.Host, Launch: "report", CommandDigest: defDigest}
-				for key, v := range map[string]any{epicKey(plan.OrchestratorRunID): epic, epicRunKey(id): binding} {
-					data, err := canonical(v)
-					if err != nil {
-						t.Fatal(err)
-					}
-					cmd := local.AuthorityCommand{ID: derivedID("command", key), Key: key, Actor: "owner", Payload: data}
-					if _, err := e.Store.ApplyAuthority(ctx, cmd, func(local.AuthoritySnapshot) (local.AuthorityChange, error) {
-						return local.AuthorityChange{Data: data, Result: json.RawMessage(`{}`)}, nil
-					}); err != nil {
-						t.Fatal(err)
-					}
-				}
+				bindOwnerTestChat(t, e, plan, id, defDigest)
 			}
 			view, err := e.MonitorView(ctx, id)
 			if err != nil {
@@ -160,5 +145,26 @@ func TestMonitorDecisionDelivery(t *testing.T) {
 				t.Fatalf("wrong ledger after repeated question: %+v", target)
 			}
 		})
+	}
+}
+
+func bindOwnerTestChat(t *testing.T, e *Engine, plan EpicPlan, id, defDigest string) {
+	t.Helper()
+	ctx := context.Background()
+	epic := newEpic(plan, e.Installation.ID, e.Config.ID)
+	epic.Tasks["a"].RunID = id
+	epic.Tasks["a"].Chat = &EpicChat{ID: "original", URL: "codex://threads/original", Status: "ready"}
+	binding := EpicRunBinding{OrchestratorID: plan.OrchestratorRunID, TaskID: "a", ChatID: "original", Host: plan.Host, Launch: "report", CommandDigest: defDigest}
+	for key, v := range map[string]any{epicKey(plan.OrchestratorRunID): epic, epicRunKey(id): binding} {
+		data, err := canonical(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := local.AuthorityCommand{ID: derivedID("command", key), Key: key, Actor: "owner", Payload: data}
+		if _, err := e.Store.ApplyAuthority(ctx, cmd, func(local.AuthoritySnapshot) (local.AuthorityChange, error) {
+			return local.AuthorityChange{Data: data, Result: json.RawMessage(`{}`)}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

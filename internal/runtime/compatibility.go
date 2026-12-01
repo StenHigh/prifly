@@ -186,7 +186,8 @@ func Capabilities() CapabilityManifest {
 	profile.WorkflowVersions = append(profile.WorkflowVersions, flow.WorkflowRevisionResumeVersion)
 	profile.Capabilities = append(profile.Capabilities, "workflow_resume")
 	profile.WorkflowVersions = append(profile.WorkflowVersions, flow.WorkflowRevisionDecisionVersion)
-	profile.Capabilities = append(profile.Capabilities, "choice_runtime_decision")
+	profile.WorkflowVersions = append(profile.WorkflowVersions, flow.WorkflowRevisionOwnerAttemptVersion)
+	profile.Capabilities = append(profile.Capabilities, "choice_runtime_decision", "owner_attempt")
 	// Step contract 14 lets a program declare a bounded external write, as 11
 	// lets an assisted step. Its retry class then decides whether a program
 	// that ended without an accepted result runs again unattended: only
@@ -227,6 +228,9 @@ func Capabilities() CapabilityManifest {
 	profile.StateVersion, profile.ReadVersion = CoreSchemaMigrationStateVersion, CoreSchemaMigrationReadVersion
 	profile.StateVersions = append(profile.StateVersions, CoreSchemaMigrationStateVersion)
 	profile.ReadVersions = append(profile.ReadVersions, CoreSchemaMigrationReadVersion)
+	profile.StateVersion, profile.ReadVersion = CoreOwnerStateVersion, CoreOwnerReadVersion
+	profile.StateVersions = append(profile.StateVersions, CoreOwnerStateVersion)
+	profile.ReadVersions = append(profile.ReadVersions, CoreOwnerReadVersion)
 	profile.Capabilities = append(profile.Capabilities, "shared_schema_migration", "project_launch_schema_migration")
 	profile.Capabilities = append(profile.Capabilities, "epic_orchestration", "epic_resource_wait")
 	profile.Capabilities = append(profile.Capabilities, "run_chat_link", "monitor_decision_answer")
