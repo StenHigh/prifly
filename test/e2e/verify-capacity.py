@@ -12,7 +12,7 @@ host is involved — which is also why `capacity_conflict` itself is out of scop
 here: reaching it needs an outstanding attempt with no live driver, and only an
 assisted step leaves one.
 
-Requires an explicitly built binary. Keeps its temporary project for inspection.
+Requires an explicitly built binary. Pass --target to keep the project for inspection.
 """
 
 import argparse
@@ -23,6 +23,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from fixture_environment import cli_environment, scratch_root
 
 HOLD_SECONDS = 12
 STATE_REFUSAL, USAGE_REFUSAL = 3, 2
@@ -37,7 +39,7 @@ def main():
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     binary_digest = hashlib.sha256(binary.read_bytes()).hexdigest()
-    target = (args.target or Path(tempfile.mkdtemp(prefix="prifly-capacity-", dir="/tmp"))).resolve()
+    target = (args.target or Path(tempfile.mkdtemp(prefix="prifly-capacity-", dir=scratch_root()))).resolve()
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         parser.error("target must be absent or empty; no existing project files were changed")
     fixture = Path(__file__).resolve().parents[2] / "test/fixtures/foundation/create-demo.py"
@@ -59,7 +61,7 @@ printf '{{"schema_version":"1","run_id":"%s","step_instance_id":"%s","attempt_id
     settings_path.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
 
     def cli(*arguments, expect=0, timeout=120):
-        command = subprocess.run([str(binary), "--project", str(target), "--json", *arguments], capture_output=True, text=True, timeout=timeout)
+        command = subprocess.run([str(binary), "--project", str(target), "--json", *arguments], env=cli_environment(), capture_output=True, text=True, timeout=timeout)
         assert command.returncode == expect, f"CLI {arguments[:2]} exited {command.returncode}, wanted {expect}: {command.stderr[:400]}"
         stream = command.stdout if expect == 0 else command.stderr
         return json.loads(stream.strip().splitlines()[-1]) if stream.strip() else {}
@@ -74,7 +76,7 @@ printf '{{"schema_version":"1","run_id":"%s","step_instance_id":"%s","attempt_id
 
     holder = subprocess.Popen([str(binary), "--project", str(target), "--json", "run", "start", "--workflow", "workflows/shell.json",
                                "--brief", "brief.json", "--command-id", "command:capacity-holder", "--drive"],
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                              env=cli_environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         deadline, held = time.monotonic() + HOLD_SECONDS, {}
         while time.monotonic() < deadline:

@@ -17,6 +17,8 @@ import subprocess
 import sys
 import time
 
+from fixture_environment import cli_environment
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -36,7 +38,7 @@ def main():
     target.mkdir(parents=True, exist_ok=False)
     home = target / 'home'
     home.mkdir()
-    env = {**os.environ, 'HOME': str(home), 'XDG_CONFIG_HOME': str(home / '.config')}
+    env = cli_environment(home)
 
     root = Path(__file__).resolve().parents[2]
     subprocess.run([sys.executable, '-B', str(root / 'test/fixtures/project-task-queue/setup.py'),

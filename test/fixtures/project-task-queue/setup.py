@@ -6,9 +6,12 @@ This creates no claim or Run and does not qualify live host question waiting.
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "test" / "e2e"))
+from fixture_environment import cli_environment
 
 
 def main():
@@ -21,7 +24,7 @@ def main():
     target.mkdir(parents=True, exist_ok=False)
     home = target / 'home'
     home.mkdir()
-    env = {**os.environ, 'HOME': str(home), 'XDG_CONFIG_HOME': str(home / '.config')}
+    env = cli_environment(home)
 
     root = Path(__file__).resolve().parents[3]
     subprocess.run(['python3', '-B', str(root / 'test/fixtures/project-launch-advice/setup.py'),

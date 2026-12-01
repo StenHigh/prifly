@@ -5,6 +5,10 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "test" / "e2e"))
+from fixture_environment import cli_environment
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--prifly", required=True, type=Path)
@@ -20,7 +24,7 @@ authority = destination / "authority"
 repository.mkdir()
 
 def cli(*argv):
-    result = subprocess.run([str(binary), *map(str, argv), "--json"], capture_output=True, text=True)
+    result = subprocess.run([str(binary), *map(str, argv), "--json"], env=cli_environment(), capture_output=True, text=True)
     if result.returncode:
         raise SystemExit(f"Pri-Fly refused {argv}: {result.stderr}")
     return json.loads(result.stdout)

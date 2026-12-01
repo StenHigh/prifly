@@ -82,16 +82,16 @@ func TestCLIClaimOwnershipAccumulatedAuthority(t *testing.T) {
 	cliCall := func(args ...string) (int, string, string) {
 		if binary := os.Getenv("PRIFLY_CLAIM_FIXTURE_BINARY"); binary != "" && args[0] != "project" {
 			commandArgs := append(append([]string{"--project", authority}, args...), "--json")
-			command := exec.Command(binary, commandArgs...)
+			executable := binary
 			measurement := ""
 			if runtime.GOOS == "linux" {
 				if _, err := os.Stat("/usr/bin/time"); err == nil {
 					measurement = filepath.Join(t.TempDir(), "peak-rss-kib")
-					measuredArgs := append([]string{"-o", measurement, "-f", "%M", "--", binary}, commandArgs...)
-					command = exec.Command("/usr/bin/time", measuredArgs...)
+					commandArgs = append([]string{"-o", measurement, "-f", "%M", "--", binary}, commandArgs...)
+					executable = "/usr/bin/time"
 				}
 			}
-			command.Env = append(os.Environ(), "XDG_CONFIG_HOME="+t.TempDir())
+			command := fixtureCLICommand(t, executable, commandArgs...)
 			var out, stderr bytes.Buffer
 			command.Stdout = &out
 			command.Stderr = &stderr
@@ -127,7 +127,7 @@ func TestCLIClaimOwnershipAccumulatedAuthority(t *testing.T) {
 		t.Fatalf("create: %d %s", code, stderr)
 	}
 	if baseline := os.Getenv("PRIFLY_CLAIM_BASELINE_BINARY"); baseline != "" {
-		cmd := exec.Command(baseline, "--project", authority, "claim", "release", "--id", claimed.Claim.ID, "--generation", fmt.Sprint(claimed.Claim.Generation), "--json")
+		cmd := fixtureCLICommand(t, baseline, "--project", authority, "claim", "release", "--id", claimed.Claim.ID, "--generation", fmt.Sprint(claimed.Claim.Generation), "--json")
 		output, err := cmd.CombinedOutput()
 		if err == nil || !bytes.Contains(output, []byte(`"code":"invalid_input"`)) {
 			t.Fatalf("baseline did not reproduce scan failure: %v %s", err, output)

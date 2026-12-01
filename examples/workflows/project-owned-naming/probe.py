@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "test" / "e2e"))
+from fixture_environment import cli_environment, scratch_root
+
 
 def digest(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
@@ -36,7 +39,7 @@ class Probe:
 
     def call(self, *args, refusal=None):
         command = [str(self.binary), "--json", *map(str, args)]
-        result = subprocess.run(command, capture_output=True, text=True, timeout=180)
+        result = subprocess.run(command, env=cli_environment(), capture_output=True, text=True, timeout=180)
         self.calls.append({"arguments": list(map(str, args)), "exit": result.returncode})
         if refusal:
             assert result.returncode != 0, result.stdout
@@ -231,14 +234,14 @@ def main():
     binary = args.binary.resolve(strict=True)
     report = {"binary": str(binary), "binary_digest": digest(binary.read_bytes()), "released_acceptance": False}
     for name, journey in [("generic", generic)] + ([("official", official)] if args.official else []):
-        with tempfile.TemporaryDirectory(prefix="prifly-naming-19-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="prifly-naming-19-", dir=scratch_root()) as temporary:
             probe = Probe(binary, Path(temporary))
             try:
                 report[name] = journey(probe)
             finally:
                 probe.cleanup()
             report[name]["commands"] = probe.calls
-    report["version"] = json.loads(subprocess.check_output([str(binary), "version", "--json"], text=True, timeout=30))
+    report["version"] = json.loads(subprocess.check_output([str(binary), "version", "--json"], env=cli_environment(), text=True, timeout=30))
     output = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
     if args.evidence:
         args.evidence.write_text(output)

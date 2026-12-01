@@ -5,7 +5,7 @@ No database edits, authority copies or fabricated replay records are used.
 The default choice check uses the frozen P2-01 executable. --extension call
 uses the frozen P2-02 executable; --extension repeat uses frozen P2-03 call
 trees. Both check scoped state plus the new journal boundary. Raw CLI
-responses, fixtures and both projects remain inspectable.
+responses stay beside the evidence.
 """
 
 import argparse
@@ -16,6 +16,10 @@ import platform
 import subprocess
 import tempfile
 import time
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test" / "e2e"))
+from fixture_environment import cli_environment, scratch_root
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,15 +61,15 @@ def main():
     evidence = args.evidence.absolute()
     evidence.parent.mkdir(parents=True, exist_ok=True)
     with evidence.open("xb") as evidence_file:
-        temporary = Path(tempfile.mkdtemp(prefix=f"prifly-{extension}-upgrade-", dir="/tmp")).resolve()
+        temporary = Path(tempfile.mkdtemp(prefix=f"prifly-{extension}-upgrade-", dir=scratch_root())).resolve()
         previous, extensions = temporary / "previous", temporary / (extension + "s")
-        transcript = temporary / "transcript"
+        transcript = evidence.with_name(evidence.name + ".transcript")
         transcript.mkdir()
         report = {
             "schema_version": f"{extension}-upgrade-evidence/1", "outcome": "failed", "binaries": identities,
             "reference_" + old_label.lower() + "_sha256": expected_old_sha256, "harness_sha256": digest(Path(__file__).read_bytes()),
             "host": {"platform": platform.platform(), "machine": platform.machine(), "python": platform.python_version()},
-            "temporary_directory": str(temporary), "previous_project": str(previous), extension + "_project": str(extensions),
+            "temporary_directory": str(temporary), "previous_project": str(previous), extension + "_project": str(extensions), "transcript": str(transcript),
             "commands": [], "comparisons": [],
             "limitations": [
                 "Local cooperative processes only; no sandbox or external-effect guarantee.",
@@ -98,7 +102,7 @@ def main():
 
         def cli(binary, project, label, *arguments, rejection=None):
             argv = [str(binary), "--project", str(project), "--json", *map(str, arguments)]
-            result = subprocess.run(argv, capture_output=True, timeout=90)
+            result = subprocess.run(argv, env=cli_environment(), capture_output=True, timeout=90)
             entry = record_cli(label, argv, result)
             if rejection:
                 assert result.returncode > 0 and not result.stdout, (label, "expected clean refusal")
@@ -486,7 +490,7 @@ def main():
                 # File streams avoid a full stdout pipe blocking CLI exit
                 # while this parent is releasing the worker workspaces.
                 repeat_streams = (tempfile.TemporaryFile(), tempfile.TemporaryFile())
-                repeat_driver = subprocess.Popen(argv, stdout=repeat_streams[0], stderr=repeat_streams[1])
+                repeat_driver = subprocess.Popen(argv, env=cli_environment(), stdout=repeat_streams[0], stderr=repeat_streams[1])
                 deadline, probe = time.monotonic() + 25, 0
                 while True:
                     assert repeat_driver.poll() is None, "repeat driver exited before the controlled entry boundary"

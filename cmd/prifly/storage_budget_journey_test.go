@@ -25,7 +25,7 @@ func storageBudgetCLI(t *testing.T, authority string, args ...string) (int, stri
 		return runCLI(t, args...)
 	}
 	var out, stderr bytes.Buffer
-	command := exec.Command(binary, append(args, "--json")...)
+	command := fixtureCLICommand(t, binary, append(args, "--json")...)
 	command.Stdout = &out
 	command.Stderr = &stderr
 	err := command.Run()
@@ -78,7 +78,7 @@ func TestCLIStorageBudgetLegacyPrepareIsReadOnly(t *testing.T) {
 		t.Skip("set PRIFLY_STORAGE_BASELINE_BINARY to a storage-9 binary")
 	}
 	authority := filepath.Join(t.TempDir(), "authority")
-	if output, err := exec.Command(old, "init", authority, "--json").CombinedOutput(); err != nil {
+	if output, err := fixtureCLICommand(t, old, "init", authority, "--json").CombinedOutput(); err != nil {
 		t.Fatal(err, string(output))
 	}
 	before := budgetAuthorityHashes(t, authority)
@@ -114,7 +114,7 @@ func TestCLIStorageBudgetLegacyPrepareIsReadOnly(t *testing.T) {
 	if code != 0 {
 		t.Fatal(code, stderr)
 	}
-	if output, err := exec.Command(old, "--project", authority, "doctor", "--json").CombinedOutput(); err == nil || !strings.Contains(string(output), "unsupported_storage_version") {
+	if output, err := fixtureCLICommand(t, old, "--project", authority, "doctor", "--json").CombinedOutput(); err == nil || !strings.Contains(string(output), "unsupported_storage_version") {
 		t.Fatal("old binary accepted migrated storage", string(output), err)
 	}
 }

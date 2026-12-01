@@ -19,8 +19,12 @@ import time
 import urllib.error
 import urllib.request
 
+from fixture_environment import cli_environment, scratch_root
+
 
 def command_json(binary, *args, env=None):
+    if env is None:
+        env = cli_environment()
     result = subprocess.run([str(binary), '--json', *args], capture_output=True, text=True, timeout=30, env=env)
     if result.returncode:
         raise RuntimeError(f'{args[:4]}: {result.stderr.splitlines()[-1:]}')
@@ -181,7 +185,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     binary = args.binary.resolve(strict=True)
-    target = (args.target or Path(tempfile.mkdtemp(prefix='prifly-board-', dir='/tmp'))).resolve()
+    target = (args.target or Path(tempfile.mkdtemp(prefix='prifly-board-', dir=scratch_root()))).resolve()
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         parser.error('target must be absent or empty')
     target.mkdir(parents=True, exist_ok=True)
@@ -198,7 +202,7 @@ def main():
                            cwd=root, env=fixture_env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
     home = target / 'home'
     home.mkdir()
-    env = {**os.environ, 'HOME': str(home), 'XDG_CONFIG_HOME': str(home / '.config')}
+    env = cli_environment(home)
     # Copies are inspected read-only. A separate authority created at its
     # final path exercises live CLI writes without rewriting relocation guards.
     live = fixtures / 'live'

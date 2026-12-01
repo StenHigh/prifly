@@ -2,8 +2,7 @@
 """Verify actual F1 -> F2 CLI compatibility without copying an authority.
 
 Supply two distinct saved executables. Both must run natively; local process
-and Unix socket access are required. Projects and raw command outputs remain
-in a new temporary directory. Existing evidence is never overwritten.
+and Unix socket access are required. Raw command outputs stay beside the evidence.
 """
 
 import argparse
@@ -15,6 +14,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test" / "e2e"))
+from fixture_environment import cli_environment, scratch_root
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,13 +55,14 @@ def main():
     # Keep an exclusive handle so failures are recorded without replacing a
     # previous result or mistaking a partially executed verification for PASS.
     with evidence.open("xb") as evidence_file:
-        temporary = Path(tempfile.mkdtemp(prefix="prifly-upgrade-", dir="/tmp")).resolve()
-        f1, f2, outputs = temporary / "foundation", temporary / "extended", temporary / "transcript"
+        temporary = Path(tempfile.mkdtemp(prefix="prifly-upgrade-", dir=scratch_root())).resolve()
+        f1, f2 = temporary / "foundation", temporary / "extended"
+        outputs = evidence.with_name(evidence.name + ".transcript")
         outputs.mkdir()
         report = {
             "schema_version": "upgrade-compatibility-evidence/1", "outcome": "failed",
             "host": {"platform": platform.platform(), "machine": platform.machine(), "python": platform.python_version()},
-            "temporary_directory": str(temporary), "f1_project": str(f1), "f2_project": str(f2),
+            "temporary_directory": str(temporary), "f1_project": str(f1), "f2_project": str(f2), "transcript": str(outputs),
             "binaries": identities, "reference_f1_rc_1_sha256": F1_RC_SHA256,
             "old_matches_f1_rc_1": identities["old"]["sha256"] == F1_RC_SHA256,
             "harness_sha256": sha256(Path(__file__).read_bytes()),
@@ -77,7 +80,7 @@ def main():
 
         def invoke(label, argv, *, reject=False):
             argv = [str(item) for item in argv]
-            result = subprocess.run(argv, capture_output=True, timeout=60)
+            result = subprocess.run(argv, env=cli_environment(), capture_output=True, timeout=60)
             entry = {"label": label, "argv": argv, "exit_code": result.returncode}
             for stream in ("stdout", "stderr"):
                 data = getattr(result, stream)

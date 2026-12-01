@@ -7,7 +7,7 @@ directory, so the second task was refused. Go tests cover the rule; nothing
 covered the trees themselves — that both are real, independent checkouts an
 executor can commit in.
 
-Requires an explicitly built binary. Keeps its temporary project for inspection.
+Requires an explicitly built binary. Pass --target to keep the project for inspection.
 """
 
 import argparse
@@ -17,6 +17,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+
+from fixture_environment import cli_environment, scratch_root
 
 
 def main():
@@ -28,7 +30,7 @@ def main():
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     binary_digest = hashlib.sha256(binary.read_bytes()).hexdigest()
-    target = (args.target or Path(tempfile.mkdtemp(prefix="prifly-parallel-", dir="/tmp"))).resolve()
+    target = (args.target or Path(tempfile.mkdtemp(prefix="prifly-parallel-", dir=scratch_root()))).resolve()
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         parser.error("target must be absent or empty; no existing project files were changed")
     authority, repository = target / "authority", target / "repository"
@@ -47,12 +49,12 @@ def main():
     git(repository, "commit", "-q", "-m", "base")
 
     def cli(*arguments):
-        command = subprocess.run([str(binary), "--project", str(authority), "--json", *arguments], capture_output=True, text=True, timeout=30)
+        command = subprocess.run([str(binary), "--project", str(authority), "--json", *arguments], env=cli_environment(), capture_output=True, text=True, timeout=30)
         if command.returncode:
             raise RuntimeError(f"CLI {arguments[:2]} failed ({command.returncode}): {command.stderr}")
         return json.loads(command.stdout)
 
-    subprocess.run([str(binary), "init", str(authority)], check=True, timeout=30, capture_output=True)
+    subprocess.run([str(binary), "init", str(authority)], env=cli_environment(), check=True, timeout=30, capture_output=True)
 
     def claim(owner):
         return cli("claim", "create", "--repository", str(repository), "--owner", owner)["claim"]

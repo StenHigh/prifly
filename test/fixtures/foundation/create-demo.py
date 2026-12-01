@@ -12,6 +12,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "test" / "e2e"))
+from fixture_environment import cli_environment
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -24,7 +27,7 @@ def main():
         parser.error("target must be an empty directory; no existing files were changed")
 
     def call(*command, parse=True):
-        result = subprocess.run([str(binary), *map(str, command)], check=True, capture_output=True, text=True)
+        result = subprocess.run([str(binary), *map(str, command)], env=cli_environment(), check=True, capture_output=True, text=True)
         return json.loads(result.stdout) if parse else result.stdout
 
     call("init", target, parse=False)

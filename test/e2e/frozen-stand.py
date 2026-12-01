@@ -95,6 +95,8 @@ import re
 import subprocess
 import sys
 
+from fixture_environment import cli_environment
+
 READS = (
     # First, and deliberately: two different binaries must disagree here. If
     # they do not, the reading and diffing below cannot see a difference at all
@@ -151,7 +153,7 @@ EXPECTED_REFUSALS = {
 
 
 def version_of(binary):
-    out = subprocess.run([str(binary), "version"], capture_output=True, text=True, timeout=30, check=True)
+    out = subprocess.run([str(binary), "version"], env=cli_environment(), capture_output=True, text=True, timeout=30, check=True)
     return json.loads(out.stdout)["version"]
 
 
@@ -169,7 +171,7 @@ def read(binary, project, arguments):
     """A refusal is part of the reading, not an error: its envelope is the thing
     being compared, and the exit status is compared with it."""
     out = subprocess.run([str(binary), "--project", str(project), "--json", *arguments],
-                         capture_output=True, text=True, timeout=120)
+                         env=cli_environment(), capture_output=True, text=True, timeout=120)
     if out.returncode == 0:
         return out.stdout
     envelope = out.stderr.strip().splitlines()[-1] if out.stderr.strip() else "{}"
@@ -214,7 +216,7 @@ def build(args):
                               "--command-id", "command:frozen-stand",
                               *(["--drive"] if args.shape == "settled" else []),
                               "--input", "source=inputs/source.txt"],
-                             capture_output=True, text=True, timeout=180, check=True)
+                             env=cli_environment(), capture_output=True, text=True, timeout=180, check=True)
     # A driven start answers with the Run; an undriven one answers with the
     # receipt that created it.
     answer = json.loads(started.stdout)
@@ -222,7 +224,7 @@ def build(args):
     if args.shape == "paused":
         subprocess.run([str(binary), "--project", str(project), "--json", "run", "pause", run,
                         "--reason", "frozen stand: a Run held open with its stop unreleased"],
-                       check=True, timeout=60, stdout=subprocess.PIPE)
+                       env=cli_environment(), check=True, timeout=60, stdout=subprocess.PIPE)
     # A probe aimed at the wrong refusal from birth passes every later guard in
     # silence: it stays a refusal, keeps its code, and reports "same" forever.
     # The package session reached their intended refusal on the third attempt --
