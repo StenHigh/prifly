@@ -304,7 +304,7 @@ const monitorHTML=fs.readFileSync(path.join(__dirname,'monitor.html'),'utf8');
 const monitorCSS=fs.readFileSync(path.join(__dirname,'monitor.css'),'utf8');
 const monitorJS=fs.readFileSync(path.join(__dirname,'monitor.js'),'utf8');
 // The default follows execution history. Reverse order remains an explicit view.
-assert.match(monitorHTML,/<select name="view"[^>]*><option value="related">Связанные Run · ранние сверху<\/option><option value="related-newest">/);
+assert.match(monitorHTML,/<select name="view"[^>]*><option value="timeline">Линии по времени<\/option><option value="related">Связанные Run · ранние сверху<\/option><option value="related-newest">/);
 assert.match(monitorHTML,/<option value="flat">Плоский список/);
 assert.match(monitorCSS,/\.run-lineage\.is-child::before/);
 
@@ -322,7 +322,7 @@ const themeSource = fs.readFileSync(require('node:path').join(__dirname,'monitor
 function themeSession(saved, dark, blocked=false) {
  const callbacks={},media={matches:dark,addEventListener:(_,fn)=>callbacks.system=fn};
  const select={value:'',addEventListener:(_,fn)=>callbacks.select=fn};
- const document={documentElement:{dataset:{}},addEventListener:(_,fn)=>callbacks.ready=fn,getElementById:()=>select};
+ const document={documentElement:{dataset:{}},addEventListener:(_,fn)=>callbacks.ready=fn,getElementById:()=>select,querySelectorAll:()=>[]};
  const localStorage={getItem:()=>{if(blocked)throw Error('denied');return saved;},setItem:(_,value)=>{if(blocked)throw Error('denied');saved=value;}};
  vm.runInNewContext(themeSource,{window:{matchMedia:()=>media},document,localStorage});
  const firstPaint=document.documentElement.dataset.theme;
@@ -345,6 +345,36 @@ const {boardHTML,boardCardHTML,isRelatedView}=require('./monitor.js');
 assert.equal(isRelatedView('board'),false);
 assert.equal(isRelatedView('flat'),false);
 assert.equal(isRelatedView('related-newest'),true);
+assert.equal(isRelatedView('timeline'),true);
+
+{
+ const family=require('./monitor-family.js');
+ const row=(run_id,fork_source_run_id,second)=>({run_id,fork_source_run_id,created:new Date(second*1000).toISOString()});
+ const rows=[row('root','',10)];
+ for(let i=0;i<32;i++){
+  rows.push(row('b'+i,'root',20+i),row('c'+i,'b'+i,70+i));
+ }
+ rows.push(row('skew','c31',1));
+ const model=family.index(rows.reverse(),'root'),limits=new Map();
+ const first=family.visible(model,limits,false,'');
+ assert.deepEqual(first.rows.map(n=>n.row.run_id),['root','b0','b1','b2','b3']);
+ assert.equal(first.more.get(first.rows.at(-1)).count,4);
+ limits.set('root',8);limits.set('b3',4);
+ assert.equal(family.visible(model,limits,false,'').rows.length,10);
+ const all=family.visible(model,new Map(),true,'').rows;
+ assert.equal(all.length,66);
+ assert.deepEqual(family.pathTo(model.nodes.get('skew')).map(n=>n.row.run_id),['root','b31','c31','skew']);
+ assert.ok(all.indexOf(model.nodes.get('skew'))>all.indexOf(model.nodes.get('c31')));
+ const plan=family.rails(all,3);
+ assert.ok(plan.folded);assert.equal(plan.used,3);
+ assert.equal(plan.families.get(model.root).children.length,32);
+ for(const [parent,{children,lane,end}] of plan.families){
+  for(const child of children)assert.equal(child.parent,parent);
+  if(lane<0)continue;
+  for(const [other,span] of plan.families)if(other!==parent && span.lane===lane)
+   assert.ok(span.end<=all.indexOf(parent) || end<=all.indexOf(other));
+ }
+}
 const boardRun={source:'source:a',run_id:'run:one',subject:'<img onerror="evil()">',workflow_id:'generic',status:'running',run_version:9,event_sequence:14,fork_source_run_id:'run:parent',fork_reason:'project continuation',fork_source_available:true,related_runs:[{run_id:'run:child-a',status:'cancelled'},{run_id:'run:child-b',status:'completed',outcome:'partial'}],board:{category:'decision',next_action:'waiting_decision',cut:21,reasons:[{code:'decision',text:'Answer <unsafe>',action:'facts'}],stages:[{stage_id:'read',workflow_invocation_id:'left',branches:['reader-left'],status:'running',attempts:[{attempt_id:'a-left',status:'pending',host_state:'awaiting_host'}]},{stage_id:'read',workflow_invocation_id:'right',branches:['reader-right'],status:'running',attempts:[]}]}};
 const card=boardCardHTML(boardRun,[{id:'source:a',error:'disk unreadable'}]);
 assert.ok(!card.includes('<img'));

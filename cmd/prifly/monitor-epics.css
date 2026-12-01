@@ -43,7 +43,7 @@ header nav a[aria-current]{background:var(--tint)}
 #run-reader iframe{width:100%;height:clamp(460px,76vh,1100px);display:block;border:1px solid var(--line);background:var(--bg);border-radius:6px;margin-top:12px}
 .ep-empty{padding:20px;border:1px dashed var(--line);border-radius:6px;color:var(--muted);background:var(--panel)}
 #detail-status:empty,#failures:empty{display:none}
-@media(max-width:650px){header{gap:8px;flex-wrap:wrap;padding:10px 14px}header nav{gap:2px}.theme-picker{margin-left:0}main{padding:16px 10px}.ep-table{font-size:13px}.ep-table th,.ep-table td{padding:8px}.ep-table .ep-description{max-width:13rem}.ep-scroll{max-width:100%}}
+@media(max-width:650px){main{padding:16px 10px}.ep-table{font-size:13px}.ep-table th,.ep-table td{padding:8px}.ep-table .ep-description{max-width:13rem}.ep-scroll{max-width:100%}}
 
 #selected-title{scroll-margin-top:5rem}
 @media(max-width:650px){

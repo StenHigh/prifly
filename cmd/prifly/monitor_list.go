@@ -37,6 +37,7 @@ type monitorRelatedRun struct {
 	monitorBranchSummary
 	monitorRun
 	Children         int               `json:"children"`
+	TotalChildren    int               `json:"total_children"`
 	Descendants      int               `json:"descendants"`
 	Matches          int               `json:"matches"`
 	Context          bool              `json:"context"`
@@ -65,6 +66,7 @@ type monitorLineage struct {
 	matches         int
 	matched         bool
 	visibleChildren int
+	totalChildren   int
 	descendants     int
 	latest          string
 	observed        time.Time
@@ -75,16 +77,7 @@ func monitorRunTime(value string) time.Time {
 	return instant
 }
 
-// relatedRuns works from the complete catalog, then exposes one bounded level.
-// A matching descendant keeps its ancestor path even when the parent fails a filter.
-func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string, source string, newestFirst bool) ([]monitorRelatedRun, int, bool) {
-	root := ""
-	if parent != "" {
-		root = source + "\x00" + parent
-		if _, ok := all[root]; !ok {
-			return nil, len(matched), false
-		}
-	}
+func monitorLineageIndex(all map[string]monitorRun, matched []monitorRun) map[string]*monitorLineage {
 	lineage := make(map[string]*monitorLineage, len(all))
 	for key, run := range all {
 		lineage[key] = &monitorLineage{observed: monitorRunTime(run.LastObserved)}
@@ -119,6 +112,7 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 			parentKey := node.parent
 			target := lineage[parentKey]
 			target.pendingChildren--
+			target.totalChildren++
 			if node.matches != 0 {
 				target.visibleChildren++
 				target.matches += node.matches
@@ -160,6 +154,19 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 		lineage[head].pendingChildren--
 		collect(head)
 	}
+	return lineage
+}
+
+// relatedRuns exposes one bounded level. A matching descendant keeps its ancestor path.
+func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string, source string, newestFirst bool) ([]monitorRelatedRun, int, bool) {
+	root := ""
+	if parent != "" {
+		root = source + "\x00" + parent
+		if _, ok := all[root]; !ok {
+			return nil, len(matched), false
+		}
+	}
+	lineage := monitorLineageIndex(all, matched)
 	keys := []string{}
 	created := map[string]time.Time{}
 	for key, node := range lineage {
@@ -182,7 +189,7 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 	result := make([]monitorRelatedRun, 0, len(keys))
 	for _, key := range keys {
 		run, node := all[key], lineage[key]
-		row := monitorRelatedRun{monitorRun: run, monitorBranchSummary: *branches[key], Children: node.visibleChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
+		row := monitorRelatedRun{monitorRun: run, monitorBranchSummary: *branches[key], Children: node.visibleChildren, TotalChildren: node.totalChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
 		if node.latest != "" {
 			tip := all[node.latest]
 			row.LatestDescendant = &monitorBranchTip{ID: tip.ID, Status: tip.Status, Outcome: tip.Outcome, LastObserved: tip.LastObserved}
@@ -319,11 +326,16 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := q.Get("view")
-	if view != "" && view != "related" && view != "related-newest" && view != "flat" && view != "board" {
+	if view != "" && view != "timeline" && view != "related" && view != "related-newest" && view != "flat" && view != "board" {
 		http.Error(w, "invalid view", 400)
 		return
 	}
-	isRelated := view == "related" || view == "related-newest"
+	isRelated := view == "timeline" || view == "related" || view == "related-newest"
+	family := q.Get("family")
+	if family != "" && (view != "timeline" || q.Get("source") == "" || q.Get("parent") != "") {
+		http.Error(w, "invalid family", 400)
+		return
+	}
 	if q.Get("parent") != "" && (!isRelated || q.Get("source") == "") {
 		http.Error(w, "invalid parent", 400)
 		return
@@ -338,6 +350,9 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 	total, active := 0, 0
 	for _, runs := range m.runs {
 		for _, run := range runs {
+			if family != "" && run.Source != q.Get("source") {
+				continue
+			}
 			all[monitorRunKey(run)] = run
 			total++
 			if run.Active > 0 {
@@ -375,13 +390,25 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 			if from != "" && day < from || to != "" && day > to {
 				continue
 			}
-			if !strings.Contains(strings.ToLower(strings.Join([]string{run.ID, run.Subject, run.WorkflowID, run.Project, run.ProjectTitle, run.ProjectFallback, run.Root, strings.Join(run.Executors, " ")}, " ")), search) {
+			shortIDMatch := view == "timeline" && strings.HasPrefix(search, "#") && len(search) > 1 &&
+				strings.HasPrefix(strings.TrimPrefix(strings.ToLower(run.ID), "run:"), search[1:])
+			if !shortIDMatch && !strings.Contains(strings.ToLower(strings.Join([]string{run.ID, run.Subject, run.WorkflowID, run.Project, run.ProjectTitle, run.ProjectFallback, run.Root, strings.Join(run.Executors, " ")}, " ")), search) {
 				continue
 			}
 			rows = append(rows, run)
 		}
 	}
 	m.mu.RUnlock()
+	if family != "" {
+		nodes := monitorFamily(all, rows, q.Get("source"), family)
+		if nodes == nil {
+			http.Error(w, "unknown family", 404)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"runs": nodes})
+		return
+	}
 	filtered := len(rows)
 	var related []monitorRelatedRun
 	if isRelated {

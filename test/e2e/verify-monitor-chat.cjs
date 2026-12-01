@@ -130,13 +130,18 @@ async function verify() {
     await openCard(page, cards.explicit);
     assert.equal(await page.locator('#run-chat').getAttribute('href'), explicit, profile);
     await followHTTPS(page, explicit);
-    if (profile === 'Android') await checkManualSearch(page, cards);
+    if (profile === 'Android') {
+     await checkManualSearch(page, cards);
+     await require('./verify-monitor-mobile.cjs')(page, base, cards.original, target);
+    }
    } finally { await context.close(); }
   }
   assert.equal(await stored(cards.original), saved);
   assert.equal(await stored(cards.child), saved);
   const checks = [...profiles, 'source and continuation keep their stored chat URL', 'HTTPS clicks reach the exact test destination',
-   'manual search, missing and unsupported addresses, clearing the previous Run and selecting search text'];
+   'manual search, missing and unsupported addresses, clearing the previous Run and selecting search text',
+   'mobile layout, menus, touch controls, snapshot navigation and direct tab links',
+   'mobile catalogue search, filter count and keyboard controls'];
   fs.writeFileSync(path.join(target, 'browser.json'), JSON.stringify({checks}));
  } finally { await browser.close(); }
 }

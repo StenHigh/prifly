@@ -1,4 +1,5 @@
 'use strict';
+const {clickPanelAction}=require('./verify-monitor-personal.cjs');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
 const [base,target,binary,modulePath,chromium]=process.argv.slice(2);
 const {chromium:engine}=require(modulePath);
@@ -19,9 +20,11 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
  try {
   await require('./verify-monitor-personal.cjs').verifyPersonal(browser,base,cli.partial,ids.resource);
   checks.push('Compact views, exact notification route, two devices, hidden page and closed-window Web Push');
+  await require('./verify-monitor-family.cjs')(browser,base,cli,target);
+  checks.push('Run families: saved continuation path and return, 32 siblings, 69 chronological rows, narrow lanes and deep search');
   await page.goto(base);await require('./verify-monitor-personal.cjs').setTechnicalViews(page);await page.locator('#filter-summary').click();await page.locator('[name=view]').selectOption('board');await until(async()=>await page.locator('.board-column').count()===6,'six board columns missing');
   await search(ids.parallel);
-  const parallel=page.locator('.board-card');assert.match(await parallel.innerText(),/reader-left/);assert.match(await parallel.innerText(),/reader-right/);assert.match(await parallel.innerText(),/Ожидается ответ/);assert.equal(await parallel.locator('xpath=..').getAttribute('data-category'),'waiting');
+  const parallel=page.locator('.board-card');assert.match(await parallel.innerText(),/reader-left/);assert.match(await parallel.innerText(),/reader-right/);assert.ok(await parallel.getByText('Нужен ответ',{exact:true}).isVisible());assert.equal(await parallel.locator('xpath=..').getAttribute('data-category'),'waiting');
   await page.screenshot({path:path.join(target,'parallel.png'),fullPage:true});
   assert.match(await parallel.innerText(),/Название задачи не записано/);checks.push('A1/A2/A4: pending decision, both saved branches, generic title fallback');
   await search(ids.resource);assert.equal(await page.locator('.board-card').locator('xpath=..').getAttribute('data-category'),'resource');assert.match(await page.locator('.board-card').innerText(),/heavy.*1\/1/);
@@ -123,14 +126,15 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   };
   const failList=route=>route.fulfill({status:503,body:'offline'});
   await compact.route('**/api/runs?*',failList);
-  await compact.goto(base);
+  await compact.goto(base+'/?view=related');
   await until(async()=>/Не удалось прочитать список/.test(await compact.locator('#connection').innerText()),'first list failure not shown');
   assert.doesNotMatch(await compact.locator('#connection').innerText(),/устаревшие/);
   await compact.unroute('**/api/runs?*',failList);
   await compact.locator('#retry-list').press('Enter');
   await until(()=>compact.evaluate(()=>document.activeElement.id==='runs-title'),'list retry lost keyboard focus');
   await beforeViewport(compact.locator('.run-title-cell a').first(),'first title in mobile viewport');
-  await beforeViewport(compact.locator('.run-status-cell .run-explanation a').first(),'first next step in mobile viewport');
+  const nextAction='.run-status-cell :is(.branch-outcome,.run-explanation) > a';
+  await beforeViewport(compact.locator(nextAction).first(),'first next step in mobile viewport');
   await compact.evaluate(()=>{
    const region=document.querySelector('#connection');
    window.stableStatusChanges=0;
@@ -154,7 +158,7 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   await compact.locator('[name=q]').fill(ids.uncertain);
   const matching=compact.locator('#runs [data-run-key]').filter({hasText:ids.uncertain}).first();
   await beforeViewport(matching.locator('.run-title-cell a'),'title and status together');
-  await beforeViewport(matching.locator('.run-status-cell .run-explanation > a'),'uncertain next step on mobile');
+  await beforeViewport(matching.locator(nextAction).first(),'uncertain next step on mobile');
   assert.ok(await compact.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await compact.screenshot({path:path.join(target,'table-mobile.png')});
   let driver=false, pinnedVersion;
@@ -230,7 +234,7 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   await open(pending,{tab:'workflow',node:pending.run.pending_decision.attempt_id});
   await direct.locator('#node .question-notice a').click();
   await decision.waitFor();
-  await direct.locator('#pin-run').click();
+  await clickPanelAction(direct,'run-tools','pin-run');
   await open(failed);
   const failureLink=direct.locator('.detail-primary .run-explanation a').first();
   await failureLink.waitFor();
@@ -238,8 +242,8 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   const failureRoute=new URLSearchParams(failedHref.slice(1));
   assert.equal(failureRoute.get('tab'),'workflow');
   assert.ok(failureRoute.get('node'));
-  await direct.locator('#pin-run').click();
-  await direct.locator('#observe-link').click();
+  await clickPanelAction(direct,'run-tools','pin-run');
+  await clickPanelAction(direct,'monitor-menu','observe-link');
   const pair=direct.locator('.pinned-run');
   const pinQuestion=pair.nth(0).getByRole('link',{name:'Открыть вопрос',exact:true});
   await pinQuestion.waitFor();
@@ -248,7 +252,7 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   assert.equal(await pair.getByRole('link',{name:/Открыть Run/}).count(),2);
   await pinQuestion.click();
   assert.match(await decision.innerText(),/Ожидается ответ/);
-  await direct.locator('#observe-link').click();
+  await clickPanelAction(direct,'monitor-menu','observe-link');
   await until(async()=>await pair.count()===2,'Full lost the pinned pair');
   assert.deepEqual(await pair.evaluateAll(items=>items.map(item=>item.dataset.runId)),[pending.id,failed.id]);
   // Keep the native saved data intact. Alter the response only to check how an
@@ -281,7 +285,7 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
    if(kind!=='answered')assert.doesNotMatch(await direct.locator('.detail-primary').innerText(),/Открыть вопрос/);
   }
   await open(pending);
-  await direct.locator('.detail-primary').getByRole('link',{name:'Открыть результаты и решения',exact:true}).click();
+  await direct.locator('.detail-primary').getByRole('link',{name:'Открыть решения',exact:true}).click();
   await decision.getByText('Точная запись вопроса недоступна',{exact:true}).waitFor();
   await direct.unroute('**/api/run?*',altered);
   await direct.goto(base+'/'+failedHref);

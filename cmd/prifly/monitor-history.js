@@ -90,7 +90,18 @@ function createMonitorHistory({historyBox,timelineBox,readIndex,navigate,link,es
  function show(){
   if(!view)return;
   if(!historyBox.querySelector('.history-controls')){
-   historyBox.innerHTML='<div class="history-controls"><b>История Run</b><button type="button" data-h="prev" aria-label="Предыдущий снимок">‹</button><input type="range" aria-label="Снимок Run" min="1" step="1"><button type="button" data-h="next" aria-label="Следующий снимок">›</button><output></output><button type="button" data-h="play"></button><button type="button" data-h="live">К текущему Run</button><button type="button" data-h="retry" hidden>Повторить чтение</button></div>';
+   historyBox.innerHTML=`<div class="history-controls">
+    <b>История Run</b>
+    <button type="button" class="history-toggle" data-h="expand" aria-expanded="false" aria-controls="history-playback">История Run <span class="history-position"></span></button>
+    <div id="history-playback">
+     <button type="button" data-h="prev" aria-label="Предыдущий снимок">‹</button>
+     <input type="range" aria-label="Снимок Run" min="1" step="1">
+     <button type="button" data-h="next" aria-label="Следующий снимок">›</button>
+     <output></output><button type="button" data-h="play"></button>
+     <button type="button" data-h="retry" hidden>Повторить чтение</button>
+    </div>
+    <button type="button" data-h="live">К текущему Run</button>
+   </div>`;
   }
   const control=name=>historyBox.querySelector('[data-h="'+name+'"]');
   const index=chosen(),range=historyBox.querySelector('input'),rows=frames.length;
@@ -100,6 +111,7 @@ function createMonitorHistory({historyBox,timelineBox,readIndex,navigate,link,es
   range.max=String(Math.max(1,rows));if(!dragging)range.value=String(Math.max(1,index+1));range.disabled=rows<2;
   const at=date(view.run.last_observed?.utc),position=rows&&index>=0?(index+1)+' / '+rows:'…';
   const text=indexError?'История недоступна':(cut===null?'Текущий':'Снимок')+' · '+position+' · '+at;
+  historyBox.querySelector('.history-position').textContent=indexError?'Недоступна':position;
   if(!dragging)historyBox.querySelector('output').textContent=text;range.setAttribute('aria-valuetext',text);
   clearTimeout(timer);
   if(playing){
@@ -131,6 +143,12 @@ function createMonitorHistory({historyBox,timelineBox,readIndex,navigate,link,es
   const action=event.target.closest('[data-h]')?.dataset.h;
   if(!action)return;
   const index=chosen();
+  if(action==='expand'){
+   const toggle=historyBox.querySelector('.history-toggle'),open=toggle.getAttribute('aria-expanded')==='true';
+   toggle.setAttribute('aria-expanded',String(!open));
+   if(open){stop();show();}
+   return;
+  }
   if(action==='play'){
    if(playing){stop();show();return;}
    playing=true;

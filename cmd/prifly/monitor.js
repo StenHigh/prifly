@@ -287,8 +287,8 @@ function runHash(source,run,params={}){
  return '#'+target;
 }
 const runTabs = ['overview','artifacts','workflow','timeline','executors','facts','journal'];
-const defaultCatalogueView = 'related';
-const catalogueViews = [defaultCatalogueView,'related-newest','flat','board'];
+const defaultCatalogueView = 'timeline';
+const catalogueViews = [defaultCatalogueView,'related','related-newest','flat','board'];
 const catalogueStatuses = ['ready','running','stopping','completed','failed','cancelled','uncertain'];
 const catalogueFields = ['attention','q','project','status','executor','from','to','view','sort'];
 function catalogueAddress(search) {
@@ -487,7 +487,7 @@ function attemptPhases(node,assisted) {
  return [['host_pickup','Ждал, пока агент возьмёт задание'],['host_work','Агент работал'],['decision_wait','Ждал ответа на вопрос'],['executor_time','Программа работала'],['result_to_acceptance','Приёмка результата']]
   .map(([key,title])=>({key,title,d:m[key]})).filter(p=>p.d&&p.d.quality!=='not_applicable');
 }
-function isRelatedView(view) { return view==='related' || view==='related-newest'; }
+function isRelatedView(view) { return view==='timeline' || view==='related' || view==='related-newest'; }
 const boardColumns=[['work','Работа и готовые стадии',['working','ready']],['waiting','Ответ, хост или сигнал',['decision','waiting']],['resource','Ожидание ресурса',['resource']],['stopped','Остановка или неопределённость',['stopped']],['terminal','Завершённые Run',['terminal']],['unknown','Причина неизвестна',['unknown']]];
 function boardAction(board) {
  const actions={terminal:'Просмотреть результат',uncertain:'Разобрать неопределённость',restricted:'Проверить ограничения',guarded:'Проверить условие допуска',resume_required:'Проверить возобновление',waiting_decision:'Открыть вопрос',active:'Открыть исполнение',check:'Открыть проверку',acceptance:'Открыть приёмку',publication_checks:'Открыть проверки публикации',cancel:'Проверить завершение отмены',session_resume:'Проверить повторный допуск',stage:'Открыть готовую стадию'};
@@ -711,6 +711,7 @@ $('skip-run').onclick=event=>{
 };
 let selected='',source='',generation=0,page=1,pages=1,state=null,nodeID='',invocation='',definition='',tab='overview',stamp='',filterTimer,revealed='';
 let observing=false,readingList=false,detailFlight=null,detailAux=new Set(),focusRoute='',restoreTreeFocus='';
+let familyOpen=false;
 let selectedRead={at:null,stale:false},eventView='recent',eventCursor=0,eventMore=false,eventPending=true,eventKey='',recentKey='';
 let listScroll=0,listPositions=new Map(),listFocus=null,maintenanceBusy=false,storageBusy=false;
 let expandSearch=false;
@@ -725,6 +726,7 @@ const query = () => {
  return params;
 };
 const route = () => new URLSearchParams(location.hash.slice(1));
+const familyView=monitorFamilies.create({get,esc,label,date,short,runHash,runKey,outcomeBadge,branchStatus,currentQuestionStatus,listReasons,reasonsHTML,boardAction,reasonLink,preserve,params:listParams});
 let historyCut=null;
 const sliceParams=()=>historyCut===null?{}:{cut:historyCut};
 const monitorHistory=createMonitorHistory({
@@ -754,6 +756,10 @@ function syncCatalogueAddress() {
  for(const [name,value] of params)url.searchParams.set(name,value);
  if(url.href!==location.href)history.replaceState(history.state,'',url);
 }
+function setFiltersOpen(open) {
+ $('catalogue-filter-fields').hidden=!open;
+ $('filter-summary').setAttribute('aria-expanded',String(open));
+}
 function restoreCatalogueAddress() {
  const params=catalogueAddress(location.search);
  for(const name of catalogueFields){
@@ -763,7 +769,7 @@ function restoreCatalogueAddress() {
  }
  page=Number(params.get('page'))||1;
  if(!validateDateRange()){
-  form.querySelector('.advanced-filters').open=true;
+  setFiltersOpen(true);
   if(!listSnapshot)preserve($('runs'),'<tr><td colspan="5">Исправьте диапазон дат, чтобы открыть список Run.</td></tr>');
  }
 }
@@ -779,6 +785,9 @@ function setCatalogueView(kind) {
 }
 function renderCatalogueControls() {
  const {view,status,sort}=form.elements;
+ const selectedFilters=['project','status','executor','from','to'].filter(name=>form.elements[name].value).length
+  +Number(view.value!==defaultCatalogueView)+Number(Boolean(sort.value) && !isRelatedView(view.value));
+ updateMessage($('filter-count'),selectedFilters?String(selectedFilters):'');
  const preset=form.elements.attention.value==='decision'?'attention':sort.value?'':view.value==='flat'?(['running','stopping'].includes(status.value)?'current':status.value==='failed'?'failed':status.value==='completed'?'done':status.value?'':'recent'):isRelatedView(view.value)?'history':'';
  $('current-status').hidden=preset!=='current';
  if(preset==='current')$('current-state').value=status.value;
@@ -1448,35 +1457,34 @@ function renderList(data) {
   if(run.subject && pins.has(runKey(run)))titles.set(runKey(run),run.subject);
  }
  options('project',data.filters.projects,'Все проекты');options('status',data.filters.statuses,'Все статусы');options('executor',data.filters.executors,'Все исполнители');
- const selectedFilters=['project','status','executor','from','to','sort'].filter(name=>form.elements[name].value).length+Number(form.elements.view.value!==defaultCatalogueView);
- $('filter-summary').textContent='Фильтры и вид'+(selectedFilters?' · '+selectedFilters:'');
- const boardView=form.elements.view.value==='board';
+ const boardView=form.elements.view.value==='board',timelineView=form.elements.view.value==='timeline';
  const filtered=['attention','q','project','status','executor','from','to'].some(name=>form.elements[name].value);
  const anchorForCurrent=filtered?document.querySelector('.list-metadata'):$('catalogue-message');
  if($('current').nextElementSibling!==anchorForCurrent)anchorForCurrent.before($('current'));
- document.querySelector('.table-wrap').hidden=boardView;$('board').hidden=!boardView;
- const listBox=boardView?$('board'):$('runs');
+ document.querySelector('.table-wrap').hidden=boardView || timelineView;$('board').hidden=!boardView;$('family-roots').hidden=!timelineView;
+ const listBox=timelineView?$('family-roots'):boardView?$('board'):$('runs');
  const anchor=[...listBox.querySelectorAll('[data-run-key]')].find(row=>row.getBoundingClientRect().bottom>0);
  const anchorTop=anchor?.getBoundingClientRect().top,anchorKey=anchor?.dataset.runKey;
  if(boardView)preserve($('board'),boardHTML(data.runs,data.sources));
+ if(timelineView)preserve(listBox,familyView.rootsHTML(data.runs,filtered));
  const listed=[];
  const append=(run,depth)=>{
   listed.push({run,depth});
-  if(!isRelatedView(form.elements.view.value) || !expandedRuns.has(runKey(run)))return;
+  if(timelineView || !isRelatedView(form.elements.view.value) || !expandedRuns.has(runKey(run)))return;
   const loaded=childCache.get(runKey(run));
   for(const child of loaded?.runs||[])append(child,depth+1);
   if(loaded && loaded.loadedPages<loaded.pages)listed.push({more:run,depth:depth+1});
  };
  for(const run of data.runs)append(run,0);
  catalogueNeighbors={query:catalogueAddress(listParams()).toString(),rows:listed.filter(item=>item.run).map(item=>item.run),pages:data.pages};
- if(!boardView)preserve($('runs'),listed.length?listed.map(({run,depth,more})=>{
+ if(!boardView && !timelineView)preserve($('runs'),listed.length?listed.map(({run,depth,more})=>{
   if(more)return `<tr><td colspan="5" class="run-more" data-run-depth="${depth}"><button type="button" data-more="${esc(runKey(more))}">Показать ещё дочерние Run →</button></td></tr>`;
   const hash=new URLSearchParams({source:run.source,run:run.run_id,tab:'overview'});
   const task=run.subject || 'Название задачи не записано',project=run.project_title || run.project_fallback || 'Локальное имя не найдено',fallback=!run.project_title;
   return `<tr role="row" data-run-key="${esc(runKey(run))}" class="${run.source===source && run.run_id===selected?'selected':''} ${run.context?'run-context-row':''}"><td role="cell" class="run-title-cell">${isRelatedView(form.elements.view.value)?relatedTitle(run,depth):`<a data-focus="${esc(runKey(run))}" href="#${esc(hash)}">${esc(task)}</a><small>${esc(run.run_id)}</small>${run.error?`<p class="error">${esc(run.error)}</p>`:''}`}</td><td role="cell" class="run-project-cell"><details data-key="project:${esc(runKey(run))}"><summary>${esc(project)}</summary>${fallback?'<small>Локальное имя</small>':''}<small>${esc(run.project)}</small><small>${esc(run.workflow_id)}</small><small>${esc(run.root)}</small></details></td><td role="cell" class="run-status-cell">${runStatus(run,depth)}${run.branch_facts?.reason?.question || (run.branch_outcomes?.length && !expandedRuns.has(runKey(run)))?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(run.board))}</td><td role="cell" class="run-execution-cell">${executionCell(run)}</td><td role="cell" class="run-created-cell">${esc(date(run.created))}<small>v${esc(run.run_version)} · e${esc(run.event_sequence)}</small></td></tr>`;
  }).join(''):'<tr><td colspan="5" class="empty">Прогоны не найдены в прочитанной области. Измените фильтры или проверьте состояние поиска выше.</td></tr>');
  if(!selected && anchorKey && anchorTop!=null){const current=[...listBox.querySelectorAll('[data-run-key]')].find(row=>row.dataset.runKey===anchorKey);if(current)window.scrollBy(0,current.getBoundingClientRect().top-anchorTop);}
- $('matches').textContent=`Найдено: ${data.filtered}`;renderCatalogueControls();syncCatalogueAddress();
+ $('matches').textContent=timelineView?`Исходных Run на странице · ${data.runs.length} · Совпадений · ${data.filtered}`:`Найдено: ${data.filtered}`;renderCatalogueControls();syncCatalogueAddress();
 }
 async function loadRelated(rows,params,g,autoExpand) {
  const seen=new Set();
@@ -1892,7 +1900,7 @@ async function readNeighbors(){
     const key=runKey(run);
     if(seen.has(key))continue;
     seen.add(key);rows.push(run);
-    if(!isRelatedView(params.get('view')) || !run.children || !(expandedRuns.has(runKey(run)) || run.context))continue;
+    if(!isRelatedView(params.get('view')) || !run.children || !(run.context || (params.get('view')!=='timeline' && expandedRuns.has(runKey(run)))))continue;
     const children=new URLSearchParams(params);
     children.set('source',run.source);children.set('parent',run.run_id);
     for(let page=1;page<=(childPages.get(runKey(run))||1);page++){
@@ -1933,6 +1941,11 @@ $('switch-runs').onclick=()=>{
  showNeighbors=!showNeighbors;
  try {localStorage.setItem('prifly.monitor.showNeighbors',String(showNeighbors));}catch{}
  syncNeighbors(false);
+ const toggle=document.querySelector('[aria-controls="run-tools"]');
+ if(toggle.getClientRects().length){
+  toggle.setAttribute('aria-expanded','false');
+  (showNeighbors?$('neighbor-query'):toggle).focus();
+ }
 };
 $('neighbor-query').oninput=()=>{
  clearTimeout(neighborTimer);neighborFlight?.abort();neighborPage=1;
@@ -1991,8 +2004,12 @@ function goTo(hash) {
  if(location.hash===hash){focusRoute=hash;focusDetailRoute();}
  else{
   const url=new URL(location.href);url.hash=hash;
-  if(window.frameElement?.hasAttribute('data-epic-task'))history.replaceState(history.state,'',url);
-  else history.pushState(history.state,'',url);
+  if(familyOpen)familyView.save();
+  const entry={...history.state};
+  if(target.has('run') && familyOpen)entry.fromFamily=location.hash;
+  else if(!target.has('run') || !selected)delete entry.fromFamily;
+  if(window.frameElement?.hasAttribute('data-epic-task'))history.replaceState(entry,'',url);
+  else history.pushState(entry,'',url);
   useRoute();
  }
 }
@@ -2036,14 +2053,27 @@ function restoreListPosition(){
  const same=[...list.querySelectorAll('[data-focus], a[href]')].find(el=>
   el.getClientRects().length && (listFocus.key?el.dataset.focus===listFocus.key:listFocus.href && el.getAttribute('href')===listFocus.href));
  const row=[...list.querySelectorAll('[data-run-key]')].find(el=>el.dataset.runKey===listFocus.run && el.getClientRects().length);
- (same || row?.querySelector('.run-title-cell a, h3 a') || form.elements.q).focus({preventScroll:true});
+ (same || row?.querySelector('.family-root-link, .run-title-cell a, h3 a') || form.elements.q).focus({preventScroll:true});
  listFocus=null;
 }
+function revealActiveTab(){
+ const tabs=document.querySelector('#detail .tabs');
+ if(!tabs.clientWidth || tabs.scrollWidth<=tabs.clientWidth)return;
+ const active=tabs.querySelector('[aria-pressed=true]');
+ const start=active.offsetLeft,end=start+active.offsetWidth;
+ if(start<tabs.scrollLeft)tabs.scrollLeft=start;
+ else if(end>tabs.scrollLeft+tabs.clientWidth)tabs.scrollLeft=end-tabs.clientWidth;
+}
+window.addEventListener('resize',revealActiveTab);
 function useRoute() {
+ const firstLoad=currentHash===null;
  const h=route(),next=h.get('run')||'',nextSource=next?(h.get('source')||''):'',nextObserve=!next && h.get('observe')==='1';
  const nextCut=next?h.get('cut'):null,cutChanged=nextCut!==historyCut;
- const changed=next!==selected || nextSource!==source,screenChanged=changed || nextObserve!==observing;
- if(!selected && !observing && (next || nextObserve))rememberListPosition(nextSource,next);
+ const nextFamily=!next && !nextObserve && !!h.get('family') && !!h.get('source');
+ const changed=next!==selected || nextSource!==source,screenChanged=changed || nextObserve!==observing || nextFamily!==familyOpen;
+ if(!selected && !observing && !familyOpen && (next || nextObserve || nextFamily))rememberListPosition(h.get('source'),next || h.get('family'));
+ if(familyOpen && !nextFamily)familyView.leave();
+ familyOpen=nextFamily;
  if(observing && !nextObserve)for(const pin of pins.values())cancelPinReads(pin);
  observing=nextObserve;
  if(changed)monitorHistory.reset();
@@ -2094,16 +2124,22 @@ function useRoute() {
  syncNeighbors(embedded);
  syncComparison();
  $('workflow').classList.toggle('inspecting',!!nodeID);
- $('run-list').hidden=!!selected || observing;$('detail').hidden=!selected;$('observations').hidden=!observing;
+ $('run-list').hidden=!!selected || observing || familyOpen;$('detail').hidden=!selected;$('observations').hidden=!observing;
+ $('family-view').hidden=!familyOpen;
+ if(familyOpen)familyView.select(h.get('source'),h.get('family'),h.get('path')||'',h.get('matches')==='1');
+ const familyReturn=selected && history.state?.fromFamily;
+ $('back-to-runs').href=familyReturn || '#';
+ $('back-to-runs').textContent=familyReturn?'← К ветвям':'← Все Run';
+ if(selected)revealActiveTab();
  updatePinControls();
- $('retry-list').hidden=!!selected || observing || !listFailed;
- $('connection').hidden=observing;
+ $('retry-list').hidden=!!selected || observing || familyOpen || !listFailed;
+ $('connection').hidden=observing || familyOpen;
  if(selected)renderReadState();
  else updateMessage($('connection'),listFailed?readStatus(!!listSnapshot,'список'):listSnapshot?'Список прочитан':'Загрузка списка…');
- if(screenChanged){
+ if(screenChanged && !familyOpen){
   window.scrollTo(0,selected || observing?0:listScroll);
   if(observing)$('observations-title').focus({preventScroll:true});
-  else if(selected){if(!embedded)$('back-to-runs').focus({preventScroll:true});}
+  else if(selected){if(!embedded && !firstLoad)$('back-to-runs').focus({preventScroll:true});}
   else restoreListPosition();
  }
  if(h.get('focus')==='1')focusRoute=location.hash;
@@ -2111,7 +2147,7 @@ function useRoute() {
  notifyEpicReader();
  schedule();
 }
-let currentHash='';
+let currentHash=null;
 const recentAfter=seq=>Math.max(0,seq-50);
 function eventHTML(event,exact=false) {
  return `<details class="event" data-key="event:${esc(event.seq)}" data-seq="${esc(event.seq)}"${exact?' open':''}><summary data-focus="event:${esc(event.seq)}"><small>#${esc(event.seq)} · v${esc(event.run_version)} · ${esc(event.actor)}</small>${esc(event.type)}</summary>${readable(event.data,'event:'+event.seq)}</details>`;
@@ -2177,7 +2213,7 @@ function listParams(){
 }
 function clearListSnapshot(){
  listSnapshot='';
- for(const id of ['runs','board','totals','matches','page','sources'])preserve($(id),'');
+ for(const id of ['runs','board','family-roots','totals','matches','page','sources'])preserve($(id),'');
 }
 function prepareListRead(params){
  const key=params.toString();
@@ -2199,7 +2235,7 @@ async function refreshList(g){
   const data=await get('/api/runs',params);
   if(g!==generation)return;
   let relatedError=false;
-  if(isRelatedView(form.elements.view.value)){
+  if(isRelatedView(form.elements.view.value) && form.elements.view.value!=='timeline'){
    if(expandSearch)for(const run of data.runs)if(run.context && run.children)expandedRuns.add(runKey(run));
    try{await loadRelated(data.runs,params,g,expandSearch);}
    catch{relatedError=true;}
@@ -2304,6 +2340,7 @@ async function refreshDetail(g){
 }
 function schedule(){
  if(document.hidden)return;
+ if(familyOpen){familyView.refresh();return;}
  if(observing){refreshPins();return;}
  if(selected){refreshDetail(generation);return;}
  if(readingList || filterTimer || !validCatalogueDates(form.elements.from.value,form.elements.to.value))return;
@@ -2316,6 +2353,7 @@ function schedule(){
 }
 $('retry-list').onclick=schedule;$('retry-run').onclick=schedule;
 form.onsubmit=e=>e.preventDefault();
+$('filter-summary').onclick=()=>setFiltersOpen($('catalogue-filter-fields').hidden);
 form.oninput=()=>changeCatalogue(true);
 $('catalog-views').addEventListener('click',event=>{
  const control=event.target.closest('[data-view]');

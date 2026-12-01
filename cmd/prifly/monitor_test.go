@@ -22,6 +22,8 @@ func TestMonitorServesDesignAssets(t *testing.T) {
 	}{
 		{"/monitor-theme.js", "text/javascript; charset=utf-8", monitorThemeJS},
 		{"/monitor-graph.js", "text/javascript; charset=utf-8", monitorGraphJS},
+		{"/monitor-family.js", "text/javascript; charset=utf-8", monitorFamilyJS},
+		{"/monitor-family.css", "text/css; charset=utf-8", monitorFamilyCSS},
 		{"/monitor-history.js", "text/javascript; charset=utf-8", monitorHistoryJS},
 		{"/monitor-history.css", "text/css; charset=utf-8", monitorHistoryCSS},
 		{"/monitor-artifacts.js", "text/javascript; charset=utf-8", monitorArtifactsJS},
