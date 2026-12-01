@@ -850,6 +850,21 @@ func authorOperand(value any, path string) (any, error) {
 }
 
 func authorFieldRef(expression, path string) (map[string]any, error) {
+	if qualified, ok := strings.CutPrefix(expression, "$decisions."); ok {
+		name, pointer, fragment := strings.Cut(qualified, "#")
+		index := strings.LastIndexByte(name, '.')
+		if index <= 0 || index == len(name)-1 {
+			return nil, problem("invalid_predicate", path, "decision source must be $decisions.STAGE.ID")
+		}
+		ref := map[string]any{"from": RecordedDecisionSource, "stage_id": name[:index], "port": name[index+1:]}
+		if fragment {
+			if _, err := pointerParts(pointer); err != nil {
+				return nil, problem("invalid_pointer", path, err.Error())
+			}
+			ref["pointer"] = pointer
+		}
+		return ref, nil
+	}
 	ref, err := authorSource(expression, nil, path)
 	if err != nil {
 		return nil, err
@@ -860,14 +875,45 @@ func authorFieldRef(expression, path string) (map[string]any, error) {
 	return ref, nil
 }
 
+// Only normalized AST positions participate in version selection.
+func authoredDecisionPredicate(value any) bool {
+	predicate, _ := value.(map[string]any)
+	field := func(value any) bool {
+		ref, _ := value.(map[string]any)
+		return ref["from"] == RecordedDecisionSource
+	}
+	if field(predicate["ref"]) {
+		return true
+	}
+	for _, side := range []string{"left", "right"} {
+		operand, _ := predicate[side].(map[string]any)
+		if operand["kind"] == "field" && field(operand["ref"]) {
+			return true
+		}
+	}
+	children, _ := predicate["args"].([]any)
+	return slices.ContainsFunc(children, authoredDecisionPredicate)
+}
+
 func authorSchemaVersion(source, inputs, stages map[string]any) string {
 	// Deriving the lowest contract that can express the source keeps concise
 	// YAML and hand-written JSON sealing to the same bytes. Naming a verdict
 	// impossible is the one thing only v4 can express, so it alone raises the
 	// version, and with it the completeness the contract requires.
-	//
-	// Resuming a workflow's own Runs is only v8's, and v8 carries everything
-	// v7 does, so it is asked first of all.
+
+	for _, raw := range stages {
+		stage, _ := raw.(map[string]any)
+		if stage["kind"] != "choice" {
+			continue
+		}
+		branches, _ := stage["branches"].([]any)
+		for _, rawBranch := range branches {
+			branch, _ := rawBranch.(map[string]any)
+			if authoredDecisionPredicate(branch["predicate"]) {
+				return WorkflowRevisionDecisionVersion
+			}
+		}
+	}
 	if _, declared := source["resumable"]; declared {
 		return WorkflowRevisionResumeVersion
 	}

@@ -194,7 +194,7 @@ func compileAndSealProjectPackage(root, skillsRoot, output, profileVersion, sele
 		}
 	}
 	var unclosed []string
-	if err := projectValidatePackageWorkflows(components, registry, raisedByInsertion, &unclosed, callExtensions); err != nil {
+	if err := projectValidatePackageWorkflows(components, registry, &prifly.DecisionCatalog{Decisions: source.DecisionCatalog}, raisedByInsertion, &unclosed, callExtensions); err != nil {
 		return projectCompileResult{}, err
 	}
 	if variant {

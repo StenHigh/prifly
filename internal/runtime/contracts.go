@@ -26,6 +26,9 @@ var publicContracts []byte
 //go:embed core-public.schema.json
 var corePublicContracts []byte
 
+//go:embed choice-decision-v2.schema.json
+var choiceDecisionV2Contracts []byte
+
 //go:embed choice-decision.schema.json
 var choiceContracts []byte
 
@@ -202,7 +205,7 @@ var launchSchemaMigrationPublicContracts []byte
 var epicOrchestrationPublicContracts []byte
 
 func publicBundles() [][]byte {
-	return append(historicalPublicBundles(), workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts)
+	return append(historicalPublicBundles(), choiceDecisionV2Contracts, workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts)
 }
 
 func historicalPublicBundles() [][]byte {

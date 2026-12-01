@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const RecordedDecisionSource = "runtime_decision"
+
 const (
 	MaxPredicateDepth = 16
 	// The budget covers all branches in one choice or one repeat's until.
@@ -74,7 +76,7 @@ func (b *predicateBudget) field(value any, path string) error {
 func preflightConditions(name string, value any, path string) error {
 	object, _ := value.(map[string]any)
 	switch name {
-	case "WorkflowRevision", "WorkflowRevisionV2", "WorkflowRevisionV3", "WorkflowRevisionV4", "WorkflowRevisionV5", "WorkflowRevisionV6", "WorkflowRevisionV7", "WorkflowRevisionV8":
+	case "WorkflowRevision", "WorkflowRevisionV2", "WorkflowRevisionV3", "WorkflowRevisionV4", "WorkflowRevisionV5", "WorkflowRevisionV6", "WorkflowRevisionV7", "WorkflowRevisionV8", "WorkflowRevisionV9":
 		definition, _ := object["definition"].(map[string]any)
 		stages, _ := definition["stages"].(map[string]any)
 		for _, id := range keys(stages) {

@@ -16,7 +16,9 @@ import (
 type Plan struct {
 	Profile  string
 	Workflow WorkflowRevision
-	Steps    map[string]StepDefinition
+	// DecisionIDs are runtime definitions required by choices in this workflow.
+	DecisionIDs map[string]bool
+	Steps       map[string]StepDefinition
 	// Calls is keyed by the caller's local stage ID. Cached definitions are
 	// shared, while each runtime call creates a distinct WorkflowInvocation.
 	Calls   map[string]*Plan
@@ -109,22 +111,7 @@ func compileWorkflow(data []byte, format string, registry Registry, profile stri
 	}
 	contract := "WorkflowRevision"
 	if object, ok := value.(map[string]any); ok && profile == CoreProfile {
-		switch object["schema_version"] {
-		case "2":
-			contract = "WorkflowRevisionV2"
-		case "3":
-			contract = "WorkflowRevisionV3"
-		case WorkflowRevisionVerdictVersion:
-			contract = "WorkflowRevisionV4"
-		case WorkflowRevisionRetryVersion:
-			contract = "WorkflowRevisionV5"
-		case WorkflowRevisionBlockedVersion:
-			contract = "WorkflowRevisionV6"
-		case WorkflowRevisionContinuationVersion:
-			contract = "WorkflowRevisionV7"
-		case WorkflowRevisionResumeVersion:
-			contract = "WorkflowRevisionV8"
-		}
+		contract = workflowContract(object)
 	}
 	if err := validateProtocolValue(contract, value, ""); err != nil {
 		return nil, err
@@ -425,7 +412,8 @@ func supportedWorkflowProfile(workflow map[string]any, profile string, shared *c
 			for _, port := range keys(bindings) {
 				binding := bindings[port].(map[string]any)
 				bindingPath := path + "/" + field + "/" + escapePointer(port)
-				streamBinding := profile == CoreProfile && (workflowVersion == "3" || workflowVersion == WorkflowRevisionVerdictVersion) && (binding["from"] == "publication" && stage["kind"] == "call" && field == "input_bindings" || binding["from"] == "subscription" && stage["kind"] == "repeat" && (field == "initial_bindings" || field == "next_bindings"))
+				streamVersion := workflowVersion == "3" || workflowVersion == WorkflowRevisionVerdictVersion || WorkflowRevisionAtLeast(workflowVersion, WorkflowRevisionDecisionVersion)
+				streamBinding := profile == CoreProfile && streamVersion && (binding["from"] == "publication" && stage["kind"] == "call" && field == "input_bindings" || binding["from"] == "subscription" && stage["kind"] == "repeat" && (field == "initial_bindings" || field == "next_bindings"))
 				if !slices.Contains([]any{"workflow_input", "stage_output", "literal"}, binding["from"]) && !(profile == CoreProfile && stage["kind"] == "repeat" && field == "next_bindings" && binding["from"] == "iteration_output") && !streamBinding {
 					return problem("unsupported", bindingPath+"/from", "binding source is not supported by "+profile)
 				}
@@ -524,10 +512,13 @@ const WorkflowRevisionContinuationVersion = "7"
 // answers for the same verdicts as revision 6.
 const WorkflowRevisionResumeVersion = "8"
 
+// WorkflowRevisionDecisionVersion adds scoped runtime decision fields to choices.
+const WorkflowRevisionDecisionVersion = "9"
+
 // verdictRevisions are the revisions the completeness rule applies to, in the
 // order they were introduced. Each answers for the set VerdictsRequiredBy gives
 // it, never for the global list.
-var verdictRevisions = []string{WorkflowRevisionVerdictVersion, WorkflowRevisionRetryVersion, WorkflowRevisionBlockedVersion, WorkflowRevisionContinuationVersion, WorkflowRevisionResumeVersion}
+var verdictRevisions = []string{WorkflowRevisionVerdictVersion, WorkflowRevisionRetryVersion, WorkflowRevisionBlockedVersion, WorkflowRevisionContinuationVersion, WorkflowRevisionResumeVersion, WorkflowRevisionDecisionVersion}
 
 // WorkflowRevisionAtLeast answers whether the first revision is the second or
 // newer, by the order they were introduced. A revision this build does not know
@@ -538,6 +529,14 @@ var verdictRevisions = []string{WorkflowRevisionVerdictVersion, WorkflowRevision
 func WorkflowRevisionAtLeast(version, other string) bool {
 	at, to := slices.Index(WorkflowRevisions, version), slices.Index(WorkflowRevisions, other)
 	return at >= 0 && to >= 0 && at >= to
+}
+
+func workflowContract(object map[string]any) string {
+	version, _ := object["schema_version"].(string)
+	if version != "1" && slices.Contains(WorkflowRevisions, version) {
+		return "WorkflowRevisionV" + version
+	}
+	return "WorkflowRevision"
 }
 
 // WorkflowRevisions are every revision this build compiles, oldest first. A

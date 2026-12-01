@@ -120,6 +120,8 @@ def check(args, generator):
 		("workflow-revision-v6", ["--workflow-revision-v6"], ("schemas/core/workflow-revision-v6.schema.json",)),
 		("workflow-revision-v7", ["--workflow-revision-v7"], ("schemas/core/workflow-revision-v7.schema.json",)),
 		("workflow-revision-v8", ["--workflow-revision-v8"], ("schemas/core/workflow-revision-v8.schema.json",)),
+		("workflow-revision-v9", ["--workflow-revision-v9"], ("schemas/core/workflow-revision-v9.schema.json",)),
+        ("choice-decision-v2", ["--choice-decision-v2"], ("internal/runtime/choice-decision-v2.schema.json", "schemas/core/choice-decision-v2.schema.json")),
         ("publication-source", ["--publication-source"], ("schemas/core/publication-source-v1.schema.json",)),
         ("publication-source-v2", ["--publication-source-v2"], ("schemas/core/publication-source-v2.schema.json",)),
         ("publication-source-v3", ["--publication-source-v3"], ("schemas/core/publication-source-v3.schema.json",)),

@@ -128,6 +128,11 @@ func (e *Engine) prepareFork(command ForkCommand, source Run) (preparedFork, err
 	if err != nil {
 		return prepared, err
 	}
+	// ForkCommand has no catalogue. A scoped decision source must be bound
+	// by a project start before any work can be issued.
+	if err := ValidateChoiceDecisions(plan, nil); err != nil {
+		return prepared, err
+	}
 	prepared.plan, prepared.resources = plan, resources
 	artifact, brief, err := e.Artifact(command.Payload.BriefRef)
 	if err != nil {

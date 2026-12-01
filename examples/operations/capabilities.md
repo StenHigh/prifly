@@ -61,6 +61,7 @@ Capability без public handler описывается как contract boundary
 | `workspace_tree_artifacts` | [Процедура](workspace.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `git_diff_artifacts` | [Процедура](observability.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `decision_catalog` | [Процедура](decisions.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
+| `choice_runtime_decision` | [Процедура](decisions.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `neutral_start` | [Процедура](launch.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `execution_bindings` | [Процедура](authoring.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `assisted_session_timing` | [Процедура](hosting.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |

@@ -1,0 +1,4 @@
+id: example:context/perform
+version: 1.0.0
+media_type: text/plain
+text: Report pass. This example step has no external effects.

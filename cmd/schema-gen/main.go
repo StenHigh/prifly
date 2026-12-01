@@ -96,6 +96,10 @@ func (g *generator) schema(t reflect.Type) map[string]any {
 					if (t == reflect.TypeFor[projectwire.LaunchSummary]() || t == reflect.TypeFor[projectwire.StartResult]()) && (field.Name == "SchemaMigrationID" || field.Name == "SchemaMigrationChoice") {
 						continue
 					}
+					// Only ChoiceDecisionV2 exposes the scoped decision record.
+					if t == reflect.TypeFor[prifly.ChoiceInput]() && field.Name == "Decision" {
+						continue
+					}
 					if field.PkgPath != "" {
 						continue
 					}
@@ -629,6 +633,8 @@ var documentContracts = []struct {
 	{"workflow-revision-v6", "generate WorkflowRevision v6 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV6") }},
 	{"workflow-revision-v7", "generate WorkflowRevision v7 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV7") }},
 	{"workflow-revision-v8", "generate WorkflowRevision v8 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV8") }},
+	{"workflow-revision-v9", "generate WorkflowRevision v9 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV9") }},
+	{"choice-decision-v2", "generate ChoiceDecision v2 evidence contract", func() ([]byte, error) { return json.Marshal(choiceSchemaV2()) }},
 	{"run-start-v2", "generate RunStart v2 contract", func() ([]byte, error) { return flow.ProtocolSchema("RunStartV2") }},
 	{"package-manifest-v2", "generate PackageManifest v2 contract", func() ([]byte, error) { return flow.ProtocolSchema("PackageManifestV2") }},
 	{"execution-bindings", "generate explicit execution bindings contract", func() ([]byte, error) { return prifly.PublicSchema("ExecutionBindings") }},

@@ -160,6 +160,10 @@ func (p *Plan) checkCoreGraph() error {
 				edges[id] = append(edges[id], graphEdge{target: branch.Next, publicationStage: p.itemPredicatePublicationStage(branch.Predicate)})
 				indegree[branch.Next]++
 				if err := predicateFields(branch.Predicate, branchPath+"/predicate", func(ref FieldRef, _ string) error {
+					if ref.From == RecordedDecisionSource {
+						// The empty port tracks a producer even when it has no outputs.
+						referenced[outputKey{ref.StageID, ""}] = true
+					}
 					if ref.From == "stage_output" {
 						referenced[outputKey{ref.StageID, ref.Port}] = true
 					}
@@ -484,6 +488,9 @@ func (p *Plan) checkCoreGraph() error {
 		case "choice":
 			for i, branch := range stage.Branches {
 				if err := predicateFields(branch.Predicate, fmt.Sprintf("%s/branches/%d/predicate", path, i), func(ref FieldRef, fieldPath string) error {
+					if ref.From == RecordedDecisionSource {
+						return p.checkDecisionField(ref, facts, fieldPath)
+					}
 					return p.checkFieldRef(ref, facts, fieldPath)
 				}); err != nil {
 					return err
@@ -516,6 +523,10 @@ func (p *Plan) checkCoreGraph() error {
 			p.bounds.outcomes[stage.Outcome] = maxCost(p.bounds.outcomes[stage.Outcome], cost)
 		}
 		produced := make(map[outputKey]OutputPort)
+		decisionProducer := outputKey{id, ""}
+		if referenced[decisionProducer] && stage.Kind == "step" {
+			produced[decisionProducer] = OutputPort{}
+		}
 		for name, port := range p.StageOutputs(id) {
 			key := outputKey{id, name}
 			if referenced[key] {
@@ -727,6 +738,21 @@ func (p *Plan) checkOpaqueJSON(binding Binding, available map[outputKey]bool, pa
 	if source.Format != "json" {
 		return problem("port_type_mismatch", path, subject+" must be JSON")
 	}
+	return nil
+}
+
+func (p *Plan) checkDecisionField(ref FieldRef, available map[outputKey]bool, path string) error {
+	step, exists := p.Steps[ref.StageID]
+	if !exists || step.Executor.Operation != "session" {
+		return problem("invalid_predicate", path+"/stage_id", "decision producer must be a local assisted step")
+	}
+	if _, reachable := available[outputKey{ref.StageID, ""}]; !reachable {
+		return problem("unavailable_output", path+"/stage_id", "decision producer precedes no incoming path")
+	}
+	if p.DecisionIDs == nil {
+		p.DecisionIDs = make(map[string]bool)
+	}
+	p.DecisionIDs[ref.Port] = true
 	return nil
 }
 
