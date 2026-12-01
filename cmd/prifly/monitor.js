@@ -77,10 +77,12 @@ function causeHTML(cause) {
 }
 // The "now" section. A terminal Run says it is over instead of "nothing
 // recorded", which read as a pause; a live one lists its recorded activity.
-function nowHTML(run,activity,choices=[]) {
+function nowHTML(run,activity,choices=[],compact=false) {
  const rows=list=>list.map(a=>`<p>${a.node?`<button data-node="${esc(a.node)}">${esc(a.title)}</button>`:a.run?`<a href="#${esc(new URLSearchParams({source:run.source||'',run:a.run}))}">${esc(a.title)}</a>`:`<b>${esc(a.title)}</b>`} <span class="muted">${esc(a.detail)}</span></p>`).join('');
  if(!terminalStatuses.includes(run.status))return activity.length?rows(activity):'<p class="muted">Активная работа и ожидания не записаны.</p>';
- let html=`<p><b>${esc(label(run.status))}.</b> Внутри этого Run ничего не исполняется, и сам он не продолжится. Работа хоста вне его попыток к нему не относится.</p>`+rows(activity.filter(a=>a.run));
+ const explanation=`<p><b>${esc(label(run.status))}.</b> Внутри этого Run ничего не исполняется, и сам он не продолжится. Работа хоста вне его попыток к нему не относится.</p>`;
+ const context=compact?`<details data-key="terminal-context"><summary data-focus="terminal-context">Run не продолжится</summary>${explanation}</details>`:explanation;
+ let html=context+rows(activity.filter(a=>a.run));
  if(run.outcome!=='partial')return html;
  html+='<p>Outcome <b>partial</b>: сценарий дошёл до завершения, но записал результат как частичный. Причина по записи Run:</p>'+causeHTML(partialCause(run,choices));
  return html;
@@ -582,7 +584,7 @@ function reasonLink(source,id,reason){
  if(tab==='journal' && Number.isSafeInteger(reason.event_seq) && reason.event_seq>0)target.event=reason.event_seq;
  return runHash(source,id,target);
 }
-function reasonsHTML(reasons,source,id,action){
+function reasonsHTML(reasons,source,id,action,compact=false){
  const ordered=reasons.filter(r=>r.code!=='terminal').sort((a,b)=>reasonRank(a)-reasonRank(b));
  const [primary,...rest]=ordered;
  const reason=primary || reasons.find(r=>r.code==='terminal') || {text:'Причина текущего состояния не записана',action:'facts'};
@@ -595,7 +597,7 @@ function reasonsHTML(reasons,source,id,action){
  const main=characters.length>180
   ? `<details data-key="${esc(key+':long-reason')}"><summary>${esc(characters.slice(0,175).join(''))}…</summary><p>${show(reason)}</p></details>`
   : `<p>${show(reason)}</p>`;
- return `<div class="run-explanation">${main}<a data-focus="${esc(key+':reason')}" href="${esc(reasonLink(source,id,reason))}">${esc(linkText)}</a>${rest.length?`<details data-key="${esc(key+':reasons')}"><summary data-focus="${esc(key+':reasons')}">Другие причины · ${rest.length}</summary><ul class="board-reasons">${rest.map(r=>`<li><a href="${esc(reasonLink(source,id,r))}">${show(r)}</a></li>`).join('')}</ul></details>`:''}</div>`;
+ return `<div class="run-explanation">${compact && reason.code==='result'?'':main}<a data-focus="${esc(key+':reason')}" href="${esc(reasonLink(source,id,reason))}">${esc(linkText)}</a>${rest.length?`<details data-key="${esc(key+':reasons')}"><summary data-focus="${esc(key+':reasons')}">Другие причины · ${rest.length}</summary><ul class="board-reasons">${rest.map(r=>`<li><a href="${esc(reasonLink(source,id,r))}">${show(r)}</a></li>`).join('')}</ul></details>`:''}</div>`;
 }
 function listReasons(run){
  return (run.board?.reasons || []).map(reason=>{
@@ -1692,18 +1694,20 @@ function renderRunChatLink(){
   if(state)note=saved?'Не удалось определить адрес беседы для этого устройства.':'Для этого Run адрес чата не записан.';
  }
  updateMessage($('run-chat-note'),note);
- const showHelp=!!state && (chatDevice==='unknown' || (chatDevice==='phone' && (!href || converted)));
+ const phone=chatDevice==='phone';
+ const showHelp=!!state && (chatDevice==='unknown' || phone);
  // Preserve the reader's disclosure and text selection across polling.
- if(help.hidden || !showHelp || hadLink!==!!href)help.open=showHelp && !href;
+ if(!phone && (help.hidden || !showHelp || hadLink!==!!href))help.open=showHelp && !href;
  help.hidden=!showHelp;
  const project=state?.run.project_title || state?.run.project_id || '';
  const chatTitle=typeof state?.chat_title==='string'?state.chat_title.trim():'';
- const title=chatTitle || state?.taskTitle || '';
+ const taskTitle=(state?.taskTitle || '').trim();
+ const title=chatTitle || (phone?'':taskTitle);
  updateMessage($('run-chat-project'),project);
  $('run-chat-project').parentElement.hidden=!project;
  updateMessage($('run-chat-title-label'),chatTitle?'Беседа':'Задача');
  updateMessage($('run-chat-title'),title);
- $('run-chat-title').parentElement.hidden=!title;
+ $('run-chat-title').parentElement.hidden=!title || (phone && title===(taskTitle || missingRunTaskTitle));
 }
 function renderChatControls(){
  renderRunChatLink();
@@ -1800,7 +1804,9 @@ function renderDetailRead(){
  const run=state.run,stages=terminalStatuses.includes(state.run.status)?[]:currentStages(state.run);
  const names=stages.slice(0,2).map(esc).join(', ');
  const stageSummary=stages.length?`<p class="run-current-stages"><b>Стадии</b> ${names}${stages.length>2?` · ещё ${stages.length-2}`:''}</p>`:'';
- preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${outcomeBadge(run)}${run.outcome?' · '+esc(label(run.status)):''}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${tab==='overview'?'':questionNotice(run,source)}${stageSummary}${reasonsHTML(detailReasons(run,state.capacity),source,run.id)}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
+ const phone=chatDevice==='phone';
+ const status=run.outcome && (!phone || run.status!==run.outcome)?' · '+esc(label(run.status)):'';
+ preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${outcomeBadge(run)}${status}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${tab==='overview'?'':questionNotice(run,source)}${stageSummary}${reasonsHTML(detailReasons(run,state.capacity),source,run.id,undefined,phone)}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
 }
 function renderDetail() {
  const run=state.run;
@@ -1815,7 +1821,7 @@ function renderDetail() {
  if(tab==='overview'){
   preserve($('personal-results'),personalResults(run));
   const activity=activityRows(run,state.capacity,null);
-  preserve($('activity'),nowHTML({...run,source},activity,state.choices)+(personalView.enabled('progress')?observedProgress(state.progress,programsIn(run),selectedRead.stale||detailAux.has('progress')):''));
+  preserve($('activity'),nowHTML({...run,source},activity,state.choices,chatDevice==='phone')+(personalView.enabled('progress')?observedProgress(state.progress,programsIn(run),selectedRead.stale||detailAux.has('progress')):''));
   const attempts=values(run.attempts),active=attempts.filter(a=>!a.settled),waiting=active.filter(a=>a.session?.host_state==='awaiting_host' && !a.session.taken);
   if(personalView.enabled('resources'))preserve($('overview-metadata'),`<details class="facts-section" data-key="run-metadata"><summary data-focus="run-metadata">Попытки и версии</summary><p>Всего: ${attempts.length} · незавершённых: ${active.length} · принятие не записано: ${waiting.length}</p><p>v${esc(state.run_version)} · e${esc(state.event_sequence)}</p></details>${timeHTML(state.timing)}${resourceHTML(run,state.capacity)}${launchHTML(run,state.input_values)}${run.brief_ref?artifact(run.brief_ref,'Задача и критерии завершения'):''}${run.pending_decision?section('Ожидается решение',run.pending_decision,'pending',true):''}${run.stops?.length?section('Причины остановки',run.stops,'stops',true):''}${run.gaps?.length?section('Разрывы наблюдения',run.gaps,'gaps',true):''}`);
  }
@@ -2083,6 +2089,7 @@ function useRoute() {
  if(changed || cutChanged){
   $('delete-run').disabled=true;
   $('detail').classList.add('loading-history');
+  if(changed)$('run-chat-help').open=false;
   selected=next;source=nextSource;state=null;stamp='';selectedRead={at:null,stale:false};detailAux.clear();recentKey='';
   resetAnswerControls();
   renderChatControls();

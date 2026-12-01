@@ -33,6 +33,10 @@ async function selectedText(locator) {
   return selection.toString();
  });
 }
+async function waitForPoll(page) {
+ const previous = await page.locator('#overview .read-facts time').textContent();
+ await page.waitForFunction(last => document.querySelector('#overview .read-facts time')?.textContent !== last, previous);
+}
 async function checkManualSearch(page, cards) {
  const link = page.locator('#run-chat'), help = page.locator('#run-chat-help');
  const project = help.locator('#run-chat-project'), title = help.locator('#run-chat-title');
@@ -69,17 +73,27 @@ async function checkManualSearch(page, cards) {
  assert.equal(await link.getAttribute('aria-disabled'), 'true');
  assert.equal(await link.getAttribute('href'), null);
  assert.match(await page.locator('#run-chat-note').innerText(), /адрес чата не записан/);
+ assert.equal(await help.getAttribute('open'), null);
+ await help.locator('summary').tap();
+ await waitForPoll(page);
  assert.equal(await help.locator('p').isVisible(), true);
  assert.equal(await selectedText(project), cards.missing.project_title || cards.missing.project);
- await page.waitForFunction(task => document.querySelector('#run-chat-title').textContent === task, cards.missing.subject);
- assert.equal(await help.locator('#run-chat-title-label').textContent(), 'Задача');
- assert.equal(await selectedText(title), cards.missing.subject);
+ await page.waitForFunction(task => document.querySelector('#detail-title').textContent === task, cards.missing.subject);
+ assert.equal(await title.isVisible(), false);
+ await help.locator('summary').tap();
+ await waitForPoll(page);
+ assert.equal(await help.getAttribute('open'), null);
 
- overrides = {chat_url:'codex://threads/'};
+ overrides = {chat_url:'codex://threads/', chat_title:cards.missing.subject};
  await openCard(page, cards.child);
  assert.equal(await link.getAttribute('href'), null);
  assert.match(await page.locator('#run-chat-note').innerText(), /Не удалось определить адрес/);
+ assert.equal(await help.getAttribute('open'), null);
+ await help.locator('summary').tap();
  assert.equal(await help.locator('p').isVisible(), true);
+ overrides.chat_title = await page.locator('#detail-title').textContent();
+ await page.waitForFunction(text => document.querySelector('#run-chat-title').textContent === text, overrides.chat_title);
+ assert.equal(await title.isVisible(), false);
 }
 
 async function verify() {
@@ -129,6 +143,15 @@ async function verify() {
     }
     await openCard(page, cards.explicit);
     assert.equal(await page.locator('#run-chat').getAttribute('href'), explicit, profile);
+    if (phone) {
+     const help = page.locator('#run-chat-help');
+     assert.equal(await help.getAttribute('open'), null);
+     await help.locator('summary').tap();
+     await waitForPoll(page);
+     assert.equal(await help.locator('p').isVisible(), true);
+     await help.locator('summary').tap();
+     assert.equal(await help.getAttribute('open'), null);
+    }
     await followHTTPS(page, explicit);
     if (profile === 'Android') {
      await checkManualSearch(page, cards);

@@ -20,6 +20,9 @@ func TestMonitorServesDesignAssets(t *testing.T) {
 		path, contentType string
 		body              []byte
 	}{
+		{"/fonts/golos-text/GolosText.ttf", "font/ttf", monitorGolosFont},
+		{"/fonts/golos-text/OFL.txt", "text/plain; charset=utf-8", monitorGolosLicense},
+		{"/monitor-console.css", "text/css; charset=utf-8", monitorConsoleCSS},
 		{"/monitor-theme.js", "text/javascript; charset=utf-8", monitorThemeJS},
 		{"/monitor-graph.js", "text/javascript; charset=utf-8", monitorGraphJS},
 		{"/monitor-family.js", "text/javascript; charset=utf-8", monitorFamilyJS},
