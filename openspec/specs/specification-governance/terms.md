@@ -833,6 +833,8 @@ F1 допускает целый порт. В `core-workflow/1` JSON Pointer в�
 
 P2-04 дополнительно разрешает `iteration_output` только в until своего Repeat: источник — конкретная последняя completed body invocation, не произвольный предыдущий artifact. Parent stage_output здесь ограничен pre-entry facts. Это не расширяет Choice live источниками и не меняет прежнюю choice schema.
 
+В Choice ревизии 9 источник `runtime_decision` читает DecisionRecord текущего Run. Поле `stage_id` задаёт шаг в этой WorkflowInvocation, а `port` задаёт ID решения в закреплённом DecisionCatalog. Choice выбирает последнюю запись принятой Attempt этого шага. ChoiceDecision версии 2 сохраняет идентичность источника и digest записи.
+
 <a id="operand"></a>
 ### Operand — Операнд условия
 
@@ -1566,6 +1568,8 @@ ChoiceDecision не является предметным DecisionArtifact worke
 `ChoiceEvaluation` — элемент записанного ordered trace ветвей. `ChoiceInput` — описание фактического чтения: FieldRef, exact source ArtifactRef и producer activation при наличии, `availability=present|absent|unavailable`. Отсутствующий pointer не теряет source ref. Unavailable означает отказ чтения/проверки, не optional absence и не truth unknown. Повторные чтения одного FieldRef не создают дубликаты trace; сохраняется порядок первого обращения. Observation фиксируется в transaction принятия решения и не участвует в сравнении повторно доставленной команды.
 <a id="recovery"></a>
 ### Recovery / Replay — Восстановление / воспроизведение сохранённой истории
+
+Choice ревизии 9 записывает `choice-decision/2`. Для источника `runtime_decision` объект `decision` внутри ChoiceInput содержит digest каталога и определения. При наличии принятой Attempt он указывает её ID. При наличии записи он также содержит её статус, номер от единицы и digest канонических байтов DecisionRecord. Источники артефактов сохраняют `source_ref`.
 
 **Recovery** восстанавливает допустимое состояние работы после сбоя, сохраняя невыясненные исходы и текущие ограничения. **Replay** в Pri-Fly читает и проверяет принятые факты/проекции для восстановления состояния; не запускает worker заново и не повторяет внешние действия. Утрата необходимых bytes или неподдерживаемая версия reader остаётся явным ограничением, а не поводом придумать недостающее состояние.
 

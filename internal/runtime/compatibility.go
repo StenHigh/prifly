@@ -185,6 +185,8 @@ func Capabilities() CapabilityManifest {
 	// runs again in the source's tree. The recovery plan does the carrying.
 	profile.WorkflowVersions = append(profile.WorkflowVersions, flow.WorkflowRevisionResumeVersion)
 	profile.Capabilities = append(profile.Capabilities, "workflow_resume")
+	profile.WorkflowVersions = append(profile.WorkflowVersions, flow.WorkflowRevisionDecisionVersion)
+	profile.Capabilities = append(profile.Capabilities, "choice_runtime_decision")
 	// Step contract 14 lets a program declare a bounded external write, as 11
 	// lets an assisted step. Its retry class then decides whether a program
 	// that ended without an accepted result runs again unattended: only

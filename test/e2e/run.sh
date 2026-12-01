@@ -18,6 +18,7 @@ sh test/e2e/verify-install.sh
 python3 -B test/e2e/test_examples.py
 python3 -B test/e2e/verify-authoring.py --binary "$binary"
 python3 -B test/e2e/verify-cli.py --binary "$binary" --target "$home/fixtures/cli"
+python3 -B test/e2e/verify-decision-choice.py --binary "$binary" --target "$home/fixtures/decision-choice"
 python3 -B test/e2e/verify-core.py --binary "$binary" --target "$home/fixtures/core"
 python3 -B test/e2e/verify-context.py --binary "$binary" --target "$home/fixtures/context"
 python3 -B test/e2e/verify-parallel-worktrees.py --binary "$binary" --target "$home/fixtures/parallel"

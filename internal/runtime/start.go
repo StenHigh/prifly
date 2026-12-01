@@ -757,6 +757,9 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 	if err != nil {
 		return local.ApplyResult{}, err
 	}
+	if err := ValidateChoiceDecisions(plan, options.DecisionCatalog); err != nil {
+		return local.ApplyResult{}, err
+	}
 	for _, workflow := range workflowPlans(plan) {
 		for _, step := range workflow.Steps {
 			if step.RepositoryWorkspace == "read_only" && options.WorkspaceClaim == nil {

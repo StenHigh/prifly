@@ -122,6 +122,15 @@ entry: start # Required ID of the first stage.
 #     attachment: {stage: start, output: archive, verdict: pass} # Accepted output of a root stage; for a call stage write outcome: instead of verdict:.
 #     repeat_limit: {checkpoint: true} # The source Run's last accepted checkpoint.
 #
+# Revision 9 (choice_runtime_decision) reads the sealed runtime decision ID
+# from the accepted Attempt of a named assisted step in this invocation.
+# At package root declare decision_catalog: [.prifly/workflows/demo/decisions/allow.yaml].
+# In the choice: predicate: {op: eq, left: $decisions.prepare.allow, right: true}
+# The newest matching request wins. Missing, pending or closed answers yield
+# unknown for eq/ne. Use on_unknown: stop; default handles a recorded false.
+# A JSON Pointer selects a field, e.g. $decisions.prepare.options#/allow.
+# The worker output $stages.prepare.allow is an independent source.
+#
 # Revision 8 (capability workflow_resume): resumable lets this workflow resume
 # its own stopped Runs with `prifly project continue` and the launch the Run
 # was started with. It names which Runs -- ended with one of from_outcomes, or

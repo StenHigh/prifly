@@ -10,6 +10,13 @@ Questionnaire показывает declared questions. `preflight` собира�
 `autonomous` выбирает только разрешённые automatic recommendations. Он не разрешает scope-changing ответ без владельца.
 Решение Run не создаёт Approval, Grant или новый effect.
 
+## Как проверить выбор ветки
+
+Для Choice ревизии 9 найдите событие `stage.choice_decided` в `prifly run events RUN`.
+Поле `inputs[].field_ref` называет шаг и ID решения. Поле `inputs[].decision` указывает Attempt и digest определения.
+Если запись есть, `record_number` задаёт её позицию в `prifly run decisions RUN`, начиная с 1.
+`record_digest` фиксирует канонические JSON-байты всей записи. Поле `route` показывает выбранный переход.
+
 ## Во время Run
 
 ```text

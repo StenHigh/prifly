@@ -132,7 +132,7 @@ func ProtocolSchemaNames() ([]string, error) {
 		"PublicationSourceDefinitionV4", "PublicationSourceDefinitionV5", "PublicationSourceDefinitionV6",
 		"PublicationSourceDefinitionV7", "PublicationSourceDefinitionV8",
 		"StepDefinitionV2", "StepDefinitionV3", "StepDefinitionV4", "StepDefinitionV5", "StepDefinitionV6", "StepDefinitionV7", "StepDefinitionV8", "StepDefinitionV9", "StepDefinitionV10", "StepDefinitionV11", "StepDefinitionV12", "StepDefinitionV13", "StepDefinitionV14",
-		"WorkflowRevisionV2", "WorkflowRevisionV3", "WorkflowRevisionV4", "WorkflowRevisionV5", "WorkflowRevisionV6", "WorkflowRevisionV7", "WorkflowRevisionV8",
+		"WorkflowRevisionV2", "WorkflowRevisionV3", "WorkflowRevisionV4", "WorkflowRevisionV5", "WorkflowRevisionV6", "WorkflowRevisionV7", "WorkflowRevisionV8", "WorkflowRevisionV9",
 	}
 	for name := range defs {
 		names = append(names, name)
@@ -252,7 +252,7 @@ func buildProtocolSchema(name string) ([]byte, error) {
 		extension = workflowRevisionV2Schema
 	case "WorkflowRevisionV7":
 		extension = workflowRevisionV2Schema
-	case "WorkflowRevisionV8":
+	case "WorkflowRevisionV8", "WorkflowRevisionV9":
 		extension = workflowRevisionV2Schema
 	}
 	if extension != nil {
@@ -289,7 +289,7 @@ func buildProtocolSchema(name string) ([]byte, error) {
 		if name == "StepDefinitionV14" {
 			stepDefinitionV14(root)
 		}
-		revisions := []string{"WorkflowRevisionV3", "WorkflowRevisionV4", "WorkflowRevisionV5", "WorkflowRevisionV6", "WorkflowRevisionV7", "WorkflowRevisionV8"}
+		revisions := []string{"WorkflowRevisionV3", "WorkflowRevisionV4", "WorkflowRevisionV5", "WorkflowRevisionV6", "WorkflowRevisionV7", "WorkflowRevisionV8", "WorkflowRevisionV9"}
 		revisionMutators := []func(){
 			func() { workflowRevisionV3(root, defs) },
 			func() { workflowRevisionV4(root, defs) },
@@ -297,6 +297,7 @@ func buildProtocolSchema(name string) ([]byte, error) {
 			func() { workflowRevisionV6(root) },
 			func() { workflowRevisionV7(root) },
 			func() { workflowRevisionV8(root) },
+			func() { workflowRevisionV9(root, defs) },
 		}
 		for i := 0; i <= slices.Index(revisions, name); i++ {
 			revisionMutators[i]()
@@ -542,6 +543,53 @@ func workflowRevisionV8(root map[string]any) {
 			map[string]any{"required": []any{"from_outcomes"}},
 			map[string]any{"required": []any{"from_cancelled"}},
 		},
+	}
+}
+
+// DecisionFieldSchema describes the catalogue ID in the source-specific port.
+func DecisionFieldSchema() map[string]any {
+	return map[string]any{
+		"type": "object", "additionalProperties": false,
+		"required": []string{"from", "stage_id", "port"},
+		"properties": map[string]any{
+			"from":     map[string]any{"const": RecordedDecisionSource},
+			"stage_id": map[string]any{"$ref": "#/$defs/Identifier"},
+			"port":     map[string]any{"pattern": "^[a-z][a-z0-9_-]{0,127}$", "type": "string"},
+			"pointer":  map[string]any{"$ref": "#/$defs/Pointer"},
+		},
+	}
+}
+
+func workflowRevisionV9(root, baseline map[string]any) {
+	root["$id"] = "urn:prifly:workflow-revision:9"
+	defs := root["$defs"].(map[string]any)
+	workflow := defs["WorkflowRevisionV8"].(map[string]any)
+	delete(defs, "WorkflowRevisionV8")
+	defs["WorkflowRevisionV9"] = workflow
+	root["$ref"] = "#/$defs/WorkflowRevisionV9"
+	workflow["properties"].(map[string]any)["schema_version"].(map[string]any)["const"] = WorkflowRevisionDecisionVersion
+
+	// Repeat keeps its grammar. Choice's recursive predicate closure gains
+	// the decision source, including nested all/any operators.
+	choice := baseline["ChoiceStage"].(map[string]any)
+	branches := choice["properties"].(map[string]any)["branches"].(map[string]any)
+	branch := branches["items"].(map[string]any)["properties"].(map[string]any)
+	branch["predicate"] = map[string]any{"$ref": "#/$defs/DecisionChoicePredicate"}
+	defs["ChoiceStage"] = choice
+	choiceRefs := strings.NewReplacer(
+		"#/$defs/Predicate", "#/$defs/DecisionChoicePredicate",
+		"#/$defs/Operand", "#/$defs/DecisionChoiceOperand",
+		"#/$defs/FieldRef", "#/$defs/DecisionChoiceFieldRef",
+	)
+	for _, name := range []string{"Predicate", "Operand", "FieldRef"} {
+		// These three closed baseline definitions contain only local references.
+		data, _ := json.Marshal(baseline[name])
+		var schema map[string]any
+		_ = json.Unmarshal([]byte(choiceRefs.Replace(string(data))), &schema)
+		if name == "FieldRef" {
+			schema["oneOf"] = append(schema["oneOf"].([]any)[:2], DecisionFieldSchema())
+		}
+		defs["DecisionChoice"+name] = schema
 	}
 }
 
