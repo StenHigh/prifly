@@ -2935,6 +2935,9 @@ Global: --project DIR  --json  --format text|json|csv
   monitor [--addr 127.0.0.1:7777] [--scan-root DIRS]   registered authorities; --scan-root also walks DIRS
     --ui light --full-monitor-url URL [--base-path /light/] [--light-projection FILE]  read-only task board
                                    Local user Runs, disk usage and confirmed cleanup; DIRS is an OS path-list. Auto-starts on Run creation, without opening a browser.
+  storage runs preview
+  storage runs retire --expected-review-digest DIGEST
+                                   Review and retire only eligible Runs from the prestable generation
   storage budget show
   storage budget set --bytes N --reason TEXT --prepare
   storage budget set --bytes N --reason TEXT --expected-review-digest DIGEST --command ID

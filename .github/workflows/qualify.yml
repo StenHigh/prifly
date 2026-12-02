@@ -88,3 +88,13 @@ jobs:
           gcc --version | head -1
       - name: End-to-end checks
         run: make e2e GO="$(go env GOROOT)/bin/go"
+      - name: Check out the attachment baseline before Run generations
+        uses: actions/checkout@v4
+        with:
+          ref: 64cca448872c145c8a535c3f229dd26f146d6136
+          path: prestable-core
+          persist-credentials: false
+      - name: Qualify reviewed retirement and attachments across the cutover
+        run: |
+          go -C prestable-core build -o "$RUNNER_TEMP/prifly-prestable" ./cmd/prifly
+          PRIFLY_PRESTABLE_BINARY="$RUNNER_TEMP/prifly-prestable" python3 -B test/e2e/fixture_environment.py python3 "$PWD/test/e2e/verify-attachments.py" "$PWD/bin/prifly"

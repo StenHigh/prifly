@@ -8,6 +8,9 @@ import (
 	"github.com/stenhigh/prifly/internal/flow"
 )
 
+//go:embed run-retirement.schema.json
+var runRetirementContracts []byte
+
 //go:embed storage-budget-status.schema.json
 var storageBudgetStatusContracts []byte
 
@@ -211,7 +214,7 @@ var epicOrchestrationPublicContracts []byte
 var attachmentContracts []byte
 
 func publicBundles() [][]byte {
-	return append(historicalPublicBundles(), choiceDecisionV2Contracts, workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts, ownerAttemptContracts, attachmentContracts)
+	return append(historicalPublicBundles(), choiceDecisionV2Contracts, workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts, ownerAttemptContracts, attachmentContracts, runRetirementContracts)
 }
 
 func historicalPublicBundles() [][]byte {

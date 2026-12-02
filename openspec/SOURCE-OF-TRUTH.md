@@ -154,3 +154,6 @@ Consumer workflows #3 сохраняет отдельную приёмку; old 
 История сохранена в archived `2026-11-10-remember-launch-schema-migration`.
 Choice `/1` и Project DTO `/10` сохраняют прежний Run Binding и terminal revoke.
 Source verification не означает выпуск Core или private authority acceptance.
+
+Активный change `retire-prestable-runs` задаёт границу поддержки через поколение хранения Run.
+Его deltas уточняют runtime-resources, cli-protocol, published-contracts, local-run-monitor и prifly-light.

@@ -77,7 +77,10 @@ func (s *Store) ReadAuthorityRuns(ctx context.Context, key string, selectIDs fun
 	if err := conn.QueryRowContext(ctx, "SELECT cut FROM authority WHERE singleton=1").Scan(&cut); err != nil {
 		return AuthoritySnapshot{}, nil, 0, err
 	}
-	state, err := loadAuthoritySnapshot(ctx, conn, key)
+	state := AuthoritySnapshot{Key: key}
+	if s.info.StorageVersion >= 2 {
+		state, err = loadAuthoritySnapshot(ctx, conn, key)
+	}
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return state, nil, cut, err
 	}
@@ -93,7 +96,7 @@ func (s *Store) ReadAuthorityRuns(ctx context.Context, key string, selectIDs fun
 		if _, ok := runs[id]; ok {
 			continue
 		}
-		run, err := loadSnapshot(ctx, conn, id)
+		run, err := loadSnapshotWithPacking(ctx, conn, id, s.packedColumn("snapshot_packed"))
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return state, nil, cut, err
 		}

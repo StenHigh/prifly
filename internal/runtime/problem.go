@@ -196,6 +196,8 @@ func ProblemFor(err error) (Problem, int) {
 		} else if strings.Contains(p.Code, "exhausted") || strings.Contains(p.Code, "busy") || strings.HasPrefix(p.Code, "unsupported") {
 			exit = 5
 		}
+	case errors.Is(err, local.ErrRunRetired):
+		p.Code, p.Message, exit = "run_retired", "The owner retired this Run. Its history is no longer available.", 6
 	case errors.Is(err, local.ErrCommandConflict):
 		p.Code, p.Message, exit = "command_conflict", "This command ID already identifies different input; inspect its receipt.", 3
 	case errors.Is(err, local.ErrNotFound) || errors.Is(err, os.ErrNotExist):
@@ -267,6 +269,7 @@ func ProblemFor(err error) (Problem, int) {
 	// somewhere else, and the default would send the reader in a circle.
 	if actions, ok := map[string][]string{
 		"authority_not_found": {"init", "doctor"},
+		"run_retired":         {"command.receipt"},
 		"no_active_handoff":   {"run.explain", "run.drive"},
 		// A claim outlives the Run that took it and is only ended explicitly,
 		// so a state diagnostic never shows the way out of one.

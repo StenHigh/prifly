@@ -220,6 +220,9 @@ Global: --project DIR  --json  --format text|json|csv
   monitor [--addr 127.0.0.1:7777] [--scan-root DIRS]   registered authorities; --scan-root also walks DIRS
     --ui light --full-monitor-url URL [--base-path /light/] [--light-projection FILE]  read-only task board
                                    Local user Runs, disk usage and confirmed cleanup; DIRS is an OS path-list. Auto-starts on Run creation, without opening a browser.
+  storage runs preview
+  storage runs retire --expected-review-digest DIGEST
+                                   Review and retire only eligible Runs from the prestable generation
   storage budget show
   storage budget set --bytes N --reason TEXT --prepare
   storage budget set --bytes N --reason TEXT --expected-review-digest DIGEST --command ID
@@ -804,8 +807,18 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `--bytes` | строка | `""` | finite allocated logical-page ceiling in exact integer bytes |
 | `--reason` | строка | `""` | owner explanation |
 | `--prepare` | boolean | `false` | review without changing storage |
-| `--expected-review-digest` | строка | `""` | digest returned by --prepare |
+| `--expected-review-digest` | строка | `""` | Digest из `storage budget set --prepare`. |
 | `--command` | строка | `""` | stable explicit command identity |
+
+<!-- cli-flags:storageRuns -->
+
+### storage runs
+
+`preview` показывает поколение, ID кандидатов и причины защиты. `retire` подтверждает этот список.
+
+| Flag | Тип | Default | Значение |
+|---|---|---|---|
+| `--expected-review-digest` | строка | `""` | Для retire обязателен digest из просмотра выбранной authority. |
 
 <!-- cli-flags:task -->
 

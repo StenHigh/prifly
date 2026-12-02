@@ -600,6 +600,7 @@ var documentContracts = []struct {
 	build             func() ([]byte, error)
 }{
 	{"light", "generate read-only Light contracts", lightSchema},
+	{"run-retirement", "generate Run retirement review and result", runRetirementSchema},
 	{"owner-attempt", "generate owner-authorized attempt contracts", ownerAttemptSchema},
 	{"schema-migration", "generate explicit shared schema migration contracts", schemaMigrationSchema},
 	{"launch-schema-migration", "generate saved launch migration choice contracts", launchSchemaMigrationSchema},

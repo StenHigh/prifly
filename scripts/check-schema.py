@@ -35,6 +35,7 @@ def check(args, generator):
     for profile, options, paths in (
         ("light", ["--light"], ("internal/runtime/light.schema.json", "schemas/core/light.schema.json")),
         ("storage-budget-status", ["--storage-budget-status"], ("internal/runtime/storage-budget-status.schema.json", "schemas/core/storage-budget-status.schema.json")),
+        ("run-retirement", ["--run-retirement"], ("internal/runtime/run-retirement.schema.json", "schemas/core/run-retirement.schema.json")),
         ("storage-budget-review", ["--storage-budget-review"], ("internal/runtime/storage-budget-review.schema.json", "schemas/core/storage-budget-review.schema.json")),
         ("storage-budget-result", ["--storage-budget-result"], ("internal/runtime/storage-budget-result.schema.json", "schemas/core/storage-budget-result.schema.json")),
         ("authority-storage-budget", ["--authority-storage-budget"], ("internal/runtime/authority-storage-budget.schema.json", "schemas/core/authority-storage-budget.schema.json")),

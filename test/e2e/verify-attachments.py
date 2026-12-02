@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -12,13 +13,16 @@ source = Path(__file__).resolve().parents[2]
 project = Path.cwd() / "project"
 authority = Path.cwd() / "authority"
 project.mkdir()
-def cli(*args):
-    result = subprocess.run([binary, "--json", *args], cwd=project, capture_output=True, text=True, timeout=240)
+def cli(*args, executable=binary):
+    result = subprocess.run([executable, "--json", *args], cwd=project, capture_output=True, text=True, timeout=240)
     if result.returncode:
         raise RuntimeError(f"{args}: {result.stderr}")
     return json.loads(result.stdout)
 
-cli("project", "init", "--repository", project, "--state-root", authority)
+prestable = os.environ.get("PRIFLY_PRESTABLE_BINARY")
+cli("project", "init", "--repository", project, "--state-root", authority, executable=prestable or binary)
+if prestable:
+    cli("project", "local", "set", "--executable", binary)
 pkg = project / ".prifly/workflows/csv"
 shutil.copytree(source / "examples/workflows/csv-report", pkg)
 workflow = pkg/"workflow.yaml"
@@ -84,10 +88,34 @@ if len(sys.argv) == 4:
 (documents / "rows.csv").write_text("name,amount\nFirst,1\n# [design](design.md) https://example.org/spec missing.md screen.png" + video_ref)
 original = b"# Frozen design\n"
 (documents / "design.md").write_bytes(original)
+def read(*args):
+    return cli("--project", authority, *args)
+
+if prestable:
+    old_id = cli("project", "start", "--launch", "csv", "--input", "csv=documents/rows.csv",
+                 "--allow-execution", executable=prestable)["run_id"]
+    old_run = read("run", "status", old_id)["run"]
+    assert old_run["outcome"] == "succeeded", old_run["diagnostics"]
+    old_index = read("artifact", "attachments", "--run", old_id)
+    shared = next(row["ref"] for row in old_index["attach"] if row.get("target") == "design.md")
+    preview = read("storage", "runs", "preview")
+    assert preview["generation"] == 0 and list(preview["runs"]) == [old_id], preview
+    apply_args = ("storage", "runs", "retire", "--expected-review-digest", preview["review_digest"])
+    result = read(*apply_args)
+    assert result["deleted_runs"] == 1 and read(*apply_args) == result
+    ref_file = project / "retained-attachment.json"
+    ref_file.write_text(json.dumps(shared))
+    retained_file = project / "retained-attachment.md"
+    read("artifact", "export", "--ref", ref_file, "--output", retained_file)
+    assert retained_file.read_bytes() == original
+    for executable, expected in [(binary, "run_retired"), (prestable, "unsupported_storage_version")]:
+        refused = subprocess.run([executable, "--json", "--project", authority, "run", "status", old_id],
+                                 capture_output=True, text=True, timeout=30)
+        assert refused.returncode and json.loads(refused.stderr)["code"] == expected, refused.stderr
+    print(json.dumps({"retired": old_id, "review": preview["review_digest"], "legacy_client": "refused"}))
+
 start = cli("project","start","--launch","csv","--input","csv=documents/rows.csv","--allow-execution")
 run_id = start["run_id"]
-def read(*args):
-    return cli("--project",authority,*args)
 run = read("run","status",run_id)["run"]
 assert run["outcome"] == "succeeded", (run_id,run["status"],run["diagnostics"])
 (documents / "design.md").unlink()
@@ -96,6 +124,11 @@ rows = index["attach"]
 by_target = {r["target"]:r for r in rows}
 design_rows = [row for row in rows if row["target"] == "design.md"]
 assert len(design_rows) == 2
+if prestable:
+    assert design_rows[0]["ref"]["digest"] == shared["digest"]
+    after = read("storage", "runs", "preview")
+    assert after["generation"] == 1 and not after["runs"] and not after["protected"], after
+    assert cli("project", "queue", "list")["tasks"] == []
 assert design_rows[0]["ref"] == design_rows[1]["ref"]
 assert run["input_artifacts"]["csv"] in [row["parent"] for row in design_rows]
 assert run["output_artifacts"]["report"] in [row["parent"] for row in design_rows]
