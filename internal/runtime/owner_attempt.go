@@ -35,6 +35,37 @@ type OwnerAttemptProgress struct {
 	BodyID       string                 `json:"body_invocation_id,omitempty"`
 }
 
+// The two controller outputs come from the declined request, even if its body never ran.
+func (a *Activation) isOwnerStopOutput(port string) bool {
+	return a.Kind == flow.OwnerAttemptStage && (port == flow.OwnerTargetPort || port == flow.OwnerReportPort)
+}
+
+func (r Run) ownerStopOutput(a *Activation, port string) (ArtifactRef, bool, error) {
+	if a.Owner == nil {
+		return ArtifactRef{}, false, local.ErrIntegrity
+	}
+	n := a.Owner.RecordNumber
+	if a.Status == "failed" || (a.Status == "completed" && n == 0) {
+		// Preparation may take on_error before opening the first request.
+		return ArtifactRef{}, false, nil
+	}
+	if a.Status != "completed" || n < 1 || n > len(r.DecisionLedger) {
+		return ArtifactRef{}, false, local.ErrIntegrity
+	}
+	record := r.DecisionLedger[n-1]
+	target := record.OwnerTarget
+	if target == nil || target.RecordNumber != n || target.ActivationID != a.ID || target.InvocationID != a.InvocationID || record.Status != "answered" {
+		return ArtifactRef{}, false, local.ErrIntegrity
+	}
+	if string(record.Value) != "false" {
+		return ArtifactRef{}, false, nil
+	}
+	if port == flow.OwnerReportPort {
+		return target.Report, true, nil
+	}
+	return target.Target, true, nil
+}
+
 func hasOwnerStage(plan *flow.Plan) bool {
 	for _, p := range workflowPlans(plan) {
 		for _, stage := range p.Workflow.Definition.Stages {
