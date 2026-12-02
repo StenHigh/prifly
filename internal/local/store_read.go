@@ -530,10 +530,26 @@ func readCut(ctx context.Context, conn *sql.Conn, requested int64) (int64, error
 }
 
 func snapshotAt(ctx context.Context, conn *sql.Conn, runID string, cut int64, packedColumn string) (Snapshot, error) {
+	row := conn.QueryRowContext(ctx, "SELECT run_version,seq,state_after,state_digest,"+packedColumn+" FROM events WHERE run_id=? AND cut<=? AND state_after IS NOT NULL ORDER BY seq DESC LIMIT 1", runID, cut)
+	return scanJournalSnapshot(ctx, conn, runID, row)
+}
+
+// SnapshotAtVersion returns only the state pinned by a linked Run.
+func (s *Store) SnapshotAtVersion(ctx context.Context, runID string, version int64) (Snapshot, error) {
+	conn, err := s.begin(ctx, false)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer rollbackClose(conn)
+	row := conn.QueryRowContext(ctx, "SELECT run_version,seq,state_after,state_digest,"+s.packedColumn("state_packed")+" FROM events WHERE run_id=? AND run_version=? AND state_after IS NOT NULL ORDER BY seq DESC LIMIT 1", runID, version)
+	return scanJournalSnapshot(ctx, conn, runID, row)
+}
+
+func scanJournalSnapshot(ctx context.Context, conn *sql.Conn, runID string, row *sql.Row) (Snapshot, error) {
 	state := Snapshot{RunID: runID}
 	var digest string
 	var packed bool
-	err := conn.QueryRowContext(ctx, "SELECT run_version,seq,state_after,state_digest,"+packedColumn+" FROM events WHERE run_id=? AND cut<=? AND state_after IS NOT NULL ORDER BY seq DESC LIMIT 1", runID, cut).Scan(&state.Version, &state.EventSeq, scanJSON{&state.Data}, &digest, &packed)
+	err := row.Scan(&state.Version, &state.EventSeq, scanJSON{&state.Data}, &digest, &packed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, ErrNotFound
 	}

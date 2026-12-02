@@ -696,3 +696,17 @@ require('node:test').test('closed notifications open only their exact Full route
  self.clients.matchAll=async()=>[];
  let pending;handlers.notificationclick({notification:{data:{path:'/#source=A&run=B'},close(){}},waitUntil(promise){pending=promise;}});await pending;assert.equal(visited.pop(),origin+'/#source=A&run=B');
 });
+
+
+{
+ const {activeWorkAttempts}=require('./monitor.js');
+ const attempt={status:'pending',session:{host_state:'awaiting_host',taken:{}}};
+ const view={driver_live:false,run:{status:'running',attempts:{host:attempt}}};
+ assert.deepEqual(activeWorkAttempts(view),[attempt]);
+ for(const session of [{host_state:'awaiting_host'}, {...attempt.session,reported:{}},
+  {...attempt.session,host_state:'disconnected'}, {...attempt.session,host_state:'waiting_decision'}]){
+  assert.deepEqual(activeWorkAttempts({...view,run:{...view.run,attempts:{host:{...attempt,session}}}}),[]);
+ }
+ assert.deepEqual(activeWorkAttempts({...view,run:{...view.run,pending_decision:{}}}),[]);
+ assert.deepEqual(activeWorkAttempts({...view,run:{...view.run,status:'completed'}}),[]);
+}

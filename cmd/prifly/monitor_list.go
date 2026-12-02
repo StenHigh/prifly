@@ -24,8 +24,9 @@ type monitorBranchOutcome struct {
 }
 
 type monitorBranchQuestion struct {
-	ID    string                     `json:"run_id"`
-	Facts *prifly.MonitorBranchFacts `json:"branch_facts"`
+	StagePosition *prifly.MonitorStagePosition `json:"stage_position,omitempty"`
+	ID            string                       `json:"run_id"`
+	Facts         *prifly.MonitorBranchFacts   `json:"branch_facts"`
 }
 
 type monitorBranchSummary struct {
@@ -52,10 +53,11 @@ type monitorBoardRun struct {
 }
 
 type monitorBranchTip struct {
-	ID           string  `json:"run_id"`
-	Status       string  `json:"status"`
-	Outcome      *string `json:"outcome"`
-	LastObserved string  `json:"last_observed"`
+	StagePosition *prifly.MonitorStagePosition `json:"stage_position,omitempty"`
+	ID            string                       `json:"run_id"`
+	Status        string                       `json:"status"`
+	Outcome       *string                      `json:"outcome"`
+	LastObserved  string                       `json:"last_observed"`
 }
 
 func monitorRunKey(run monitorRun) string { return run.Source + "\x00" + run.ID }
@@ -192,7 +194,7 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 		row := monitorRelatedRun{monitorRun: run, monitorBranchSummary: *branches[key], Children: node.visibleChildren, TotalChildren: node.totalChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
 		if node.latest != "" {
 			tip := all[node.latest]
-			row.LatestDescendant = &monitorBranchTip{ID: tip.ID, Status: tip.Status, Outcome: tip.Outcome, LastObserved: tip.LastObserved}
+			row.LatestDescendant = &monitorBranchTip{StagePosition: tip.StagePosition, ID: tip.ID, Status: tip.Status, Outcome: tip.Outcome, LastObserved: tip.LastObserved}
 		}
 		result = append(result, row)
 	}
@@ -278,7 +280,7 @@ func monitorBranchSummaries(all map[string]monitorRun, lineage map[string]*monit
 		}
 		if len(siblings) != 0 {
 			if p.key != p.owner && awaitsMonitorAnswer(run) {
-				summary.BranchQuestions = append(summary.BranchQuestions, monitorBranchQuestion{ID: run.ID, Facts: run.Branch})
+				summary.BranchQuestions = append(summary.BranchQuestions, monitorBranchQuestion{StagePosition: run.StagePosition, ID: run.ID, Facts: run.Branch})
 			}
 			continue
 		}
@@ -286,7 +288,7 @@ func monitorBranchSummaries(all map[string]monitorRun, lineage map[string]*monit
 		if p.unknownScope || total.unknown > 0 {
 			total.sum = 0
 		}
-		tip := monitorBranchTip{ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved}
+		tip := monitorBranchTip{StagePosition: run.StagePosition, ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved}
 		summary.BranchOutcomes = append(summary.BranchOutcomes, monitorBranchOutcome{monitorBranchTip: tip, Review: run.Review, RunCount: p.count, Rounds: total.sum, UsedRounds: used, ForkReason: run.ForkReason, MonitorBranchFacts: run.Branch})
 	}
 	return result
@@ -487,7 +489,7 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, run := range all {
 			if run.ForkSourceRunID != "" {
 				key := run.Source + "\x00" + run.ForkSourceRunID
-				children[key] = append(children[key], monitorBranchTip{ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved})
+				children[key] = append(children[key], monitorBranchTip{StagePosition: run.StagePosition, ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved})
 			}
 		}
 		cards := make([]monitorBoardRun, 0, len(rows))

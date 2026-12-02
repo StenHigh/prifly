@@ -18,6 +18,7 @@ const workflowGraph = (() => {
   if(node.state==='cancelled')return 'cancelled';
   if(['uncertain','disconnected'].includes(node.state))return 'reconcile';
   if(['reused','revalidated'].includes(node.state))return 'reused';
+  if(node.live)return 'active';
   if(['waiting','awaiting_host','pending'].includes(node.state))return 'waiting';
   return ({completed:'done',current:'active',reachable:'active',skipped:'skipped'})[node.visual]||'idle';
  }
@@ -75,8 +76,8 @@ const workflowGraph = (() => {
   const state=tone(node),icon=icons[state],inset=icon?17:0;
   const name=node.title,fit=width-14-inset;
   const symbol=icon?`<g aria-hidden="true" class="stage-symbol" transform="translate(${x+5} ${y+height/2-6}) scale(.8)">${icon}</g>`:'';
-  const caption=node.signals?.[0] ? captions[state] : label(node.state);
-  return `<g data-stage="${esc(node.id)}" data-focus="stage:${esc(node.id)}" class="stage-glyph${selected?' selected':''}" data-tone="${state}" tabindex="0" role="button" aria-label="${esc([name,label(node.kind),caption].join(' · '))}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="5"/>${symbol}<text x="${x+(width+inset)/2}" y="${y+height/2}" text-anchor="middle" dominant-baseline="central"${name.length*7.8>fit?` textLength="${fit}" lengthAdjust="spacingAndGlyphs"`:''}>${esc(name)}</text></g>`;
+  const caption=node.signals?.[0] || node.live ? captions[state] : label(node.state);
+  return `<g data-stage="${esc(node.id)}" data-focus="stage:${esc(node.id)}" class="stage-glyph${selected?' selected':''}" data-tone="${state}" tabindex="0" role="button" aria-label="${esc([name,label(node.kind),caption].join(' · '))}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="5"/>${node.live?`<circle class="stage-live-dot" aria-hidden="true" cx="${x+width-7}" cy="${y+8}" r="4"/>`:''}${symbol}<text x="${x+(width+inset)/2}" y="${y+height/2}" text-anchor="middle" dominant-baseline="central"${name.length*7.8>fit?` textLength="${fit}" lengthAdjust="spacingAndGlyphs"`:''}>${esc(name)}</text></g>`;
  }
  function overview(data,entry,width,isSelected){
   if(!data.nodes.length)return '<p>В этом workflow нет стадий.</p>';
