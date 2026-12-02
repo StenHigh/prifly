@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stenhigh/prifly/internal/flow"
 )
 
 // The automatic repeat and its owner-controlled continuation use the same
@@ -514,5 +516,70 @@ func TestOwnerAttemptRejectsSecondProtectedStep(t *testing.T) {
 	_, err = e.Start(context.Background(), o)
 	if err == nil || !strings.Contains(err.Error(), "invalid_owner_action") {
 		t.Fatalf("incorrect refusal for duplicate protected action: %v", err)
+	}
+}
+
+func TestOwnerAttemptErrorBeforeQuestionHasNoStopOutputs(t *testing.T) {
+	t.Parallel()
+	owner := &Activation{ID: "owner", InvocationID: "root", StageID: "owner", Kind: flow.OwnerAttemptStage, Status: "completed", Owner: &OwnerAttemptProgress{}}
+	run := Run{Activations: map[string]*Activation{owner.ID: owner}}
+	for _, port := range []string{flow.OwnerTargetPort, flow.OwnerReportPort} {
+		refs, err := bindingRefsForBody(run, owner.InvocationID, "", map[string]flow.Binding{"optional": {From: "stage_output", StageID: owner.StageID, Port: port}})
+		if err != nil || len(refs) != 0 {
+			t.Fatalf("optional %s before the first decision: refs=%v err=%v", port, refs, err)
+		}
+	}
+}
+
+func TestOwnerAttemptChoiceReadsFirstStopReport(t *testing.T) {
+	t.Parallel()
+	e, workflow, options := ownerAttemptFixture(t, 1)
+	stages := choiceStages(workflow)
+	owner := stages["owner"].(map[string]any)
+	bodyPath := filepath.Join(e.Root, "workflows/call-child.json")
+	data, err := os.ReadFile(bodyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(data, &body); err != nil {
+		t.Fatal(err)
+	}
+	body["id"] = "test:workflow/with-json-report"
+	control := body["inputs"].(map[string]any)["control"].(map[string]any)
+	body["outputs"].(map[string]any)["context"] = map[string]any{"format": "json", "schema_ref": control["schema_ref"], "required_for": []string{"partial"}}
+	choiceStages(body)["done"].(map[string]any)["output_bindings"].(map[string]any)["context"] = map[string]any{"from": "workflow_input", "port": "control"}
+	ref := callRegister(t, e, body, "workflows/with-json-report.json")
+	stages["work"].(map[string]any)["body_workflow_ref"] = ref
+	owner["body_workflow_ref"], owner["report_input"], owner["on_stop"] = ref, "control", "pick"
+	owner["initial_bindings"].(map[string]any)["control"] = map[string]any{"from": "stage_output", "stage_id": "work", "port": "context"}
+	owner["next_bindings"].(map[string]any)["control"] = map[string]any{"from": "iteration_output", "port": "context"}
+	predicate := choiceFieldEqual("/flag", true)
+	predicate["left"].(map[string]any)["ref"] = map[string]any{"from": "stage_output", "stage_id": "owner", "port": flow.OwnerReportPort, "pointer": "/flag"}
+	stages["pick"] = choiceStage("exclusive", choiceBranch("stopped", predicate, "done"))
+	workflow["limits"].(map[string]any)["max_control_transitions"] = 12
+	ctx := context.Background()
+	id := choiceStart(t, e, workflow, options)
+	if err := e.Drive(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	run := driverRun(t, e, id)
+	if _, err := e.AnswerDecision(ctx, ownerAnswer(t, e, run, "false")); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Drive(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	run = driverRun(t, e, id)
+	_, decisions := choiceHistory(t, e, id)
+	if len(decisions) != 1 {
+		t.Fatalf("want one choice decision, got %d", len(decisions))
+	}
+	var pick ChoiceDecision
+	if err := json.Unmarshal(decisions[0].Data, &pick); err != nil {
+		t.Fatal(err)
+	}
+	if pick.BranchID != "stopped" || len(pick.Inputs) != 1 || pick.Inputs[0].SourceRef == nil || *pick.Inputs[0].SourceRef != run.DecisionLedger[0].OwnerTarget.Report {
+		t.Fatalf("choice did not read the declined request's report: %+v", pick)
 	}
 }

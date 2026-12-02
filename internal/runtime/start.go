@@ -1833,14 +1833,13 @@ func bindingRefsForBody(r Run, invocationID, bodyID string, bindings map[string]
 				}
 				return nil, errors.New("binding join producer has not settled")
 			}
-			if a != nil && a.Kind == flow.OwnerAttemptStage && a.Status == "completed" && a.Owner != nil && (b.Port == flow.OwnerTargetPort || b.Port == flow.OwnerReportPort) {
-				rec := r.DecisionLedger[a.Owner.RecordNumber-1]
-				if string(rec.Value) == "false" {
-					if b.Port == flow.OwnerReportPort {
-						refs[name] = rec.OwnerTarget.Report
-					} else {
-						refs[name] = rec.OwnerTarget.Target
-					}
+			if a != nil && a.isOwnerStopOutput(b.Port) {
+				ref, present, err := r.ownerStopOutput(a, b.Port)
+				if err != nil {
+					return nil, err
+				}
+				if present {
+					refs[name] = ref
 				}
 				continue
 			}
