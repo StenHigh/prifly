@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/schemas/authoring/workflow-v1.schema.json
+# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/schemas/authoring/workflow-v1.schema.json
 # Complete reference for one prifly-workflow/1 source. It documents every
 # authoring field and every currently supported stage kind. The zero digests
 # deliberately make this a reference, not an executable package: copy only
@@ -313,6 +313,8 @@ stages:
     description: Terminal declared rejection.
 
 # Owner-authorized continuation (prifly-workflow/2, WorkflowRevision 10).
+# For an executable example using the workflow-v2 editor schema, see
+# ../workflows/owner-attempt/workflows/series.yaml.
 # Example stage in a workflow whose automatic round returns implementation and gate.
 # The declared runtime decision has boolean allow/stop choices. The body starts
 # with review, which receives the exact implementation. It returns partial with

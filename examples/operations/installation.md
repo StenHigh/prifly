@@ -83,7 +83,9 @@ Fixed tag или commit закрепляет линию исходников. Н
 Add копирует source folder и объявляет package/launches. Это ещё не seal, trust или выполнение программ.
 Credentials берутся из credential helper или SSH пользователя. Не помещайте credentials в URL.
 `workflows remove NAME` удаляет папку и её launches из project profile; прежние authority packages/Runs сохраняются.
-Remove удаляет также project settings этой папки. Его нельзя использовать как автоматический обход failed update.
+Перед удалением сохраните командные настройки из папки пакета, если они понадобятся.
+В успешном JSON-ответе поле `removed_team_files` перечисляет удалённые командные файлы, если они были.
+При конфликте update разберите изменения пакета до любой операции удаления.
 
 ## Что сохраняет update
 

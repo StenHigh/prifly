@@ -12,6 +12,8 @@ Authoring — исходные YAML-файлы, которые compiler прев
 |---|---|
 | Project profile, hosts, launches, worktree naming, queue selection | [project-profile](../authoring/project-profile-authoring-reference.yaml) |
 | Workflow stages, bindings, defaults, choice/call/repeat/parallel/map/wait | [workflow](../authoring/workflow-authoring-reference.yaml) |
+| Одна попытка по решению владельца, WorkflowRevision 10 | [Workflow v2 с `owner_attempt`](../workflows/owner-attempt/workflows/series.yaml) |
+| Граф эпика, подтверждения и типы входов | [Граф эпика](../authoring/epic-plan-guide.md) |
 | Step executor, session limits, effects, workspace trees, model, hooks | [step](../authoring/step-authoring-reference.yaml) |
 | Instructions/context resources и substitutions | [context](../authoring/context-authoring-reference.yaml) |
 | Automatic result/content checks | [check](../authoring/check-authoring-reference.yaml) |
@@ -61,6 +63,7 @@ Project extend работает с declared root stages и routes. Вставк�
 `choice` имеет true/false/unknown; unknown не становится false.
 `call` запускает native child workflow внутри того же Run, не отдельный project start.
 `repeat` задаёт явный finite `max_iterations`; обычный backward edge вместо repeat отказывается.
+`owner_attempt` запрашивает отдельное решение на каждую попытку с закреплённой целью. [Запускаемый пример](../workflows/owner-attempt/README.md).
 `parallel` задаёт branches/join/quorum/remainder; `map` фиксирует коллекцию до создания children.
 `wait` связывает declared correlation и schedule с устойчивым состоянием; late event не отменяет stop/cancel.
 `partial` — declared workflow outcome, а `blocked` — verdict шага с собственными revision/schema требованиями.

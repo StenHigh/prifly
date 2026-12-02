@@ -1,0 +1,4 @@
+id: example:context/review
+version: 1.0.0
+media_type: text/plain
+text: Review the handed candidate. Report pass with a report for the same revision, or needs_revision with a new candidate and its report.

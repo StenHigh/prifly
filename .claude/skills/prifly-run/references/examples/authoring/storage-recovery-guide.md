@@ -86,3 +86,13 @@ ceiling. Disk-full и corrupt/incompatible storage требуют своей д�
 Не удаляйте историю/Run и не подменяйте authority ради обхода guard. Downgrade и
 ручное понижение storage version не являются recovery; migrated authority
 нужен совместимый binary. Release qualification выполняется отдельно.
+
+<a id="run-storage-generation"></a>
+## Поколение хранения Run
+
+Capability `run_storage_generation` доступна для foundation и core. Минимальный контракт просмотра — `run-retirement-review/1`.
+Поле `generation` обозначает поколение authority в момент просмотра. Поле `runs` связывает каждый ID на удаление с его RunVersion.
+Первое подтверждение фиксирует все прежние ID. Все следующие Start, fork и continuation создают Run поколения 1 при любой поддерживаемой ревизии workflow.
+Поля YAML для выбора поколения нет. Определения workflow и закреплённые схемы шагов сохраняют свои версии.
+
+[Порядок действий владельца](../../manual/operations.md#переход-на-поколение-хранения-run-1)

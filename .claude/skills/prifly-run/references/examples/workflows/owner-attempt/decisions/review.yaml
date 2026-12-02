@@ -1,0 +1,10 @@
+authoring: prifly-run-decision/1
+id: review
+title: Review this candidate once
+phase: runtime
+choices:
+  - {id: allow, title: Review once, value: true}
+  - {id: stop, title: Stop with this report, value: false}
+automatic: false
+sensitivity: scope-changing
+destination: {kind: session_context, name: review}

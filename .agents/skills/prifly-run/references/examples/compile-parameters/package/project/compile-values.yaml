@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/schemas/authoring/compile-values-v1.schema.json
+# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/schemas/authoring/compile-values-v1.schema.json
 authoring: prifly-compile-values/1
 values:
   task_description_limit: 32000

@@ -15,7 +15,7 @@ Questionnaire показывает declared questions. `preflight` собира�
 Для Choice ревизии 9 найдите событие `stage.choice_decided` в `prifly run events RUN`.
 Поле `inputs[].field_ref` называет шаг и ID решения. Поле `inputs[].decision` указывает Attempt и digest определения.
 Если запись есть, `record_number` задаёт её позицию в `prifly run decisions RUN`, начиная с 1.
-`record_digest` фиксирует канонические JSON-байты всей записи. Поле `route` показывает выбранный переход.
+`record_digest` фиксирует канонические JSON-байты всей записи. Поле `route` показывает выбранный переход. [Пример трёх маршрутов](../examples/workflows/decision-choice/README.md).
 
 ## Во время Run
 
@@ -56,7 +56,7 @@ Receipt question tool, preselection, timeout и молчание не являю
 "$PRIFLY_BIN" --project "$authority_root" run next "$RUN" --json
 ```
 
-В Full откройте «Результаты и решения» и отправьте форму текущего вопроса. Для задачи эпика ответ доставляет хост через привязанный чат. Прямая команда выше применима к обычным Run.
+В Full откройте «Результаты и решения» и отправьте форму текущего вопроса. Для задачи эпика используйте [ответ в связанном чате или Full](epics.md#epic-task-answer). Прямая команда выше применима к обычным Run.
 
 Для ответа используйте `pending_request_digest` и `run_version` текущего `run decisions`.
 `request_digest` receipt команды — другое значение.
@@ -75,6 +75,11 @@ Receipt question tool, preselection, timeout и молчание не являю
 После следующего исправления Core создаёт новый запрос. Каждый запрос требует отдельного ответа владельца.
 Если связь прервалась, перечитайте `run decisions`. Статус `answered` в записи исходного вопроса подтверждает приём.
 Если запись по-прежнему `pending`, сверьте digest открытого вопроса перед отправкой ответа.
+
+После согласия поле `records[].authorized_attempt_id` связывает запись с допущенной попыткой.
+После отказа маршрут `on_stop` может читать выходы `owner_target` и `owner_report` стадии.
+Core 0.13.105+ сохраняет эти выходы и при отказе на первом вопросе. Они указывают на цель и отчёт из записи отказа.
+[Сквозной пример согласия и остановки](../examples/workflows/owner-attempt/README.md).
 
 ## Отчёт обо всех вопросах Attempt
 

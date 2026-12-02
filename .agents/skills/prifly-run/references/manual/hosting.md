@@ -2,6 +2,8 @@
 
 # Исполнение Run и отчёт хоста
 
+Для задачи эпика возьмите Run из [состояния задачи](epics.md#epic-task-launch). Если задача ждёт ресурс, проверьте [хост эпика](epics.md#epic-recovery).
+
 ## Следуйте текущему действию
 
 ```sh
@@ -33,6 +35,8 @@ run next -> control/program -> run drive -> run next
 "$PRIFLY_BIN" --project "$authority_root" session task --run "$RUN" --all --json
 "$PRIFLY_BIN" --project "$authority_root" session take --run "$RUN" --attempt "$ATTEMPT" --json
 ```
+
+Хост может передать своё имя через `session take --host HOST`. Первое подтверждение сохраняет это имя в истории. Проектные инструкции для Codex App, Codex CLI и Claude Code передают имя соответствующего хоста.
 
 `--all` перечисляет все outstanding tasks. Каждое задание записывается также в его `workspace/task.json`.
 Берите exact `attempt_id`, `envelope_digest`, `step_instance_id`, `repository_workspace` и `permitted_effects` из задания.

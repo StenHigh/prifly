@@ -1,6 +1,6 @@
 ---
 name: prifly-run
-description: Start and host one declared Pri-Fly project workflow.
+description: Start a declared Pri-Fly launch, host an existing Run, or work in a bound epic task chat.
 ---
 
 # Pri-Fly project host
@@ -19,6 +19,23 @@ use session attach --file COMMAND.json before submitting. See the attachment
 command in references/manual/artifacts.md. Copy a local file into the handed
 attempt workspace and name its relative path. Use the exact input ref or the
 declared output port. The task text need not contain a link.
+
+## Choose the Run
+
+1. To host an existing Run outside an epic handoff, start with run next RUN_ID
+   and follow section 2. For an explicit request to continue or recover into a
+   new Run, follow section 1.
+2. In a bound epic task chat, read [launch and binding](references/manual/epics.md#epic-task-launch).
+   Use the handed coordinator Run ID, task ID, chat ID and host. Read
+   project epic show --repository DIR --run COORDINATOR --json. Match the
+   authority, host, task and current state.chat.id. If the binding differs,
+   stop and report the mismatch.
+3. If state.run_id is set, use that Run in section 2. Check it against any
+   handed Run ID. Wait for the epic host when the task is waiting for a
+   resource or epic capacity. For a task without a Run, enter section 1 only
+   when the task status is choosing_workflow. Follow
+   [epic recovery](references/manual/epics.md#epic-recovery) for a missing
+   input, a paused task or an unsettled launch.
 
 ## Local handbook
 
@@ -60,6 +77,16 @@ upstream. Failed/unknown checks stop the new launch; never silently use old byte
 Read the newly installed skill and PROJECT.md before continuing. Reuse this
 successful check within the same preparation; do not recursively update again.
 Do not update while executing an existing issued Attempt or after every report.
+
+For an epic task, recheck the binding and state with epic show after updates.
+If the task already has a Run, follow section 2 with that ID. Otherwise choose
+only from the task's definition.launches. Core binds the plan's declared inputs.
+If a required input is missing or no launch is compatible, follow
+[wait-launch](references/manual/epics.md#epic-recovery).
+Use --epic-run COORDINATOR --epic-task TASK --epic-chat CHAT and the bound
+--host in both prepare and start. Use a stable --command-id for start and
+its exact reviewed digest. After a lost reply, read epic show before retrying.
+Reconcile an unknown launch through the epic guide.
 
 List declared launches with PRIFLY_BIN project workflows --repository DIR --json.
 An exact valid ID supplied by the developer needs no second choice. Never
@@ -127,7 +154,11 @@ uses exact Attempt/envelope/decision ID/current Run version. For session/6+,
 --yield-execution sends yield_execution:true: after acceptance stop that delivery,
 write no more files and submit no result until a fresh handoff. Read run decisions;
 answer only an unanswered pending question with pending_request_digest and its
-current version. A saved answer is not resumed work: drive, next, then fresh task.
+current version.
+For a bound epic Run, or on epic_answer_source_required, follow
+[answer in the bound chat or Full](references/manual/epics.md#epic-task-answer).
+The epic host verifies delivery. Check the ledger and wait for the next handoff.
+For an ordinary Run, a saved answer is followed by drive, next, then fresh task.
 For a controller request (decision-request/3), show owner_target.action_ref,
 target_ref, report_ref and target_label when present. After an interrupted reply,
 read the exact ledger entry. An answered entry needs no second submission.

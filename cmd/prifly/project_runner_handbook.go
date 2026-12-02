@@ -5,6 +5,53 @@ import "strings"
 // Historical templates remain frozen in project.go. This entry point loads
 // only the shared host protocol; uncommon procedures live in delivered pages.
 func projectRunnerSkill(host projectHost) string {
+	return strings.NewReplacer(
+		"Start and host one declared Pri-Fly project workflow.", "Start a declared Pri-Fly launch, host an existing Run, or work in a bound epic task chat.",
+		"## Local handbook", projectRunnerRunRouting+"## Local handbook",
+		"List declared launches", projectRunnerEpicLaunchInstructions+"List declared launches",
+		"answer only an unanswered pending question with pending_request_digest and its\ncurrent version. A saved answer is not resumed work: drive, next, then fresh task.", projectRunnerEpicAnswerInstructions,
+	).Replace(projectRunnerSkillBeforeEpicRouting(host))
+}
+
+const projectRunnerRunRouting = `## Choose the Run
+
+1. To host an existing Run outside an epic handoff, start with run next RUN_ID
+   and follow section 2. For an explicit request to continue or recover into a
+   new Run, follow section 1.
+2. In a bound epic task chat, read [launch and binding](references/manual/epics.md#epic-task-launch).
+   Use the handed coordinator Run ID, task ID, chat ID and host. Read
+   project epic show --repository DIR --run COORDINATOR --json. Match the
+   authority, host, task and current state.chat.id. If the binding differs,
+   stop and report the mismatch.
+3. If state.run_id is set, use that Run in section 2. Check it against any
+   handed Run ID. Wait for the epic host when the task is waiting for a
+   resource or epic capacity. For a task without a Run, enter section 1 only
+   when the task status is choosing_workflow. Follow
+   [epic recovery](references/manual/epics.md#epic-recovery) for a missing
+   input, a paused task or an unsettled launch.
+
+`
+
+const projectRunnerEpicLaunchInstructions = `For an epic task, recheck the binding and state with epic show after updates.
+If the task already has a Run, follow section 2 with that ID. Otherwise choose
+only from the task's definition.launches. Core binds the plan's declared inputs.
+If a required input is missing or no launch is compatible, follow
+[wait-launch](references/manual/epics.md#epic-recovery).
+Use --epic-run COORDINATOR --epic-task TASK --epic-chat CHAT and the bound
+--host in both prepare and start. Use a stable --command-id for start and
+its exact reviewed digest. After a lost reply, read epic show before retrying.
+Reconcile an unknown launch through the epic guide.
+
+`
+
+const projectRunnerEpicAnswerInstructions = `answer only an unanswered pending question with pending_request_digest and its
+current version.
+For a bound epic Run, or on epic_answer_source_required, follow
+[answer in the bound chat or Full](references/manual/epics.md#epic-task-answer).
+The epic host verifies delivery. Check the ledger and wait for the next handoff.
+For an ordinary Run, a saved answer is followed by drive, next, then fresh task.`
+
+func projectRunnerSkillBeforeEpicRouting(host projectHost) string {
 	return strings.Replace(projectRunnerSkillBeforeNamedTake(host), "When take_command is present, run it once before work and re-read task for", "When take_command is present, append --host "+host.ID+" and run it once before work. Re-read task for", 1)
 }
 

@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/schemas/authoring/step-v2.schema.json
+# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/schemas/authoring/step-v2.schema.json
 # Complete reference for one prifly-step/2 assisted source -- session steps only:
 # a program step (executor operation: process) is written as authoring:
 # prifly-step/1, with the same ports, effects, external_write and

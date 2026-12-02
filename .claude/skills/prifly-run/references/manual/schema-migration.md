@@ -5,7 +5,7 @@
 Используйте миграцию, если прежний package отозвали ради обычного обновления, а его schemas проверены и безопасны.
 Возможность `shared_schema_migration` требует контрактов migration `/1`, package authority `/2` и Run/read `45`.
 Минимальная версия Core — `0.13.89`.
-[Released acceptance](https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/openspec/changes/archive/2026-11-09-migrate-revoked-shared-schemas/evidence/released-v0.13.89/README.md)
+[Released acceptance](https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/openspec/changes/archive/2026-11-09-migrate-revoked-shared-schemas/evidence/released-v0.13.89/README.md)
 подтверждает generic scope. Private authority acceptance не выполнялась и требует отдельной проверки владельца.
 
 Для обычного вывода edition используйте `package remove`. Команда отказывает при живых holders и dependents.
@@ -77,7 +77,7 @@ Restart перечитывает decision и binding. Он не выбирает
 ## Сохранить выбор для launch
 
 Нужна capability `project_launch_schema_migration`, Project profile `/3` или новее и summary/start `/10`.
-Это development-возможность после Core `0.13.90`; опубликованный `0.13.90` её не предоставляет.
+Минимальная версия Core для сохранённого выбора — `0.13.91`.
 Сначала проверьте `prifly capabilities --json`. Наличие `shared_schema_migration` само по себе не доказывает поддержку сохранённого выбора.
 
 LaunchSchemaMigrationChoice — сохранённый выбор уже одобренного решения для одной точной сборки launch в одной authority.

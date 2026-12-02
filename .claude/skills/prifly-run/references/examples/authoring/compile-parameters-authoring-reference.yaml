@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/schemas/authoring/compile-parameters-v1.schema.json
+# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/schemas/authoring/compile-parameters-v1.schema.json
 # File: .prifly/workflows/NAME/compile-parameters.yaml (package-owned).
 # Core 0.13.90+. Requires Project profile /3-/5 and project_compile_parameters.
 # Sidecar contract: /1. Guide: compile-parameters-guide.md.

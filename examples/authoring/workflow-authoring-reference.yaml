@@ -313,6 +313,8 @@ stages:
     description: Terminal declared rejection.
 
 # Owner-authorized continuation (prifly-workflow/2, WorkflowRevision 10).
+# For an executable example using the workflow-v2 editor schema, see
+# ../workflows/owner-attempt/workflows/series.yaml.
 # Example stage in a workflow whose automatic round returns implementation and gate.
 # The declared runtime decision has boolean allow/stop choices. The body starts
 # with review, which receives the exact implementation. It returns partial with

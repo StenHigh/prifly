@@ -1,0 +1,4 @@
+id: example:context/prepare
+version: 1.0.0
+media_type: text/plain
+text: Write a synthetic candidate and its initial report for revision r1. Report pass.

@@ -120,3 +120,21 @@ The worker never edits the project, claims a Git worktree or invokes an AI model
 
 `TestCLIProjectCSVReportNoGitNoAI` exercises these shipped files through the
 public CLI with an empty `PATH`, allowing Node only through its absolute path.
+
+<a id="attachment-example"></a>
+## Вложение к артефакту
+
+Core 0.13.105+ с `artifact_attachments` позволяет приложить файл или URL к артефакту шага.
+[Процедура вложения](../../../manual/artifacts.md#run-attachments) показывает команду и переход к вложению в Full.
+
+Прогон ниже использует копию CSV Workflow и добавляет тестовые вложения. Нужны Python 3, Node.js и собранный CLI.
+Запустите его из корня Core.
+
+```sh
+go build -o /tmp/prifly-attachments ./cmd/prifly
+python3 -B test/e2e/fixture_environment.py python3 -B \
+  "$PWD/test/e2e/verify-attachments.py" /tmp/prifly-attachments
+```
+
+Скрипт вызывает `session attach`, повторяет ту же команду после удаления исходного файла и читает `artifact attachments`.
+Он также проверяет, что вложение входа остаётся доступным после отказа шага, а вложение непринятого выхода скрыто.
