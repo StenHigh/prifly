@@ -153,11 +153,23 @@ button:disabled { background: var(--bg); color: var(--muted); cursor: not-allowe
 }
 .family-answer, .family-row-answer { color: var(--question-ink); font-weight: 650; }
 
-.detail-work-dot, .catalogue-work-dot {
+.detail-work-dot, .catalogue-state-dot {
  display: inline-block; flex: 0 0 auto; width: 7px; height: 7px;
  border-radius: 50%; background: currentColor;
 }
 .stage-live-dot { transform-box: fill-box; transform-origin: center; }
-.badge:has(> .detail-work-dot)::before, .badge:has(> .catalogue-work-dot)::before,
-.family-state:has(.catalogue-work-dot) > .family-icon { display: none; }
-.family-state .badge:has(> .catalogue-work-dot) { gap: 5px; }
+.badge:has(> .detail-work-dot)::before, .badge:has(> .catalogue-state-dot)::before,
+.family-state:has(.catalogue-state-dot) > .family-icon { display: none; }
+.family-state .badge:has(> .catalogue-state-dot) { gap: 5px; }
+
+.catalogue-state-dot { position: relative; }
+@media (prefers-reduced-motion: no-preference) {
+ #run-list:not([data-stale]) .catalogue-state-dot::after {
+  content: ''; position: absolute; inset: 0; border: 1px solid currentColor;
+  border-radius: 50%; pointer-events: none; animation: catalogue-running-ring 1.8s ease-out infinite;
+ }
+}
+@keyframes catalogue-running-ring {
+ from { opacity: .85; transform: scale(1); }
+ 80%, to { opacity: 0; transform: scale(2.25); }
+}
