@@ -36,3 +36,37 @@
  #history-playback input { margin:0; padding:0; touch-action:pan-y; }
  #history-playback :is(output,[data-h=play],[data-h=retry]) { grid-column:1/-1; justify-self:start; }
 }
+
+.work-modes,.work-controls{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:1rem}
+.work-modes button[aria-pressed=true]{color:var(--accent);border-color:currentColor}
+#work-history{container-type:inline-size;max-width:70rem}
+.work-row{display:grid;grid-template-columns:auto minmax(8rem,1fr) minmax(6rem,auto) minmax(7rem,12rem);align-items:center;gap:.75rem;min-height:3.4rem;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none}
+.work-row:hover,.work-row:focus-visible{background:var(--panel)}
+.work-row strong,.work-row small{display:block;overflow-wrap:anywhere}
+.work-row small{font-size:.84rem;color:var(--muted)}
+.work-rail{position:relative;align-self:stretch;width:18px}
+.work-rail[data-lanes="2"]{width:28px}
+.work-rail[data-lanes="3"]{width:38px}
+.work-rail[data-lanes="4"]{width:48px}
+.work-rail[data-lanes="5"]{width:58px}
+.work-rail[data-lanes="6"]{width:68px}
+.work-rail[data-lanes="7"]{width:78px}
+.work-rail[data-lanes="8"]{width:88px}
+.work-rail svg{position:absolute;inset:0;width:100%;height:100%;stroke:var(--accent);fill:var(--accent)}
+.work-rail circle.unplaced{stroke:var(--muted);fill:var(--bg)}
+.work-rail [data-lane="1"]{stroke:var(--good);fill:var(--good)}
+.work-rail [data-lane="2"]{stroke:var(--wait);fill:var(--wait)}
+.work-row .badge{justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.work-path{font-size:.85rem;overflow-wrap:anywhere}
+.work-path summary{cursor:pointer;color:var(--accent)}
+.work-path ol{padding-inline-start:1.5rem}
+.run-response{font-weight:600}
+@container(max-width:38rem){
+ .work-row{grid-template-columns:auto minmax(0,1fr);gap:0 .65rem;padding-right:.4rem}
+ .work-rail{grid-row:1/4}
+ .work-caption{padding-top:.6rem}
+ .work-row>small:last-child{grid-column:2;padding-bottom:.6rem}
+}
+.work-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;border-bottom:1px solid var(--line)}
+.work-entry .work-row{border-bottom:0}
+.work-source{align-self:center;padding:.5rem;font-size:.8rem;color:var(--muted)}

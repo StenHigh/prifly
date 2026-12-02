@@ -5,6 +5,10 @@ import "strings"
 // Historical templates remain frozen in project.go. This entry point loads
 // only the shared host protocol; uncommon procedures live in delivered pages.
 func projectRunnerSkill(host projectHost) string {
+	return strings.Replace(projectRunnerSkillBeforeNamedTake(host), "When take_command is present, run it once before work and re-read task for", "When take_command is present, append --host "+host.ID+" and run it once before work. Re-read task for", 1)
+}
+
+func projectRunnerSkillBeforeNamedTake(host projectHost) string {
 	const nextRule = "Never send a raw native question"
 	return strings.Replace(projectRunnerSkillBeforeOwnerAttempts(host), nextRule, projectRunnerOwnerAttemptInstructions+nextRule, 1)
 }

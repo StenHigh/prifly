@@ -107,13 +107,14 @@ sys.exit(9)
     def test_go_gate_removes_temp_files_after_abrupt_exit(self):
         script = """
 import json, os, tempfile
+assert os.environ["GOTMPDIR"] == tempfile.gettempdir()
 print(json.dumps([os.getcwd(), tempfile.mkdtemp(), tempfile.gettempdir()]), flush=True)
 os._exit(17)
 """
         locations = set()
         for _ in range(2):
             result = subprocess.run([sys.executable, "-B", HERE / "go_test_environment.py", sys.executable,
-                                     "-c", script], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=30)
+                                     "-c", script], cwd=self.root, env={**self.env, "GOTMPDIR": str(self.root)}, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 17, result.stderr)
             checkout, temporary, location = map(Path, json.loads(result.stdout))
             self.assertEqual(checkout, self.root)

@@ -3,7 +3,7 @@ const executionProjection = typeof module!=='undefined' ? require('./monitor-his
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels = {running:'В работе',completed:'Завершён',failed:'Ошибка',cancelled:'Отменён',uncertain:'Неопределённость',waiting:'Ожидание',pending:'Ожидает',ready:'Готов',succeeded:'Выполнен',rejected:'Отклонён',stopping:'Останавливается',awaiting_host:'Ожидает агента',reported:'Результат получен',disconnected:'Связь потеряна',settled:'Завершено',future:'Ещё не выполнен',unchosen:'Ветвь не выбрана',not_taken:'Не выполнен в этом исполнении',workflow_invocation:'WorkflowInvocation',stage_activation:'StageActivation',step_instance:'StepInstance',attempt:'Attempt',run:'Run',check_execution:'Проверка',step:'Шаг',choice:'Развилка',parallel:'Параллельные ветви',call:'Вложенный workflow',repeat:'Повтор',map:'Обработка элементов',wait:'Ожидание события',finish:'Завершение',elapsed:'Общее время',executor:'Работа исполнителя',queue:'Ожидание допуска',active:'Активное время',quality:'Качество измерения',measured:'Измерено',estimated:'Оценка',partial:'Частично',unknown:'Неизвестно',not_applicable:'Не применимо',unavailable:'Недоступно',incomparable_clock_domains:'Разные сессии часов',calendar_suspend_coverage_unqualified:'Сон машины не учтён достоверно',authority_wall_estimate:'Оценка по календарным часам authority',executor_time:'Работа исполнителя',executor_sum:'Сумма времени исполнителей',executor_active_union:'Интервалы активности исполнителей',check_executor_sum:'Сумма времени проверок',check_executor_active_union:'Интервалы активности проверок',ready_queue:'Ожидание в очереди',restricted_time:'Время ограничений',dispatch_latency:'Задержка передачи',result_to_acceptance:'От результата до приёмки',post_execution_settlement:'Завершение после исполнения',output_contracts:'Требования к результату',subject:'Задача',desired_outcome:'Ожидаемый результат',in_scope:'Входит в задачу',out_of_scope:'За пределами задачи',completion_criteria:'Критерии завершения',source_refs:'Источники',assumptions:'Предположения',confirmation:'Подтверждение',summary:'Описание результата',verdict:'Вердикт',outputs:'Выходы',inputs:'Входы',instructions:'Инструкции',context:'Контекст',description:'Описание',status:'Состояние',reason:'Причина',message:'Сообщение',code:'Код',severity:'Важность',phase:'Фаза',observed:'Зафиксировано',actor:'Автор',actor_id:'Автор',amount:'Сумма',currency:'Валюта',source:'Источник',reported_costs:'Заявленная стоимость',permitted_effects:'Разрешённые действия',workspace:'Рабочая папка',skill_refs:'Навыки',host_state:'Состояние агента',deadline:'Срок',process_outcome:'Итог процесса',error:'Ошибка',evidence_refs:'Свидетельства',effect_receipt_refs:'Подтверждения эффектов'};
 Object.assign(labels,{host_take_not_recorded:'агент не отметил, когда взял задание (session take)',decision_request_time_not_recorded:'момент вопроса не записан в этом Run',host_work_needs_session_and_wait:'нужны время сессии и ожидание ответа',difference_of_intervals:'разность интервалов',executor_start_not_observed:'старт исполнителя не наблюдался'});
-Object.assign(labels,{needs_answer:'Нужен ответ',ready:'Подготовлен к выдаче Attempt',pending:'Attempt передан агенту',running:'Исполнение начато',future:'Может быть выполнен',skipped:'Будет пропущен',reused:'Из исходного Run',revalidated:'Перепроверен без запуска',no_work:'Нет работы'});
+Object.assign(labels,{needs_answer:'Нужен ответ',host_taken:'Исполнитель принял задание',ready:'Подготовлен к выдаче Attempt',pending:'Attempt передан агенту',running:'Исполнение начато',future:'Может быть выполнен',skipped:'Будет пропущен',reused:'Из исходного Run',revalidated:'Перепроверен без запуска',no_work:'Нет работы'});
 const label = s => labels[s] || s;
 const badge = (s,text=label(s),attributes='',marker='') => `<span class="badge ${/^[a-z_]+$/.test(s || '') ? s : ''}"${attributes}>${marker}${esc(text || 'Не записано')}</span>`;
 const runBadge = status => status==='running'?badge(status,'В работе'):badge(status);
@@ -13,7 +13,7 @@ const short = s => String(s || '').replace(/^[a-z_]+:/,'').slice(0,12);
 function executionRole(object,stage,status=object?.status) {
  if(object?.session){
   const states={
-   awaiting_host:object.session.taken?'Принятие записано. Ожидается отчёт хоста':'Задание выдано. Принятие хостом не записано',
+   awaiting_host:object.session.taken?'Исполнитель принял задание. Ждём его отчёт':'Задание передано. Ждём подтверждения исполнителя',
    disconnected:'Связь с хостом потеряна; исход требует проверки',
    waiting_admission:'Ожидает повторного допуска',
    waiting_decision:'Ожидает решения оператора',
@@ -27,9 +27,41 @@ function executionRole(object,stage,status=object?.status) {
  if(stage?.kind)return {kind:'Управляющий узел workflow',detail:label(stage.kind),state:label(status || 'future')};
  return {kind:'Роль не записана',detail:'Нельзя определить по сохранённым фактам',state:''};
 }
+function attemptActivation(run,a){
+ return a?.stage_activation_id || run.steps?.[a?.step_instance_id]?.stage_activation_id;
+}
+function readyWork(run){
+ const active=new Set(values(run.attempts).filter(a=>!a.settled).map(a=>attemptActivation(run,a)).filter(Boolean));
+ return values(run.activations).filter(a=>a.status==='ready' && !active.has(a.id));
+}
+function stagePath(run,activation,attempt,invocation){
+ const parts=[],seen=new Set();
+ for(let inv=invocation || run.invocations?.[activation?.workflow_invocation_id];inv&&!seen.has(inv.id);inv=run.invocations?.[inv.parent_invocation_id]){
+  seen.add(inv.id);
+  const caller=run.activations?.[inv.caller_stage_activation_id]?.stage_id;
+  const segment=[inv.branch_id || caller,inv.iteration?'Итерация '+inv.iteration:''].filter(Boolean).join(' · ');
+  if(segment)parts.unshift(segment);
+ }
+ if(!activation)return parts;
+ const workflow=invocationWorkflow(run,activation.workflow_invocation_id);
+ const stage=workflow?.definition?.stages?.[activation.stage_id];
+ const step=run.steps?.[activation.step_instance_id || attempt?.step_instance_id];
+ const title=definitionBytes(run,step?.definition_ref || stage?.step_ref)?.title;
+ parts.push(stage?.description || title || activation.stage_id || 'Стадия');
+ const number=run.steps?.[attempt?.step_instance_id]?.attempt_ids?.indexOf(attempt?.id);
+ if(number>0)parts.push('Попытка '+(number+1));
+ return parts;
+}
+function stageScope(run,activation,attempt){
+ return stagePath(run,activation,attempt).join(' / ');
+}
+function resultHeading(run,attempt){
+ const stage=stageScope(run,run.activations?.[attemptActivation(run,attempt)],attempt) || 'Предыдущий шаг';
+ return 'Ранее · '+stage+(attempt.settled?.utc?' · '+date(attempt.settled.utc):' · время не записано');
+}
 // A Run in the admission queue is the authority's fact, not the Run's: it is
 // read from the capacity answer, and only when that answer was fetched.
-function activityRows(run,capacity,progress) {const rows=[];const queue=Object.entries(capacity?.waiting||{}).sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0])),place=queue.findIndex(([id])=>id===run.id);if(place>=0)rows.push({title:'Ожидает допуска',detail:`место ${place+1} из ${queue.length} в очереди authority · capacity ${capacity.capacity}`});for(const a of values(run.attempts).filter(a=>!a.settled)){const r=executionRole(a),p=progressView(progress?.attempts?.find(x=>x.attempt_id===a.id),progress?.as_of?.utc);rows.push({node:a.id,title:r.kind,detail:r.detail+' · '+r.state+(p?.phase?` · ${p.lead==='Сейчас'?'фаза':'последняя фаза, не текущая:'} ${p.phase}${p.counted?` ${p.counted.current}${p.counted.total?'/'+p.counted.total:''}`:''}`:'')});}for(const a of values(run.activations).filter(a=>a.status==='ready')){const resource=readyStageResource(run,a,capacity);rows.push({node:a.id,title:resource?.text||'Готово к выдаче',detail:a.stage_id});}if(run.pending_decision)rows.push({node:run.pending_decision.attempt_id,title:'Ожидается решение',detail:run.pending_decision.decision_id});for(const w of values(run.wait_registrations).filter(w=>w.status==='active'))rows.push({node:w.activation_id,title:'Ожидается сигнал',detail:w.target_stage_id});if(run.recovery)rows.push({run:run.recovery.source_run_id,title:'Восстановлен от Run',detail:`${run.recovery.reused.length} узлов взято из источника · ${run.recovery.frontier_stage_id}: ${run.recovery.frontier_action==='revalidate'?'перепроверен без запуска':'новое исполнение'}`});else if(run.fork)rows.push({run:run.fork.source_run_id,title:run.fork.reason==='project continuation'?'Продолжение от Run':'Run создан как fork',detail:run.fork.source_run_id});return rows;}
+function activityRows(run,capacity,progress) {const rows=[];const queue=Object.entries(capacity?.waiting||{}).sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0])),place=queue.findIndex(([id])=>id===run.id);if(place>=0)rows.push({title:'Ожидает допуска',detail:`место ${place+1} из ${queue.length} в очереди authority · capacity ${capacity.capacity}`});for(const a of values(run.attempts).filter(a=>!a.settled)){const r=executionRole(a),p=progressView(progress?.attempts?.find(x=>x.attempt_id===a.id),progress?.as_of?.utc);rows.push({node:a.id,title:r.kind,detail:r.detail+' · '+r.state+(p?.phase?` · ${p.lead==='Сейчас'?'фаза':'последняя фаза, не текущая:'} ${p.phase}${p.counted?` ${p.counted.current}${p.counted.total?'/'+p.counted.total:''}`:''}`:'')});}for(const a of readyWork(run)){const resource=readyStageResource(run,a,capacity);rows.push({node:a.id,title:resource?.text||'Готово к выдаче',detail:a.stage_id});}if(run.pending_decision)rows.push({node:run.pending_decision.attempt_id,title:'Ожидается решение',detail:run.pending_decision.decision_id});for(const w of values(run.wait_registrations).filter(w=>w.status==='active'))rows.push({node:w.activation_id,title:'Ожидается сигнал',detail:w.target_stage_id});if(run.recovery)rows.push({run:run.recovery.source_run_id,title:'Восстановлен от Run',detail:`${run.recovery.reused.length} узлов взято из источника · ${run.recovery.frontier_stage_id}: ${run.recovery.frontier_action==='revalidate'?'перепроверен без запуска':'новое исполнение'}`});else if(run.fork)rows.push({run:run.fork.source_run_id,title:run.fork.reason==='project continuation'?'Продолжение от Run':'Run создан как fork',detail:run.fork.source_run_id});return rows;}
 const terminalStatuses=['completed','failed','cancelled'];
 // Why a completed Run ended partial, only as far as the record proves it: the
 // one finish an invocation reached, then either a waiver that changed that
@@ -566,14 +598,14 @@ function decisionRoute(params){
  const keys=['decision','decision_attempt','decision_activation','decision_digest','decision_record'];
  return keys.some(key=>params.has(key))?Object.fromEntries(keys.map(key=>[key,params.get(key)])):null;
 }
-function questionNotice(run,source,attemptID){
+function questionNotice(run,source,attemptID,heading='Нужен ответ'){
  const question=pendingDecisionTarget(run);
- if(!question || (attemptID && question.decision_attempt!==attemptID))return '';
- const activation=question.decision_activation || run.attempts?.[question.decision_attempt]?.stage_activation_id;
- const stage=run.activations?.[activation]?.stage_id;
+ if(terminalStatuses.includes(run.status) || !question || (attemptID && question.decision_attempt!==attemptID))return '';
+ const activation=question.decision_activation || attemptActivation(run,run.attempts?.[question.decision_attempt]);
+ const stage=stageScope(run,run.activations?.[activation],run.attempts?.[question.decision_attempt]);
  const title=catalogDecision(run,question.decision)?.title || question.decision;
  const href=reasonLink(source,run.id,{action:'facts',question});
- return `<div class="question-notice"><span><b>Нужен ответ${stage?' · '+esc(stage):''}</b> ${esc(title)}</span><a href="${esc(href)}" data-focus="question:${esc(question.decision_activation || question.decision_attempt)}">Открыть вопрос</a></div>`;
+ return `<div class="question-notice"><span><b>${esc(heading)}${stage?' · '+esc(stage):''}</b> ${esc(title)}</span><a href="${esc(href)}" data-focus="question:${esc(question.decision_activation || question.decision_attempt)}">Открыть вопрос</a></div>`;
 }
 function decisionDetailsHTML(run,requested,historical=false,epic=false){
  const identity=requested || pendingDecisionTarget(run);
@@ -616,12 +648,12 @@ function reasonLink(source,id,reason){
  if(tab==='journal' && Number.isSafeInteger(reason.event_seq) && reason.event_seq>0)target.event=reason.event_seq;
  return runHash(source,id,target);
 }
-function reasonsHTML(reasons,source,id,action,compact=false){
+function reasonsHTML(reasons,source,id,action,compact=false,groupID){
  const ordered=reasons.filter(r=>r.code!=='terminal').sort((a,b)=>reasonRank(a)-reasonRank(b));
  const [primary,...rest]=ordered;
  const reason=primary || reasons.find(r=>r.code==='terminal') || {text:'Причина текущего состояния не записана',action:'facts'};
- const area={workflow:reason.attempt_id?'Открыть Attempt':reason.stage_activation_id?'Открыть стадию':'Открыть схему и шаги',facts:'Открыть результаты и решения',journal:'Открыть журнал'};
- const key=source+':'+id;
+ const area={workflow:reason.attempt_id?'Открыть задание':reason.stage_activation_id?'Открыть стадию':'Открыть схему и шаги',facts:'Открыть результаты и решения',journal:'Открыть журнал'};
+ const key=source+':'+id+(groupID?':'+groupID:'');
  const show=r=>esc(reasonText(r))+(r.code==='attempt_deadline_expired'?' <code>attempt_deadline_expired</code>':'')+(r.scope?` <small>${esc(r.scope)}</small>`:'');
  const linkText=reason.code==='decision'?(reason.question?'Открыть вопрос':'Открыть решения'):action || area[reason.action] || 'Открыть результаты и решения';
  const primaryText=reasonText(reason);
@@ -648,7 +680,9 @@ function readyStageResource(run,activation,capacity){
 function detailReasons(run,capacity){
  const reasons=[];
  const add=(code,text,action='facts',scope='',target={})=>{
-  const activation=run.activations?.[run.attempts?.[target.attempt_id]?.stage_activation_id || target.stage_activation_id];
+  const attempt=run.attempts?.[target.attempt_id];
+  const activation=run.activations?.[attemptActivation(run,attempt) || target.stage_activation_id];
+  scope=stageScope(run,activation,attempt)||scope;
   reasons.push({code,text,action,scope,...target,...(activation?.workflow_invocation_id?{workflow_invocation_id:activation.workflow_invocation_id}:{})});
  };
  if(run.status==='completed'){
@@ -687,9 +721,9 @@ function detailReasons(run,capacity){
   const code=({waiting_decision:'decision',waiting_admission:'admission'})[attempt.session?.host_state] || attempt.session?.host_state || 'attempt';
   add(code,role.state || 'Начало исполнения не подтверждено','workflow',run.activations?.[attempt.stage_activation_id]?.stage_id || attempt.id,{attempt_id:attempt.id});
  }
- for(const wait of values(run.wait_registrations).filter(w=>w.status==='active'))add('signal','Стадия ожидает сигнал','facts',wait.target_stage_id);
+ for(const wait of values(run.wait_registrations).filter(w=>w.status==='active'))add('signal','Стадия ожидает сигнал','facts',wait.target_stage_id,{stage_activation_id:wait.activation_id});
  if(Object.hasOwn(capacity?.waiting || {},run.id))add('admission','Run ожидает допуска');
- for(const activation of values(run.activations).filter(a=>a.status==='ready')){
+ for(const activation of readyWork(run)){
   const resource=readyStageResource(run,activation,capacity);
   if(resource)add(resource.code,resource.text,'workflow',activation.stage_id,{stage_activation_id:activation.id});
   else add('ready','Стадия готова к выдаче','workflow',activation.stage_id,{stage_activation_id:activation.id});
@@ -704,7 +738,7 @@ function boardCardHTML(run,sources=[]) {
  const parent=run.fork_source_run_id?`<p>Источник: ${link(run.fork_source_run_id,'facts',run.fork_source_run_id)}<small>${esc(run.fork_reason||'Тип связи не записан')}${run.fork_source_available?'':' · источник вне прочитанного каталога'}</small></p>`:'<p class="muted">Связь с исходным Run не записана</p>';
  const children=(run.related_runs||[]).map(child=>`<li>${link(child.run_id,'facts',child.run_id)} · ${esc(child.status)}${child.outcome?' / '+esc(child.outcome):''}</li>`).join('');
  const error=run.error||source?.error,question=currentQuestionStatus(run);
- return `<article class="board-card" data-run-key="${esc(runKey(run))}" data-run-id="${esc(run.run_id)}"><h3>${link(run.subject||'Название задачи не записано')}</h3>${question||`<p>${outcomeBadge(run)}${run.outcome?` <b>Outcome: ${esc(run.outcome)}</b>`:''}</p>`}${stagePositionHTML(run.stage_position)}${error?`<p class="error" role="status">Устаревшие данные: ${esc(error)}</p>`:''}${question?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(board))}<details data-key="board-meta:${esc(runKey(run))}"><summary>Сведения о Run</summary><small>${esc(run.run_id)} · ${esc(run.source)}</small><p>${esc(run.project_title||run.project_fallback||'Имя не записано')}${!run.project_title?'<small>Локальное имя · fallback</small>':''}<small>${esc(run.workflow_id)} · ${esc(run.project)}</small><small>${esc(run.root)}</small></p></details>${stages?`<h4>Активные стадии и ветви</h4><ul class="board-stages">${stages}</ul>`:''}${parent}${children?`<h4>Производные Run</h4><ul>${children}</ul>`:''}<nav aria-label="Подробности Run">${link('Схема','workflow')} · ${link('Результаты и решения','facts')} · ${link('Журнал','journal')}</nav><small>v${esc(run.run_version??'?')} · e${esc(run.event_sequence??'?')} · authority cut ${esc(board?.cut??'?')}</small></article>`;
+ return `<article class="board-card" data-run-key="${esc(runKey(run))}" data-run-id="${esc(run.run_id)}"><h3>${link(run.subject||'Название задачи не записано')}</h3>${question||`<p>${outcomeBadge(run)}${run.outcome?` <b>Outcome: ${esc(run.outcome)}</b>`:''}</p>`}${stagePositionHTML(run.stage_position)}${error?`<p class="error" role="status">Устаревшие данные: ${esc(error)}</p>`:''}${question?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(board))}<details data-key="board-meta:${esc(runKey(run))}"><summary>Сведения о Run</summary><small>${esc(run.run_id)} · ${esc(run.source)}</small><p>${esc(run.project_title||run.project_fallback||'Имя не записано')}${!run.project_title?'<small>Локальное имя · fallback</small>':''}<small>${esc(run.workflow_id)} · ${esc(run.project)}</small><small>${esc(run.root)}</small></p></details>${stages?`<h4>Активные стадии и ветви</h4><ul class="board-stages">${stages}</ul>`:''}${parent}${children?`<h4>Производные Run</h4><ul>${children}</ul>`:''}<nav aria-label="Подробности Run">${link('Схема','workflow',run.run_id,{graph_mode:'scheme'})} · ${link('Результаты и решения','facts')} · ${link('Журнал','journal')}</nav><small>v${esc(run.run_version??'?')} · e${esc(run.event_sequence??'?')} · authority cut ${esc(board?.cut??'?')}</small></article>`;
 }
 function boardHTML(runs,sources=[]) {
  if(!runs.length)return '<p class="empty">В выбранной выборке нет Run. Измените фильтры или проверьте сведения о хранилищах.</p>';
@@ -737,7 +771,7 @@ function activeWorkAttempts(view){
   return view.driver_live && a.process && a.started && a.status==='running';
  });
 }
-if(typeof module !== 'undefined') module.exports = {stagePositionHTML,activeWorkAttempts,stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
+if(typeof module !== 'undefined') module.exports = {stagePath,stageScope,resultHeading,stagePositionHTML,activeWorkAttempts,stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
 if(typeof document !== 'undefined') {
 const $ = id => document.getElementById(id);
 const personalView=window.priflyPersonal;
@@ -869,6 +903,141 @@ const monitorHistory=createMonitorHistory({
  },
  link:row=>runHash(source,selected,{tab:row.attemptNumber?'artifacts':'workflow',node:row.id,invocation:row.invocation,focus:'1',...(route().get('embedded')==='1'?{embedded:'1'}:{})})
 });
+// Keep the page boundary fixed while the operator browses older events.
+let workPage=null;
+function showScheme(){
+ const h=route();
+ return h.get('graph_mode')==='scheme' || h.has('node') || h.has('invocation') || h.has('definition');
+}
+function chooseWorkMode(scheme){
+ const h=route();
+ for(const key of ['node','definition','invocation','focus'])h.delete(key);
+ if(scheme)h.set('graph_mode','scheme');else h.delete('graph_mode');
+ goTo('#'+h);
+}
+$('work-history-mode').onclick=()=>chooseWorkMode(false);
+$('work-scheme-mode').onclick=()=>chooseWorkMode(true);
+function drawWorkHistory(){
+ if(!workPage || !state)return;
+ const page=workPage;
+ const rows=workHistoryRows(state.run,page.events,stagePath,label,catalogDecision,state,page.joins);
+ const bounds=new Map();
+ const touch=(id,index)=>{
+  if(!id)return;
+  const range=bounds.get(id)||[index,index];
+  range[1]=index;bounds.set(id,range);
+ };
+ rows.forEach((row,index)=>{
+  // An event without a recorded owner gets its own point, with no connecting line.
+  touch(row.branch || row,index);
+  for(const connected of row.connections)touch(connected,index);
+ });
+ // Reuse the column after its branch ends. Compress only the spacing
+ // between simultaneous branches on deep runs, keeping every recorded line.
+ const laneEnds=[],positions=new Map(),starts=new Map(),ends=new Map();
+ function boundary(map,index,lane){
+  if(!map.has(index))map.set(index,[]);
+  map.get(index).push(lane);
+ }
+ for(const [id,[first,last]] of bounds){
+  let lane=laneEnds.findIndex(end=>end<first);
+  if(lane<0)lane=laneEnds.length;
+  positions.set(id,lane);laneEnds[lane]=last;
+  boundary(starts,first,[lane,first,last]);boundary(ends,last,lane);
+ }
+ const laneCount=laneEnds.length,railSize=Math.min(8,Math.max(1,laneCount));
+ const pitch=(railSize*10+8)/Math.max(1,laneCount),radius=Math.min(4,pitch/3);
+ const laneX=lane=>(lane+.5)*100/laneCount+'%';
+ const activeLanes=new Map();
+ const body=rows.map((row,index)=>{
+  const e=row.event,lane=positions.get(row.branch || row);
+  for(const [lane,first,last] of starts.get(index)||[])activeLanes.set(lane,[first,last]);
+  const lines=Array.from(activeLanes,([lane,[first,last]])=>{
+   if(first===last)return '';
+   const x=laneX(lane);
+   const joinsHere=first===index && e.type==='stage.join_decided' && row.connections.some(id=>positions.get(id)===lane);
+   return '<line data-lane="'+(lane%3)+'" x1="'+x+'" x2="'+x+'" y1="'+(joinsHere?'80%':index===first?'50%':'0')+'" y2="'+(index===last?'50%':'100%')+'"/>';
+  }).join('');
+  for(const lane of ends.get(index)||[])activeLanes.delete(lane);
+  const fork=row.connections.map(id=>{
+   const from=positions.get(id),join=e.type==='stage.join_decided';
+   return '<line class="work-connection" data-lane="'+(from%3)+'" x1="'+laneX(from)+'" x2="'+laneX(lane)+'" y1="'+(join?'80%':'50%')+'" y2="50%"/>';
+  }).join('');
+  const mark=row.branch?'data-lane="'+(lane%3)+'"':'class="unplaced"';
+  const dot='<circle '+mark+' cx="'+laneX(lane)+'" cy="50%" r="'+radius+'"/>';
+  const rail='<span class="work-rail" aria-hidden="true" data-lanes="'+railSize+'"><svg>'+lines+fork+dot+'</svg></span>';
+  const parts=row.parts,deep=parts.length>3;
+  const context=deep?[parts[0],'…',...parts.slice(-2)].join(' / '):row.context || (row.title==='Записано событие'?e.type:row.branch?'Запуск':'Ветвь не указана');
+  const time=row.time?date(row.time):'Время неизвестно';
+  const details=e.shared?' · общий снимок':'';
+  const target=runHash(source,selected,{tab:'overview',cut:e.cut,focus:'1',...(route().get('embedded')==='1'?{embedded:'1'}:{})});
+  const key=esc(e.seq+':'+(row.id||row.title));
+  const link='data-focus="work:'+key+'" href="'+esc(target)+'"';
+  const pathDetails=deep?'<details class="work-path" data-key="path:'+key+'"><summary data-focus="path:'+key+'">Полный путь ветви</summary><ol>'+parts.map(part=>'<li>'+esc(part)+'</li>').join('')+'</ol></details>':'';
+  const title=deep && e.available?'<a '+link+'>'+esc(row.title)+'</a>':esc(row.title);
+  const content=rail+'<div class="work-caption"><strong>'+title+'</strong><small>'+esc(context)+'</small>'+pathDetails+'</div>'+badge(row.statusKey,row.status)+'<small>'+esc(time)+details+(e.available?'':' · снимок недоступен')+'</small>';
+  const entry=deep || !e.available?'<div class="work-row">'+content+'</div>':'<a class="work-row" '+link+'>'+content+'</a>';
+  if(!e.available)return entry;
+  const journal=runHash(source,selected,{tab:'journal',event:e.seq,cut:e.cut,focus:'1',...(route().get('embedded')==='1'?{embedded:'1'}:{})});
+  return '<div class="work-entry">'+entry+'<a class="work-source" data-focus="event:'+key+'" href="'+esc(journal)+'" aria-label="Запись журнала '+esc(e.seq)+'">#'+esc(e.seq)+'</a></div>';
+ }).join('');
+ preserve($('work-rows'),body+(page.error?'<p role="status">Не удалось прочитать историю.</p>':!rows.length?'<p class="muted">'+(page.loading?'Читаем историю…':'Записи истории недоступны для этого запуска.')+'</p>':''));
+ $('work-more').hidden=page.loading || (!page.more && !page.error);
+ $('work-more').textContent=page.error?'Повторить чтение':'Предыдущие события';
+ $('work-refresh').hidden=historyCut!==null || state.event_sequence<=page.head;
+}
+// The aggregate artifact is immutable and names the selected branches even
+// for older Runs. Open it only when its final decision enters the history page.
+async function readHistoryJoins(page,events,run){
+ for(const event of events){
+  const d=event.data;
+  if(event.type!=='stage.join_decided' || d?.route!=='satisfied' || page.joins.has(d.id))continue;
+  const progress=run.activations?.[d.stage_activation_id]?.parallel;
+  if(!progress?.results_ref || progress.last_decision?.id!==d.id)continue;
+  try{
+   const artifact=await get('/api/artifact',{source,...progress.results_ref,full:'1'},page.controller.signal);
+   const manifest=JSON.parse(artifact.content);
+   const ids=selectedHistoryBranches(run,d,manifest);
+   if(ids)page.joins.set(d.id,ids);
+  }catch{if(page.controller.signal.aborted)return;}
+ }
+}
+
+async function loadWorkHistory(){
+ const page=workPage;
+ if(!page || page.loading)return;
+ page.loading=true;page.error=false;drawWorkHistory();
+ try{
+  const reply=await get('/api/history-events',{source,id:selected,through:page.next},page.controller.signal);
+  if(workPage!==page)return;
+  await readHistoryJoins(page,reply.events,state.run);
+  if(workPage!==page)return;
+  page.events.push(...reply.events);
+  page.more=reply.more && reply.events.length>0;
+  if(page.more)page.next=reply.events.at(-1).seq-1;
+ }catch{if(!page.controller.signal.aborted)page.error=true;}
+ finally{page.loading=false;if(workPage===page)drawWorkHistory();}
+}
+function resetWorkHistory(){
+ workPage?.controller.abort();workPage=null;
+}
+function renderWorkMode(){
+ const scheme=showScheme();
+ $('work-history-mode').setAttribute('aria-pressed',String(!scheme));
+ $('work-scheme-mode').setAttribute('aria-pressed',String(scheme));
+ $('work-history').hidden=scheme;$('graph-surface').hidden=!scheme;
+ $('execution-tree').parentElement.hidden=!scheme;
+ if(!scheme){
+  if(!workPage){
+   const head=state.event_sequence;
+   workPage={head,next:head,events:[],joins:new Map(),controller:new AbortController()};
+   loadWorkHistory();
+  }else drawWorkHistory();
+ }
+ return scheme;
+}
+$('work-more').onclick=loadWorkHistory;
+$('work-refresh').onclick=()=>{resetWorkHistory();renderWorkMode();};
 function renderRunTimeline(view){monitorHistory.timeline(view,new Set(activeWorkAttempts(view).map(a=>a.id)));}
 const endpoint = path => new URL(path.slice(1),new URL('.',location.href));
 async function get(path,params={},signal) {
@@ -1799,11 +1968,7 @@ async function loadFiles() {
   fileCache.set(fileKey(a),box.innerHTML);
  } catch(err){if(g===source+selected && box.isConnected)box.textContent='Не удалось прочитать файлы: '+err.message;}
 }
-function currentStages(run){
- const ids=new Set(values(run.attempts).filter(a=>!a.settled).map(a=>a.stage_activation_id));
- const names=values(run.activations).filter(a=>ids.has(a.id) || ['ready','running','waiting'].includes(a.status)).map(a=>a.stage_id).filter(Boolean);
- return [...new Set(names)];
-}
+
 let answerKey='', sendingKey='', acknowledgedKey='';
 function resetAnswerControls(){
  answerKey='';sendingKey='';acknowledgedKey='';
@@ -1843,7 +2008,7 @@ function renderRunChatLink(){
 function renderChatControls(){
  renderRunChatLink();
  const run=state?.run, pending=run && pendingDecisionTarget(run), requested=decisionRoute(route());
- const active=tab==='facts' && historyCut===null && pending && state.pending_request_digest &&
+ const active=tab==='facts' && historyCut===null && !selectedRead.stale && pending && state.pending_request_digest &&
   (!requested || exactDecision(run,requested)===exactDecision(run,pending));
  const form=$('run-answer'),status=$('answer-status');
  form.hidden=!active;
@@ -1921,7 +2086,7 @@ $('run-answer').onsubmit=async event=>{
 function personalResults(run){
  const attempts=values(run.attempts).filter(a=>a.accepted).sort((a,b)=>(Date.parse(b.settled?.utc)||0)-(Date.parse(a.settled?.utc)||0));
  const latest=attempts.find(a=>typeof a.accepted.summary==='string'&&a.accepted.summary.trim());
- const title='Последний результат шага';
+ const title=latest?esc(resultHeading(run,latest)):'';
  let html=latest&&personalView.enabled('results')?'<section><h3>'+title+'</h3><p class="personal-summary">'+esc(latest.accepted.summary)+'</p></section>':'';
  if(!personalView.enabled('artifacts'))return html;
  const links=attempts.flatMap(a=>stepArtifacts(run,a).filter(row=>row.side==='output').map(row=>{
@@ -1933,17 +2098,39 @@ function personalResults(run){
  if(links.length||outputs.length)html+='<section class="personal-artifacts"><h3>Артефакты</h3>'+outputs.join('')+'<ul>'+links.slice(0,8).join('')+'</ul>'+(links.length>8?'<details><summary>Ещё '+(links.length-8)+'</summary><ul>'+links.slice(8).join('')+'</ul></details>':'')+'</section>';
  return html;
 }
+function overviewReasons(run,reasons,phone){
+ const groups=new Map();
+ for(const reason of [...reasons].sort((a,b)=>reasonRank(a)-reasonRank(b))){
+  const activation=reason.stage_activation_id || attemptActivation(run,run.attempts?.[reason.attempt_id]);
+  const group=groups.get(activation)||[];
+  group.push(reason);groups.set(activation,group);
+ }
+ return [...groups].map(([activation,group])=>reasonsHTML(group,source,run.id,undefined,phone,activation)).join('');
+}
 function renderDetailRead(){
  if(!state)return;
  const work=historyCut===null && !selectedRead.stale?activeWorkAttempts(state):[];
  $('detail').toggleAttribute('data-live-work',work.length>0);
  renderChatControls();
- const run=state.run,stages=terminalStatuses.includes(state.run.status)?[]:currentStages(state.run);
- const names=stages.slice(0,2).map(esc).join(', ');
- const stageSummary=stages.length?`<p class="run-current-stages"><b>Стадии</b> ${names}${stages.length>2?` · ещё ${stages.length-2}`:''}</p>`:'';
+ const run=state.run,historical=historyCut!==null;
+ let questionHeading='Нужен ответ';
+ if(historical)questionHeading='Вопрос на тот момент';
+ else if(selectedRead.stale)questionHeading='Вопрос при последнем чтении';
+ else if(state.answer_queued)questionHeading='Ответ передан';
+ const question=questionNotice(run,source,null,questionHeading);
+ const uncertain=selectedRead.stale || run.status==='uncertain' || values(run.attempts).some(a=>!a.settled && a.session?.host_state==='waiting_decision');
+ let response='Ваш ответ не требуется.';
+ if(historical)response='На этот момент ответ не требовался.';
+ if(uncertain)response=historical?'Данных о том, требовался ли ответ, недостаточно.':'Требуется ли сейчас ответ, неизвестно.';
+ if(run.pending_decision && !terminalStatuses.includes(run.status))response=historical?'На этот момент требовался ответ владельца.':selectedRead.stale?'При последнем чтении требовался ответ владельца.':'Требуется ответ владельца.';
+ if(state.answer_queued && !historical && run.pending_decision)response=selectedRead.stale?'При последнем чтении ответ ожидал подтверждения.':'Ответ уже передан. Ждём подтверждения. Повторный ответ не требуется.';
+ const action='<p class="run-response">'+response+'</p>';
+ const historyLink=tab==='overview'?'<a class="work-history-link" data-focus="open-work-history" href="'+esc(runHash(source,run.id,{tab:'workflow',...sliceParams()}))+'">Посмотреть ход работы</a>':'';
+ const reasons=detailReasons(run,state.capacity).filter(r=>!(question && r.code==='decision' && r.question));
+ const reasonBlock=reasons.length?overviewReasons(run,reasons,chatDevice==='phone'):question?'':reasonsHTML([],source,run.id);
  const phone=chatDevice==='phone';
  const status=run.outcome && (!phone || run.status!==run.outcome)?' · '+esc(label(run.status)):'';
- preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${outcomeBadge(run,work.length>0)}${status}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':work.some(a=>a.session)?'Хост принял задание':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${tab==='overview'?'':questionNotice(run,source)}${stageSummary}${reasonsHTML(detailReasons(run,state.capacity),source,run.id,undefined,phone)}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
+ preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${outcomeBadge(run,work.length>0)}${status}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':work.some(a=>a.session)?'Исполнитель принял задание':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${historical?'<p class="history-moment"><b>Состояние на '+esc(date(run.last_observed?.utc))+'</b></p>':''}${question}${action}${reasonBlock}${historyLink}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
 }
 function renderDetail() {
  const run=state.run;
@@ -1958,11 +2145,12 @@ function renderDetail() {
  if(tab==='overview'){
   preserve($('personal-results'),personalResults(run));
   const activity=activityRows(run,state.capacity,null);
-  preserve($('activity'),nowHTML({...run,source},activity,state.choices,chatDevice==='phone')+(personalView.enabled('progress')?observedProgress(state.progress,programsIn(run),selectedRead.stale||detailAux.has('progress')):''));
+  const technical=nowHTML({...run,source},activity,state.choices,chatDevice==='phone');
+  preserve($('activity'),(terminalStatuses.includes(run.status)?technical:'<details data-key="current-work"><summary>Подробности исполнения</summary>'+technical+'</details>')+(personalView.enabled('progress')?observedProgress(state.progress,programsIn(run),selectedRead.stale||detailAux.has('progress')):''));
   const attempts=values(run.attempts),active=attempts.filter(a=>!a.settled),waiting=active.filter(a=>a.session?.host_state==='awaiting_host' && !a.session.taken);
   if(personalView.enabled('resources'))preserve($('overview-metadata'),`<details class="facts-section" data-key="run-metadata"><summary data-focus="run-metadata">Попытки и версии</summary><p>Всего: ${attempts.length} · незавершённых: ${active.length} · принятие не записано: ${waiting.length}</p><p>v${esc(state.run_version)} · e${esc(state.event_sequence)}</p></details>${timeHTML(state.timing)}${resourceHTML(run,state.capacity)}${launchHTML(run,state.input_values)}${run.brief_ref?artifact(run.brief_ref,'Задача и критерии завершения'):''}${run.pending_decision?section('Ожидается решение',run.pending_decision,'pending',true):''}${run.stops?.length?section('Причины остановки',run.stops,'stops',true):''}${run.gaps?.length?section('Разрывы наблюдения',run.gaps,'gaps',true):''}`);
  }
- if(tab==='workflow'){
+ if(tab==='workflow' && renderWorkMode()){
   const invs=values(run.invocations),plans=definitions(run);
   if(definition && !plans.some(plan=>plan.id===definition))definition='';
   if(!definition && !run.invocations?.[invocation])invocation=run.root_workflow_invocation_id || '';
@@ -2138,7 +2326,7 @@ function navigateArtifactAttempt(id){
 
 function navigateNode(id,inv=invocation,plan=definition) {
  if(id&&graphDialog.open){graphDialog.close();restoreGraphSurface();}
- const params={tab:'workflow'};
+ const params={tab:'workflow',graph_mode:'scheme'};
  if(id)params.node=id;
  if(inv)params.invocation=inv;
  if(plan)params.definition=plan;
@@ -2177,7 +2365,7 @@ function focusDetailRoute(){
  focusRoute='';
  const exact=tab==='journal' && h.has('event')?$('events').querySelector('[data-seq="'+Number(h.get('event'))+'"] summary'):null;
  const question=tab==='facts' && decisionRoute(h)?$('decision-target'):null;
- const target=exact || question || $(tab==='workflow' && nodeID?'node-title':tab==='overview'?'detail-title':tab+'-title');
+ const target=exact || question || $(tab==='workflow' && nodeID?'node-title':tab==='workflow' && !showScheme()?'work-history-title':tab==='overview'?'detail-title':tab+'-title');
  target?.focus();
 }
 function rememberListPosition(source,id){
@@ -2228,6 +2416,7 @@ function useRoute() {
  else if(currentHash!==location.hash)monitorHistory.stop();
  historyCut=nextCut;
  if(changed || cutChanged){
+  resetWorkHistory();
   $('detail').removeAttribute('data-live-work');
   $('delete-run').disabled=true;
   $('detail').classList.add('loading-history');
@@ -2239,7 +2428,7 @@ function useRoute() {
   artifactCache.clear();fileCache.clear();resetEvents('recent');
   renderStepArtifacts(null,null);
   delete $('graph').dataset.graphView;
-  for(const name of ['overview','activity','overview-metadata','recent-rows','tree','node','graph','question','facts'])preserve($(name),'');
+  for(const name of ['overview','activity','personal-results','work-rows','overview-metadata','recent-rows','tree','node','graph','question','facts'])preserve($(name),'');
   $('recent-events').hidden=true;
   $('overview').textContent='Загрузка прогона…';lastMarkup.delete($('overview'));
   $('detail-title').textContent='Загрузка прогона…';$('detail-id').textContent=selected;
@@ -2567,6 +2756,7 @@ $('detail').addEventListener('click',e=>{
 });
 function openTab(name){
  const h=route();h.set('tab',name);h.delete('focus');h.delete('event');
+ if(name==='workflow')for(const key of ['graph_mode','node','invocation','definition'])h.delete(key);
  for(const key of ['decision','decision_attempt','decision_activation','decision_digest','decision_record'])h.delete(key);
  goTo('#'+h);
 }

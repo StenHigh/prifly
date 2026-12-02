@@ -344,6 +344,18 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 		index, err := engine.Store.RunHistory(r.Context(), r.URL.Query().Get("id"), after, through, 200)
 		write(w, index, err)
 	})
+	scoped("/api/history-events", func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
+		through, ok := monitorHistoryCursor(w, r, "through", -1)
+		if !ok {
+			return
+		}
+		if through < 0 {
+			http.Error(w, "through required", http.StatusBadRequest)
+			return
+		}
+		events, more, err := engine.Store.RunHistoryEvents(r.Context(), r.URL.Query().Get("id"), through, 50)
+		write(w, map[string]any{"events": events, "more": more}, err)
+	})
 	scoped("/api/events", func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
 		id := r.URL.Query().Get("id")
 		after := int64(0)

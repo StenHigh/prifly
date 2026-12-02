@@ -1178,6 +1178,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	startOptions.QueueTask = queueBinding
 	startOptions.EpicTask = epicBinding
 	startOptions.ChatURL = chatURL
+	startOptions.LaunchHost = *host
 	if neutral {
 		startOptions.SchemaVersion, startOptions.ExecutionBindings = "2", execution
 		startOptions.Inputs, startOptions.InputValues = nil, inputValues

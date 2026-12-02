@@ -194,7 +194,7 @@ Global: --project DIR  --json  --format text|json|csv
                                    Consume exact approvals and retain ActionAdmission; this never delivers it
   session action --file COMMAND.json
                                    Backward-compatible alias for action propose
-  session take --run RUN_ID --attempt ATTEMPT_ID
+  session take --run RUN_ID --attempt ATTEMPT_ID [--host HOST]
                                    Record that you took this task, once, when you start it (the task's take_command).
                                    Reading a task writes nothing, so without it the monitor cannot tell the time the
                                    task waited for you from your own working time. A second take changes nothing
@@ -760,6 +760,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `--file` | строка | `""` | JSON-файл SessionSubmission, action или publication по подкоманде. Submit получает форму через --template. |
 | `--template` | boolean | `false` | print the submission skeleton for one outstanding handoff instead of reporting |
 | `--attempt` | строка | `""` | the outstanding attempt the skeleton is for |
+| `--host` | строка | `""` | Имя ИИ-агента, который подтверждает получение задания через `session take`. |
 | `--attempt` | строка | `""` | Точный attempt_id из task; обязателен для take и template конкретного Attempt. |
 
 <!-- cli-flags:source -->

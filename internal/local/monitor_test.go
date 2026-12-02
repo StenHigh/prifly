@@ -124,3 +124,37 @@ WHERE run_id='run:fork' AND seq=1`); err != nil {
 		}
 	}
 }
+
+func TestMonitorHistoryEventsLinkToTheirOwnSnapshot(t *testing.T) {
+	t.Parallel()
+	s, _ := testStore(t)
+	ctx := context.Background()
+	change := storeChange(`{"value":1}`)
+	change.Events = append(change.Events, change.Events[0])
+	first := applyChange(t, s, storeCommand("first", "run-a", 0), change)
+	other := applyChange(t, s, storeCommand("other", "run-b", 0), change)
+	if err := s.CheckRunFrame(ctx, "run-a", 2, other.Receipt.Cut); err != nil {
+		t.Fatalf("unrelated change invalidated snapshot: %v", err)
+	}
+	head, more, err := s.RunHistoryEvents(ctx, "run-a", 2, 1)
+	if err != nil || !more || len(head) != 1 || head[0].Seq != 2 || head[0].Cut != first.Receipt.Cut || !head[0].Shared || !head[0].Available {
+		t.Fatalf("wrong head: %+v %v %v", head, more, err)
+	}
+	applyChange(t, s, storeCommand("next", "run-a", 1), change)
+	tail, more, err := s.RunHistoryEvents(ctx, "run-a", head[0].Seq-1, 1)
+	if err != nil || more || len(tail) != 1 || tail[0].Seq != 1 || tail[0].Cut != first.Receipt.Cut || !tail[0].Available || !tail[0].Shared {
+		t.Fatalf("wrong continuation after concurrent write: %+v %v %v", tail, more, err)
+	}
+	// A legacy journal may retain events after losing their matching frame.
+	// A later frame must never be offered as a substitute for that cut.
+	if _, err := s.db.Exec("UPDATE events SET state_after=NULL WHERE run_id=? AND cut=?", "run-a", first.Receipt.Cut); err != nil {
+		t.Fatal(err)
+	}
+	missing, _, err := s.RunHistoryEvents(ctx, "run-a", 2, 2)
+	if err != nil || len(missing) != 2 || missing[0].Available || missing[1].Available {
+		t.Fatalf("advertised unavailable cut: %+v %v", missing, err)
+	}
+	if err := s.CheckRunFrame(ctx, "run-a", 0, first.Receipt.Cut); err != ErrNotFound {
+		t.Fatalf("expected missing frame, got %v", err)
+	}
+}

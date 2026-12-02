@@ -376,7 +376,7 @@ async function verify(){
   assert.match(await page.locator('.detail-primary').innerText(),/Чтение Run.*Наблюдение Run/s);
   const [holder]=await listing(saved.holder.run_id);
   await go(page,holder);
-  await page.getByText(/Принятие хостом не записано/).first().waitFor();
+  await page.getByText(/Ждём подтверждения исполнителя/).first().waitFor();
   checks.push('O04/O05: selected Run becomes stale independently, optional failure preserves snapshot, host take is distinguished');
 
   await go(page,history);

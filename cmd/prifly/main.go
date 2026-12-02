@@ -1641,13 +1641,14 @@ func (c *cli) session(ctx context.Context, e *prifly.Engine, args []string) erro
 		return c.commandResult(result)
 	case "take":
 		attempt := f.String("attempt", "", "")
+		host := f.String("host", "", "receiving agent identifier")
 		if err := parse(f, args[1:]); err != nil {
 			return err
 		}
 		if *run == "" || *attempt == "" {
 			return usageError("session take requires --run RUN_ID --attempt ATTEMPT_ID")
 		}
-		result, err := e.TakeSession(ctx, *run, *attempt)
+		result, err := e.TakeSessionAs(ctx, *run, *attempt, *host)
 		if err != nil {
 			return err
 		}
@@ -2852,7 +2853,7 @@ Global: --project DIR  --json  --format text|json|csv
                                    Consume exact approvals and retain ActionAdmission; this never delivers it
   session action --file COMMAND.json
                                    Backward-compatible alias for action propose
-  session take --run RUN_ID --attempt ATTEMPT_ID
+  session take --run RUN_ID --attempt ATTEMPT_ID [--host HOST]
                                    Record that you took this task, once, when you start it (the task's take_command).
                                    Reading a task writes nothing, so without it the monitor cannot tell the time the
                                    task waited for you from your own working time. A second take changes nothing
