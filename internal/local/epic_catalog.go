@@ -5,6 +5,9 @@ import "context"
 // VisitEpicStates visits one key-ordered page within one read transaction.
 // The visitor can discard each verified snapshot after extracting its summary.
 func (s *Store) VisitEpicStates(ctx context.Context, after string, limit int, visit func(AuthoritySnapshot) error) (bool, error) {
+	if s.info.StorageVersion < 2 {
+		return false, nil
+	}
 	conn, err := s.begin(ctx, false)
 	if err != nil {
 		return false, err

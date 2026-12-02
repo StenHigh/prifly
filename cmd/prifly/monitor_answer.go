@@ -105,6 +105,8 @@ func monitorDecisionAnswer(mux *http.ServeMux, catalog *monitorCatalog, publicOr
 		problem, _ := prifly.ProblemFor(err)
 		status := http.StatusConflict
 		switch problem.Code {
+		case "run_retired":
+			status = http.StatusGone
 		case "object_access_denied":
 			status = http.StatusForbidden
 		case "invalid_decision_answer", "unknown_decision":

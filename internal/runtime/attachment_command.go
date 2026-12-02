@@ -104,6 +104,9 @@ func (e *Engine) attach(ctx context.Context, c AttachmentCommand, token string, 
 	}
 	r, _, err := e.load(ctx, c.RunID)
 	if err != nil {
+		if sessionPin != nil && errors.Is(err, local.ErrRunRetired) {
+			return local.ApplyResult{}, err
+		}
 		return local.ApplyResult{}, local.Reject("publisher_forbidden", "attempt unavailable")
 	}
 	pub := PublishCommand{RunID: c.RunID, StepID: c.StepID, AttemptID: c.AttemptID, EnvelopeDigest: c.EnvelopeDigest}

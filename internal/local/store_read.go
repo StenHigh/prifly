@@ -110,7 +110,7 @@ func (s *Store) Revision(ctx context.Context, runID string) (int64, int64, error
 	var version, sequence int64
 	err = conn.QueryRowContext(ctx, "SELECT version,event_seq FROM runs WHERE run_id=?", runID).Scan(&version, &sequence)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, 0, ErrNotFound
+		return 0, 0, missingRun(ctx, conn, runID)
 	}
 	return version, sequence, err
 }
@@ -143,7 +143,7 @@ func (s *Store) RunHistory(ctx context.Context, id string, after, through int64,
 	var head int64
 	if err := conn.QueryRowContext(ctx, "SELECT event_seq FROM runs WHERE run_id=?", id).Scan(&head); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return page, ErrNotFound
+			return page, missingRun(ctx, conn, id)
 		}
 		return page, err
 	}
@@ -628,7 +628,7 @@ func scanJournalSnapshot(ctx context.Context, conn *sql.Conn, runID string, row 
 	var packed bool
 	err := row.Scan(&state.Version, &state.EventSeq, scanJSON{&state.Data}, &digest, &packed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return state, ErrNotFound
+		return state, missingRun(ctx, conn, runID)
 	}
 	if err != nil {
 		return state, err
@@ -690,6 +690,9 @@ func (s *Store) verifyRecords(ctx context.Context, conn *sql.Conn, from, cut int
 	if from == 0 {
 		// A page-level check reads the whole file, so it belongs to the first
 		// verification of a database and to doctor, not to every open.
+		if err := verifyRunGeneration(ctx, conn, cut); err != nil {
+			return err
+		}
 		var check string
 		if err := conn.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check); err != nil {
 			return err

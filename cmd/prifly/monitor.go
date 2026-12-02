@@ -211,7 +211,11 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 			// so a refusal here reads as the refusal it is rather than as a
 			// bare sentence assembled for this page alone.
 			problem, _ := prifly.ProblemFor(err)
-			w.WriteHeader(http.StatusBadGateway)
+			status := http.StatusBadGateway
+			if problem.Code == "run_retired" {
+				status = http.StatusGone
+			}
+			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(problem)
 			return
 		}

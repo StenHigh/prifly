@@ -107,7 +107,7 @@ func TestMonitorReadLeavesLegacyStorageUnmigrated(t *testing.T) {
 	t.Parallel()
 	s, dir := testStore(t)
 	applyChange(t, s, storeCommand("command:legacy", "run:legacy", 0), storeChange(`{"legacy":true}`))
-	if _, err := s.db.Exec("DROP TABLE attempt_output; DROP TABLE attempt_progress; DROP TABLE slot_resources; DROP TABLE pinned_bytes; DROP TABLE slot_waiters; ALTER TABLE runs DROP COLUMN snapshot_packed; ALTER TABLE events DROP COLUMN state_packed; ALTER TABLE authority DROP COLUMN admission_seq; ALTER TABLE authority DROP COLUMN verified_cut; PRAGMA user_version=3"); err != nil {
+	if _, err := s.db.Exec("DROP TABLE prestable_runs; PRAGMA application_id=1347569228; DROP TABLE attempt_output; DROP TABLE attempt_progress; DROP TABLE slot_resources; DROP TABLE pinned_bytes; DROP TABLE slot_waiters; ALTER TABLE runs DROP COLUMN snapshot_packed; ALTER TABLE events DROP COLUMN state_packed; ALTER TABLE authority DROP COLUMN admission_seq; ALTER TABLE authority DROP COLUMN verified_cut; PRAGMA user_version=3"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

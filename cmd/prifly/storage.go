@@ -4,10 +4,14 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/stenhigh/prifly/internal/local"
 	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
 
 func (c *cli) storage(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "runs" {
+		return c.storageRuns(ctx, args[1:])
+	}
 	if len(args) < 2 || args[0] != "budget" {
 		return usageError("storage budget show | storage budget set --bytes N --reason TEXT --prepare")
 	}
@@ -72,6 +76,58 @@ func (c *cli) storage(ctx context.Context, args []string) error {
 	}
 	defer writer.Close()
 	result, err := writer.SetStorageBudget(ctx, request)
+	if err != nil {
+		return err
+	}
+	return c.emit(result)
+}
+
+func (c *cli) storageRuns(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] != "preview" && args[0] != "retire" {
+		return usageError("storage runs preview | storage runs retire --expected-review-digest DIGEST")
+	}
+	f := flags("storage runs " + args[0])
+	var digest string
+	preview := args[0] == "preview"
+	if !preview {
+		f.StringVar(&digest, "expected-review-digest", "", "digest of the exact Run retirement review")
+	}
+	if err := parse(f, args[1:]); err != nil {
+		return err
+	}
+	if !preview && digest == "" {
+		return usageError("storage runs retire requires --expected-review-digest DIGEST; preview takes no arguments")
+	}
+	reader, err := prifly.Open(c.project, true)
+	if err != nil {
+		return err
+	}
+	// An old storage layout migrates on writable open. Reject an unreviewed
+	// request while the previous binary can still open the original layout.
+	if preview || reader.Store.Info().StorageVersion < local.StorageVersion {
+		review, err := reader.PreviewRunRetirement(ctx)
+		if err != nil {
+			reader.Close()
+			return err
+		}
+		if preview {
+			defer reader.Close()
+			return c.emit(review)
+		}
+		if review.ReviewDigest != digest {
+			reader.Close()
+			return &prifly.Fault{Code: "cleanup_plan_changed", Message: "preview and confirm the current retirement list"}
+		}
+	}
+	if err = reader.Close(); err != nil {
+		return err
+	}
+	writer, err := prifly.OpenMonitorMaintenance(c.project, false)
+	if err != nil {
+		return err
+	}
+	defer writer.Close()
+	result, err := writer.RetireRuns(ctx, digest)
 	if err != nil {
 		return err
 	}

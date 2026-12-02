@@ -53,10 +53,16 @@ func OpenMonitorMaintenance(root string, readOnly bool) (*Engine, error) {
 }
 
 func cleanupRefusal(r Run) string {
-	if !r.terminal() || r.Settled == nil || r.HasUnresolvedEffects || r.ResumeRequired {
-		return "Run не завершён окончательно"
+	if r.HasUnresolvedEffects {
+		return "Остались эффекты с неизвестным исходом"
 	}
-	if len(r.Active) > 0 || r.ActiveCheckID != "" || r.PendingAcceptance != nil || r.PendingArtifactPublication != nil || r.PendingDecision != nil || len(r.ActionDeliveries) > 0 {
+	if r.ResumeRequired {
+		return "Run ожидает возобновления"
+	}
+	if len(r.Active) > 0 {
+		return "Есть активная попытка"
+	}
+	if r.ActiveCheckID != "" || r.PendingAcceptance != nil || r.PendingArtifactPublication != nil || r.PendingDecision != nil || len(r.ActionDeliveries) > 0 {
 		return "Есть незавершённые операции"
 	}
 	for _, a := range r.Attempts {
@@ -68,6 +74,9 @@ func cleanupRefusal(r Run) string {
 		if c != nil && c.Settled == nil {
 			return "Есть незавершённая проверка"
 		}
+	}
+	if !r.terminal() || r.Settled == nil {
+		return "Run не завершён окончательно"
 	}
 	return ""
 }
@@ -115,35 +124,47 @@ func markRetention(data []byte, marked map[string]bool) {
 	walk(value, 0)
 }
 
-func (e *Engine) PreviewCleanup(ctx context.Context, selected string) (CleanupPlan, error) {
-	plan := CleanupPlan{Root: e.Root, Authority: e.Installation.ID, Runs: map[string]int64{}, Protected: map[string]string{}, files: []cleanupFile{}}
-	if !e.maintenance {
-		return plan, fault("maintenance_required", "exclusive authority access required")
+// candidates is nil for ordinary retention. A generation review supplies
+// the exact prestable population, including an empty set on fresh storage.
+func (e *Engine) selectCleanupRuns(ctx context.Context, selected string, candidates map[string]int64, plan *CleanupPlan) (map[string]Run, error) {
+	if !e.maintenance && candidates == nil {
+		return nil, fault("maintenance_required", "exclusive authority access required")
 	}
 	if _, err := e.readAccess(ctx); err != nil {
-		return plan, err
+		return nil, err
 	}
 	control, version, err := e.Control(ctx)
 	if err != nil {
-		return plan, err
+		return nil, err
 	}
 	if version > 0 && !control.allows(e.owner, "project", e.Config.ID, ControlOperationResolve) {
-		return plan, fault("object_access_denied", "owner has no project resolution access")
+		return nil, fault("object_access_denied", "owner has no project resolution access")
 	}
-	if e.driverLive() {
-		return plan, fault("storage_busy", "driver is still active")
+	if candidates == nil && e.driverLive() {
+		return nil, fault("storage_busy", "driver is still active")
 	}
 	runs := map[string]Run{}
+	if candidates != nil && len(candidates) == 0 {
+		plan.audit = json.RawMessage(`{}`)
+		return runs, nil
+	}
 	after := ""
 	for {
 		revisions, next, err := e.MonitorRevisions(ctx, after)
 		if err != nil {
-			return plan, err
+			return nil, err
 		}
 		for _, s := range revisions {
-			r, _, err := e.load(ctx, s.RunID)
+			r, err := e.liveRun(ctx, s.RunID)
 			if err != nil {
-				return plan, err
+				return nil, err
+			}
+			if r.ID != s.RunID {
+				return nil, local.ErrIntegrity
+			}
+			if _, candidate := candidates[r.ID]; candidates != nil && !candidate {
+				runs[r.ID] = Run{Fork: r.Fork}
+				continue
 			}
 			runs[r.ID] = r
 			if selected != "" && selected != r.ID {
@@ -162,12 +183,15 @@ func (e *Engine) PreviewCleanup(ctx context.Context, selected string) (CleanupPl
 	}
 	if selected != "" {
 		if _, ok := runs[selected]; !ok {
-			return plan, local.ErrNotFound
+			if err := e.Store.CheckRunRetired(ctx, selected); err != nil {
+				return nil, err
+			}
+			return nil, local.ErrNotFound
 		}
 	}
 	queue, _, err := e.readTaskQueue(ctx)
 	if err != nil {
-		return plan, err
+		return nil, err
 	}
 	for _, id := range queueRunIDs(queue) {
 		if _, ok := plan.Runs[id]; ok {
@@ -177,7 +201,7 @@ func (e *Engine) PreviewCleanup(ctx context.Context, selected string) (CleanupPl
 	}
 	claims, _, err := e.readClaims(ctx)
 	if err != nil {
-		return plan, err
+		return nil, err
 	}
 	for _, c := range claims.Claims {
 		if c.Released == nil {
@@ -187,6 +211,26 @@ func (e *Engine) PreviewCleanup(ctx context.Context, selected string) (CleanupPl
 			}
 		}
 	}
+	if err := e.protectRetainedRuns(ctx, plan); err != nil {
+		return nil, err
+	}
+	protectForkSources(runs, plan)
+	if selected != "" && len(plan.Runs) == 0 {
+		return nil, fault("run_not_deletable", plan.Protected[selected])
+	}
+	audits := map[string]any{}
+	for id := range plan.Runs {
+		r := runs[id]
+		audits[id] = map[string]any{"decisions": r.DecisionLedger, "waivers": r.Waivers, "action_intents": r.ActionIntents, "action_admissions": r.ActionAdmissions, "action_deliveries": r.ActionDeliveries}
+	}
+	plan.audit, err = canonical(audits)
+	if err != nil {
+		return nil, err
+	}
+	return runs, nil
+}
+
+func protectForkSources(runs map[string]Run, plan *CleanupPlan) {
 	// A surviving fork still names an exact source cut. Keep that source's
 	// journal; bulk deletion may remove a closed fork and its source together.
 	for changed := true; changed; {
@@ -204,15 +248,11 @@ func (e *Engine) PreviewCleanup(ctx context.Context, selected string) (CleanupPl
 			}
 		}
 	}
-	if selected != "" && len(plan.Runs) == 0 {
-		return plan, fault("run_not_deletable", plan.Protected[selected])
-	}
-	audits := map[string]any{}
-	for id := range plan.Runs {
-		r := runs[id]
-		audits[id] = map[string]any{"decisions": r.DecisionLedger, "waivers": r.Waivers, "action_intents": r.ActionIntents, "action_admissions": r.ActionAdmissions, "action_deliveries": r.ActionDeliveries}
-	}
-	plan.audit, err = canonical(audits)
+}
+
+func (e *Engine) PreviewCleanup(ctx context.Context, selected string) (CleanupPlan, error) {
+	plan := CleanupPlan{Root: e.Root, Authority: e.Installation.ID, Runs: map[string]int64{}, Protected: map[string]string{}, files: []cleanupFile{}}
+	runs, err := e.selectCleanupRuns(ctx, selected, nil, &plan)
 	if err != nil {
 		return plan, err
 	}

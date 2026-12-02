@@ -69,7 +69,20 @@ func (s *lightService) scoped(w http.ResponseWriter, r *http.Request, limit int)
 		lightProblem(w, 404, "light_source_missing", "unknown registered source")
 		return nil, source, 0, false
 	}
-	if err := s.sourceAccess(r.Context(), source.Info); err != nil {
+	runID := r.URL.Query().Get("run")
+	if key := r.URL.Query().Get("key"); strings.HasSuffix(r.URL.Path, "/task") && strings.HasPrefix(key, "run:") {
+		runID = strings.TrimPrefix(key, "run:")
+	}
+	if err := s.sourceAccess(r.Context(), source.Info, runID); err != nil {
+		problem, _ := prifly.ProblemFor(err)
+		switch problem.Code {
+		case "run_retired":
+			lightProblem(w, http.StatusGone, problem.Code, problem.Message)
+			return nil, source, 0, false
+		case "light_page_expired":
+			lightProblem(w, http.StatusConflict, problem.Code, problem.Message)
+			return nil, source, 0, false
+		}
 		lightProblem(w, 403, "light_access_denied", err.Error())
 		return nil, source, 0, false
 	}
