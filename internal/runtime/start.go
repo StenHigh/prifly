@@ -33,7 +33,10 @@ func startGrantRefs(grantID string) []any {
 
 type StartOptions struct {
 	// ChatURL is navigation metadata supplied by the launch host.
-	ChatURL               string
+	ChatURL string
+	// LaunchHost records the selected project host on first creation. Like a
+	// display label, it does not change the identity of a replayed command.
+	LaunchHost            string
 	AttachmentSources     map[string]string // Original source files for frozen launch bytes, keyed by port or $brief.
 	AttachmentRoot        string            // Project source directory selected by the launch owner.
 	LaunchSchemaMigration *LaunchSchemaMigrationState
@@ -1617,8 +1620,11 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 			}
 		}
 		contextPinned := requiresContextState(plan)
-		if contextPinned || chatURL != "" {
+		if contextPinned || chatURL != "" || options.LaunchHost != "" {
 			creation := map[string]any{"observation": obs, "status": r.Status}
+			if options.LaunchHost != "" {
+				creation["launch_host"] = options.LaunchHost
+			}
 			if chatURL != "" {
 				creation["chat_url"] = chatURL
 			}

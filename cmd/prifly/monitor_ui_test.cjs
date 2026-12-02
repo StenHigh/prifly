@@ -423,7 +423,7 @@ assert.match(compactResult,/Открыть результаты и решени�
 assert.match(reasonsHTML(detailReasons(failing),'s','r',undefined,true),/Истёк срок попытки/);
 const explanation=reasonsHTML(reasons,'source:a','run:a');
 assert.match(explanation,/Связь с хостом потеряна[^]*Другие причины · 2/);
-assert.match(explanation,/Задание выдано. Принятие хостом не записано/);
+assert.match(explanation,/Задание передано. Ждём подтверждения исполнителя/);
 assert.doesNotMatch(explanation,/attempt_deadline_expired/);
 
 const {runTaskTitle}=require('./monitor.js');
@@ -447,8 +447,8 @@ const oldRow={source:'source:a',run_id:'run:one',run_version:2,event_sequence:3,
 const sameID={...oldRow,source:'source:b',last_observed:'2026-11-12T00:00:02Z'};
 const stopping={...oldRow,event_sequence:4,status:'stopping'};
 assert.deepEqual(currentRuns([oldRow,sameID,stopping,{...oldRow,run_id:'other',last_observed:'2026-11-12T00:00:00Z'}]),[sameID,stopping]);
-assert.match(executionRole({session:{host_state:'awaiting_host',taken:{}}}).state,/Принятие записано/);
-assert.match(executionRole({session:{host_state:'awaiting_host'},started:{}}).state,/Принятие хостом не записано/);
+assert.match(executionRole({session:{host_state:'awaiting_host',taken:{}}}).state,/Исполнитель принял задание/);
+assert.match(executionRole({session:{host_state:'awaiting_host'},started:{}}).state,/Ждём подтверждения исполнителя/);
 const progressReport={attempts:[{attempt_id:'old',phase:'old'},{attempt_id:'new',phase:'<unsafe>',current:2,total:7,state:'reported'}]};
 assert.deepEqual(matchingProgress(progressReport,[{id:'new'}]).attempts,[progressReport.attempts[1]]);
 assert.match(observedProgress(progressReport,[{id:'new'}],true),/Последний отчёт — чтение прервано.*&lt;unsafe&gt;/);
@@ -727,6 +727,82 @@ require('node:test').test('closed notifications open only their exact Full route
  let pending;handlers.notificationclick({notification:{data:{path:'/#source=A&run=B'},close(){}},waitUntil(promise){pending=promise;}});await pending;assert.equal(visited.pop(),origin+'/#source=A&run=B');
 });
 
+// Regression: a stage can still be ready while its host has already taken the attempt.
+{
+ const ui=require('./monitor.js'), {workHistoryRows}=require('./monitor-history.js');
+ const run={id:'r',status:'running',activations:{
+  impl:{id:'impl',stage_id:'implement',status:'ready',workflow_invocation_id:'main'},
+  sibling:{id:'sibling',stage_id:'implement',status:'ready',workflow_invocation_id:'parallel'},
+  plan:{id:'plan',stage_id:'Уточнение плана',status:'completed'}
+ },invocations:{main:{id:'main',branch_id:'Core'},parallel:{id:'parallel',branch_id:'Classic'}},
+ attempts:{live:{id:'live',stage_activation_id:'impl',session:{host_state:'awaiting_host',taken:{}}},
+ prior:{stage_activation_id:'plan',settled:{utc:'2026-12-01T10:00:00Z'},accepted:{summary:'План готов к реализации'}}}};
+ const reasons=ui.detailReasons(run);
+ assert.deepEqual(reasons.filter(r=>r.code==='ready').map(r=>r.stage_activation_id),['sibling']);
+ assert.match(reasons.find(r=>r.attempt_id==='live').scope,/Core.*implement/);
+ assert.match(reasons.find(r=>r.attempt_id==='live').text,/Исполнитель принял/);
+ assert.match(reasons.find(r=>r.code==='ready').scope,/Classic/);
+ assert.deepEqual(ui.activityRows(run).filter(r=>r.title==='Готово к выдаче').map(r=>r.node),['sibling']);
+ assert.match(ui.resultHeading(run,run.attempts.prior),/Ранее · Уточнение плана · .*2026/);
+ const event={type:'attempt.session_taken',cut:22,shared:true,available:true,data:{attempt_id:'live'}};
+ const [row]=workHistoryRows(run,[event],ui.stagePath,ui.label);
+ assert.equal(row.title,'ИИ-агент взял задание');assert.equal(row.branch,'main');assert.equal(row.status,'Принято');assert.equal(row.time,undefined);
+ assert.equal(row.event.cut,22);assert.match(row.context,/Core/);
+ const taken=require('./monitor-history.js').monitorExecutionStates({...run,attempts:{live:{...run.attempts.live,status:'pending'}}});
+ assert.equal(ui.label(taken.get('impl')),'Исполнитель принял задание');
+ const taskEvents=[
+  {type:'state.changed',cut:11,data:{transitions:[{kind:'run',id:run.id,to:'running'}]}},
+  {type:'run.context_pinned',cut:2,data:{}},
+  {type:'run.created',cut:1,data:{}}
+ ];
+ for(const root of ['root-workflow',undefined]){
+  const rows=workHistoryRows({...run,root_workflow_invocation_id:root},taskEvents,ui.stagePath,ui.label);
+  assert.deepEqual(rows.map(row=>row.branch),Array(3).fill(root || run.id));
+ }
+ const [old]=workHistoryRows({},[{type:'legacy.event'}],ui.stagePath,ui.label);
+ assert.equal(old.title,'Записано событие');assert.equal(old.branch,'');
+ const transitions=[{kind:'run',id:'r',to:'ready'},{kind:'activation',id:'impl',to:'ready'}];
+ const statusRows=workHistoryRows(run,[{type:'state.changed',data:{transitions}}],ui.stagePath,ui.label);
+ assert.deepEqual(statusRows.map(row=>row.status),['Готов','Можно начать']);
+ const checked={...run,check_executions:{check:{request:{stage_activation_id:'sibling'}}}};
+ const checkEvent={type:'check.settled',data:{check_execution_id:'check',status:'failed'}};
+ const [failedCheck]=workHistoryRows(checked,[checkEvent],ui.stagePath,ui.label);
+ const [opened]=workHistoryRows(run,[{type:'invocation.created',data:{workflow_invocation_id:'main'}}],ui.stagePath,ui.label);
+ assert.equal(opened.title,'Открыта ветвь «Core»');
+ const [question]=workHistoryRows(run,[{type:'decision.requested',data:{request:{decision_id:'release'}}}],ui.stagePath,ui.label,(_run,id)=>id==='release'?{title:'Выпускать сегодня?'}:null);
+ assert.equal(question.title,'Вопрос владельцу — «Выпускать сегодня?»');assert.equal(question.status,'Нужен ответ');
+ assert.equal(failedCheck.status,'Ошибка');assert.equal(failedCheck.branch,'parallel');
+}
+
+{
+ const ui=require('./monitor.js'), {selectedHistoryBranches,workHistoryRows}=require('./monitor-history.js');
+ const invocations={root:{id:'root'}};
+ const branches=['one','two','three'].map(name=>{
+  const id='inv-'+name;
+  invocations[id]={id,branch_id:name,caller_stage_activation_id:'fan'};
+  return {id:name,run_id:'r',workflow_invocation_id:id};
+ });
+ const run={id:'r',invocations},decision={id:'decision',workflow_invocation_id:'root',stage_activation_id:'fan',route:'satisfied'};
+ const manifest={stage_activation_id:'fan',join_result:'satisfied',branches,selected_branch_ids:['two','three']};
+ const selected=selectedHistoryBranches(run,decision,manifest);
+ assert.deepEqual(selected,['inv-two','inv-three']);
+ for(const invalid of [{stage_activation_id:'other'},{selected_branch_ids:['unknown']},{selected_branch_ids:['two','two']},{join_result:'unsatisfied'}]){
+  assert.equal(selectedHistoryBranches(run,decision,{...manifest,...invalid}),null);
+ }
+ const joins=new Map([[decision.id,selected]]);
+ const row=d=>workHistoryRows(run,[{type:'stage.join_decided',data:d}],ui.stagePath,ui.label,null,{},joins)[0];
+ assert.deepEqual(row(decision).connections,selected);
+ assert.deepEqual(row({...decision,route:'unsatisfied'}).connections,[]);
+ assert.deepEqual(row({...decision,id:'missing-aggregate'}).connections,[]);
+ for(const route of ['recorded','cancelling','next_branch','on_error']){
+  const partial=row({...decision,route,branch_workflow_invocation_id:'inv-two'});
+  assert.deepEqual(partial.connections,[]);assert.equal(partial.branch,'inv-two');
+ }
+ const event={type:'attempt.started',data:{attempt_id:'a'}};
+ const title=(kind,name)=>workHistoryRows({},[event],ui.stagePath,ui.label,null,{program_executors:{a:{kind,name}}})[0].title;
+ assert.equal(title('script','worker.mjs'),'Запущен скрипт «worker.mjs»');
+ assert.equal(title('program','node'),'Запущена программа «node»');
+}
 
 {
  const {activeWorkAttempts}=require('./monitor.js');

@@ -142,11 +142,16 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
   await protocol.send('ServiceWorker.enable');const registrationId=await registration;
   await page.close();const origin=new URL(base).origin;
   await protocol.send('ServiceWorker.deliverPushMessage',{origin,registrationId,data:JSON.stringify({title:'Нужен ваш ответ',body:'Открыть Run в Pri-Fly',path:link.pathname+link.hash,tag:'test-closed-run',silent:true})});
-  await probe.waitForFunction(async()=>{const reg=await navigator.serviceWorker.getRegistration('/');return (await reg.getNotifications({tag:'test-closed-run'})).length>0;});
-  const result=await probe.evaluate(async()=>{
-   const reg=await navigator.serviceWorker.getRegistration('/'),list=await reg.getNotifications({tag:'test-closed-run'});
-   const data=list.map(n=>({title:n.title,body:n.body,path:n.data.path}));list.forEach(n=>n.close());return data;
+  const notification=await probe.waitForFunction(async()=>{
+   const reg=await navigator.serviceWorker.getRegistration('/');
+   const list=await reg.getNotifications({tag:'test-closed-run'});
+   if(!list.length)return null;
+   const data=list.map(n=>({title:n.title,body:n.body,path:n.data.path}));
+   list.forEach(n=>n.close());
+   return data;
   });
+  const result=await notification.jsonValue();
+  await notification.dispose();
   assert.deepEqual(result,[{title:'Нужен ваш ответ',body:'Открыть Run в Pri-Fly',path:link.pathname+link.hash}]);
  }finally{await phone.close();if(browser.contexts().includes(desktop))await desktop.close();}
 }

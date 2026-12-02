@@ -172,7 +172,10 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   const focusKey=await matching.locator('.run-title-cell a').getAttribute('data-focus');
   await matching.locator('.run-title-cell a').focus();
   await compact.keyboard.press('Enter');
-  await beforeViewport(compact.locator('.detail-primary .run-explanation > a'),'mobile explanation before details');
+  const actions=compact.locator('.detail-primary .run-explanation > a');
+  await beforeViewport(actions.first(),'primary mobile action before details');
+  const focusKeys=await actions.evaluateAll(links=>links.map(link=>link.dataset.focus));
+  assert.equal(new Set(focusKeys).size,focusKeys.length,'each stage action keeps its own keyboard focus');
   assert.match(await compact.locator('.detail-primary').innerText(),/Связь с хостом потеряна|Исход обязательств не установлен/);
   await compact.locator('#back-to-runs').focus();
   await compact.keyboard.press('Tab');
@@ -223,7 +226,27 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   assert.match(await decision.innerText(),/Ожидается ответ/);
   assert.equal(await direct.evaluate(()=>document.activeElement.id),'decision-target');
   assert.match(await decision.innerText(),/prifly run decision/);
-  await open(pending,{tab:'workflow'});
+  const joined=await getRun(runtime.joined.run_id);
+  await open(joined,{tab:'workflow'});
+  const joinedRows=direct.locator('#work-rows .work-row');
+  const merge=joinedRows.filter({hasText:'Собраны результаты двух ветвей'});
+  await merge.waitFor();
+  while(await direct.locator('#work-more').isVisible()){
+   const previous=await joinedRows.count();
+   await direct.locator('#work-more').click();
+   await direct.waitForFunction(n=>document.querySelectorAll('#work-rows .work-row').length>n,previous);
+  }
+  const links=await merge.locator('.work-connection').evaluateAll(lines=>lines.map(line=>[line.getAttribute('x1'),line.getAttribute('x2')]));
+  assert.equal(links.length,2);
+  assert.equal(new Set(links.map(line=>line[0])).size,2);
+  assert.equal(new Set(links.map(line=>line[1])).size,1);
+  for(const [title,count] of [['Задание отправлено ИИ-агенту «Codex App»',2],['ИИ-агент «reader-1» взял задание',1],['ИИ-агент «reader-2» взял задание',1],['Ждём остальные ветви',1]]){
+   const items=joinedRows.filter({hasText:title});
+   assert.equal(await items.count(),count,title);
+   assert.equal(await items.locator('.work-connection').count(),0);
+  }
+  await require('./verify-run-work-history.cjs')(direct,base,pending,target);
+  await open(pending,{tab:'workflow',graph_mode:'scheme'});
   const prompt=direct.locator('#overview .question-notice a');
   await beforeViewport(prompt,'pending question on mobile graph');
   assert.equal(await prompt.getAttribute('href'),questionHref);

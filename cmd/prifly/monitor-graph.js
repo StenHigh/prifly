@@ -19,7 +19,7 @@ const workflowGraph = (() => {
   if(['uncertain','disconnected'].includes(node.state))return 'reconcile';
   if(['reused','revalidated'].includes(node.state))return 'reused';
   if(node.live)return 'active';
-  if(['waiting','awaiting_host','pending'].includes(node.state))return 'waiting';
+  if(['waiting','awaiting_host','pending','host_taken'].includes(node.state))return 'waiting';
   return ({completed:'done',current:'active',reachable:'active',skipped:'skipped'})[node.visual]||'idle';
  }
  function retryInfo(run,step,attemptID){

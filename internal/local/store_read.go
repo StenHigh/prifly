@@ -185,6 +185,83 @@ ORDER BY snap.seq LIMIT ?4`, id, after, page.Through, limit+1)
 	return page, rows.Err()
 }
 
+// CheckRunFrame rejects an older snapshot if the journal already records later
+// work on this Run by the selected cut. Other Runs can share the authority.
+func (s *Store) CheckRunFrame(ctx context.Context, id string, seq, cut int64) error {
+	var missing bool
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((
+SELECT cut FROM events WHERE run_id=? AND seq>? ORDER BY seq LIMIT 1) <= ?, 0)`, id, seq, cut).Scan(&missing)
+	if err != nil {
+		return err
+	}
+	if missing {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// RunHistoryEvent links a journal fact to its own committed frame. Older
+// journals can contain facts for which that exact frame is unavailable.
+type RunHistoryEvent struct {
+	Seq       int64           `json:"seq"`
+	Cut       int64           `json:"cut"`
+	Type      string          `json:"type"`
+	Data      json.RawMessage `json:"data"`
+	Available bool            `json:"available"`
+	Shared    bool            `json:"shared"`
+}
+
+// RunHistoryEvents reads a descending page bounded by the selected snapshot's
+// event sequence. The next page starts immediately before the last row.
+func (s *Store) RunHistoryEvents(ctx context.Context, id string, through int64, limit int) ([]RunHistoryEvent, bool, error) {
+	if !validIdentity(id) || through < 0 {
+		return nil, false, errors.New("invalid Run history cursor")
+	}
+	limit, err := readLimit(limit)
+	if err != nil {
+		return nil, false, err
+	}
+	conn, err := s.begin(ctx, false)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rollbackClose(conn)
+	rows, err := conn.QueryContext(ctx, `
+SELECT e.seq, e.cut, e.type, e.schema_version, e.data, e.digest,
+ EXISTS(SELECT 1 FROM events s WHERE s.cut=e.cut AND s.run_id=e.run_id AND s.state_after IS NOT NULL),
+ EXISTS(SELECT 1 FROM events n WHERE n.run_id=e.run_id AND n.seq IN (e.seq-1,e.seq+1) AND n.cut=e.cut)
+FROM events e WHERE e.run_id=? AND e.seq<=? ORDER BY e.seq DESC LIMIT ?`, id, through, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	events := []RunHistoryEvent{}
+	var size int
+	for rows.Next() {
+		if len(events) == limit {
+			return events, true, nil
+		}
+		var event RunHistoryEvent
+		var digest string
+		var version int
+		if err := rows.Scan(&event.Seq, &event.Cut, &event.Type, &version, scanJSON{&event.Data}, &digest, &event.Available, &event.Shared); err != nil {
+			return nil, false, err
+		}
+		if version != EventVersion || !s.eventTypes[event.Type] {
+			return nil, false, ErrIncompatible
+		}
+		if digestBytes(event.Data) != digest {
+			return nil, false, ErrIntegrity
+		}
+		size += len(event.Data)
+		if size > 64<<20 && len(events) > 0 {
+			return events, true, nil
+		}
+		events = append(events, event)
+	}
+	return events, false, rows.Err()
+}
+
 // RevisionPage enumerates metadata without the full-snapshot telemetry ceiling.
 // Callers load changed snapshots through Read, retaining its integrity checks.
 func (s *Store) RevisionPage(ctx context.Context, after string, limit int) ([]Snapshot, string, error) {

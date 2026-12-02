@@ -219,14 +219,16 @@ func (e *Engine) MonitorSummary(ctx context.Context, id string) (RunSummary, err
 // The ordinary public View keeps its existing redaction and wire behavior.
 type MonitorRunView struct {
 	RunView
-	ChatURL              string                     `json:"chat_url,omitempty"`
-	EpicTask             bool                       `json:"epic_task,omitempty"`
-	PendingRequestDigest string                     `json:"pending_request_digest,omitempty"`
-	AnswerQueued         bool                       `json:"answer_queued,omitempty"`
-	SchemaVersion        string                     `json:"schema_version"`
-	ReadVersion          string                     `json:"read_version"`
-	Choices              []ChoiceDecision           `json:"choices"`
-	InputValues          map[string]json.RawMessage `json:"input_values"`
+	LaunchHost           string                            `json:"launch_host,omitempty"`
+	ProgramExecutors     map[string]MonitorProgramExecutor `json:"program_executors,omitempty"`
+	ChatURL              string                            `json:"chat_url,omitempty"`
+	EpicTask             bool                              `json:"epic_task,omitempty"`
+	PendingRequestDigest string                            `json:"pending_request_digest,omitempty"`
+	AnswerQueued         bool                              `json:"answer_queued,omitempty"`
+	SchemaVersion        string                            `json:"schema_version"`
+	ReadVersion          string                            `json:"read_version"`
+	Choices              []ChoiceDecision                  `json:"choices"`
+	InputValues          map[string]json.RawMessage        `json:"input_values"`
 }
 
 func (e *Engine) MonitorView(ctx context.Context, id string) (MonitorRunView, error) {
@@ -243,6 +245,11 @@ func (e *Engine) MonitorViewAt(ctx context.Context, id string, cut int64) (Monit
 	if err != nil {
 		return MonitorRunView{}, err
 	}
+	if cut >= 0 {
+		if err := e.Store.CheckRunFrame(ctx, id, read.Snapshot.EventSeq, cut); err != nil {
+			return MonitorRunView{}, err
+		}
+	}
 	r, err := e.decodeSnapshot(read.Snapshot)
 	if err != nil {
 		return MonitorRunView{}, err
@@ -255,6 +262,7 @@ func (e *Engine) MonitorViewAt(ctx context.Context, id string, cut int64) (Monit
 		asOf, live = e.clock.now(), e.driverLiveFor(id)
 	}
 	timing := Timing(r, asOf, live)
+	programExecutors := monitorProgramExecutors(r)
 	r.Executors = nil
 	for _, a := range r.Attempts {
 		a.TokenHash = ""
@@ -272,7 +280,7 @@ func (e *Engine) MonitorViewAt(ctx context.Context, id string, cut int64) (Monit
 	if err != nil {
 		return MonitorRunView{}, err
 	}
-	view := MonitorRunView{RunView: RunView{SchemaVersion: readVersionFor(r.SchemaVersion, r.Profile), RunVersion: read.Snapshot.Version, EventSequence: read.Snapshot.EventSeq, Cut: read.Cut, AsOf: asOf, DriverLive: live, Run: r, Timing: timing}, Choices: choices, InputValues: inputValues, SchemaVersion: "local-run-monitor/1", ReadVersion: readVersionFor(r.SchemaVersion, r.Profile)}
+	view := MonitorRunView{RunView: RunView{SchemaVersion: readVersionFor(r.SchemaVersion, r.Profile), RunVersion: read.Snapshot.Version, EventSequence: read.Snapshot.EventSeq, Cut: read.Cut, AsOf: asOf, DriverLive: live, Run: r, Timing: timing}, Choices: choices, InputValues: inputValues, ProgramExecutors: programExecutors, SchemaVersion: "local-run-monitor/1", ReadVersion: readVersionFor(r.SchemaVersion, r.Profile)}
 	err = e.monitorChat(ctx, &view, cut == -1)
 	return view, err
 }

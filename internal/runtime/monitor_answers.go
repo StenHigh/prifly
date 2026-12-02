@@ -61,12 +61,17 @@ func (e *Engine) monitorChat(ctx context.Context, view *MonitorRunView, live boo
 	}
 	if len(events) != 0 {
 		var created struct {
-			ChatURL string `json:"chat_url"`
+			ChatURL    string `json:"chat_url"`
+			LaunchHost string `json:"launch_host"`
 		}
 		if json.Unmarshal(events[0].Data, &created) != nil || created.ChatURL != "" && !ValidRunChatURL(created.ChatURL) {
 			return local.ErrIntegrity
 		}
 		view.ChatURL = created.ChatURL
+		view.LaunchHost = created.LaunchHost
+	}
+	if view.LaunchHost == "" && binding != nil {
+		view.LaunchHost = binding.Host
 	}
 	if view.ChatURL == "" && binding != nil {
 		// Older epic Runs already pinned their launch chat ID.

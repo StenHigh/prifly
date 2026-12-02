@@ -119,7 +119,7 @@ names a path, not write permission. Only a workspace-write effect permits tree
 changes. Otherwise use scratch and declared output slots; measured tree/HEAD
 changes refuse effect_not_permitted. Use actual workspace_path and task paths,
 never guessed claim paths. Index attempts by attempt_id, not list position.
-When take_command is present, run it once before work and re-read task for
+When take_command is present, append --host claude-code and run it once before work. Re-read task for
 fresh CAS values when requesting a decision.
 
 Follow decision_sheet/decision_context and pinned adapters. A declared request

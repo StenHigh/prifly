@@ -271,8 +271,11 @@ def main():
                     drivers.append(driver)
                 script = {'board': 'verify-monitor-board.cjs', 'observe': 'verify-monitor-observation.cjs',
                           'chat': 'verify-monitor-chat.cjs'}[args.scenario]
+                # Board also walks the history and nested graph at two viewport sizes.
+                # Each browser action retains its own timeout.
+                replay_timeout = 600 if args.scenario == 'board' else 180
                 subprocess.run(['node', str(root / 'test/e2e' / script), base, str(target), str(binary),
-                                args.playwright_module, args.chromium, light_base], check=True, timeout=180, env=env)
+                                args.playwright_module, args.chromium, light_base], check=True, timeout=replay_timeout, env=env)
                 for driver in drivers:
                     driver.wait(timeout=15)
                     if driver.returncode not in (0, 1, 4):
