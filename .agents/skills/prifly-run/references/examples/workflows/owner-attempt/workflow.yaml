@@ -1,0 +1,35 @@
+authoring: prifly-project-workflow/1
+package:
+  id: example:package/owner-attempt
+  version: 1.0.0
+  description: Review a synthetic candidate in the same Run after each owner decision.
+  requires_core_protocol: "1"
+  references:
+    assisted: core:adapter/assisted-session@1.0.0
+    policy: core:policy/local@3.0.0
+    result: core:schema/step-result@1.0.0
+id: example:workflow/owner-attempt
+version: 1.0.0
+policy_ref: "{{policy}}"
+decision_catalog: [.prifly/workflows/owner-attempt/decisions/review.yaml]
+allowed_outcomes: [succeeded, partial, rejected]
+inputs: {}
+outputs:
+  candidate: {schema_ref: "{{schema_revision}}", required_for: [succeeded, partial]}
+  report: {schema_ref: "{{schema_revision}}", required_for: [succeeded, partial]}
+limits: {max_child_depth: 2, max_step_instances: 1, max_control_transitions: 20}
+entry: series
+stages:
+  series:
+    kind: call
+    workflow_ref: "{{workflow_series}}"
+    on: {succeeded: done, partial: stopped, rejected: error}
+  done:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {candidate: $stages.series.candidate, report: $stages.series.report}
+  stopped:
+    kind: finish
+    outcome: partial
+    output_bindings: {candidate: $stages.series.candidate, report: $stages.series.report}
+  error: {kind: finish, outcome: rejected}

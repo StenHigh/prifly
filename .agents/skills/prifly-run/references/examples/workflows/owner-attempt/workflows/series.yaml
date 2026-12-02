@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/schemas/authoring/workflow-v2.schema.json
+authoring: prifly-workflow/2
+id: example:workflow/series
+version: 1.0.0
+policy_ref: "{{policy}}"
+allowed_outcomes: [succeeded, partial, rejected]
+outputs:
+  candidate: {schema_ref: "{{schema_revision}}", required_for: [succeeded, partial]}
+  report: {schema_ref: "{{schema_revision}}", required_for: [succeeded, partial]}
+limits: {max_child_depth: 1, max_step_instances: 1, max_control_transitions: 12}
+entry: prepare
+stages:
+  prepare:
+    kind: step
+    step_ref: "{{step_prepare}}"
+    on: {pass: consent, fail: error, needs_revision: error, no_work: error}
+    impossible_verdicts: [blocked]
+  consent:
+    kind: owner_attempt
+    decision_id: review
+    body_workflow_ref: "{{workflow_review}}"
+    action_stage: review
+    target_input: candidate
+    target_pointer: /revision
+    report_input: previous_report
+    initial_bindings:
+      candidate: $stages.prepare.candidate
+      previous_report: $stages.prepare.report
+    next_bindings:
+      candidate: $iteration.candidate
+      previous_report: $iteration.report
+    continue_on: [partial]
+    on_complete: {succeeded: done, rejected: error}
+    on_stop: stopped
+  done:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {candidate: $stages.consent.candidate, report: $stages.consent.report}
+  stopped:
+    kind: finish
+    outcome: partial
+    output_bindings:
+      candidate: $stages.consent.owner_target
+      report: $stages.consent.owner_report
+  error: {kind: finish, outcome: rejected}

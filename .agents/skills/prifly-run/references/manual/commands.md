@@ -195,7 +195,7 @@ Global: --project DIR  --json  --format text|json|csv
                                    Consume exact approvals and retain ActionAdmission; this never delivers it
   session action --file COMMAND.json
                                    Backward-compatible alias for action propose
-  session take --run RUN_ID --attempt ATTEMPT_ID
+  session take --run RUN_ID --attempt ATTEMPT_ID [--host HOST]
                                    Record that you took this task, once, when you start it (the task's take_command).
                                    Reading a task writes nothing, so without it the monitor cannot tell the time the
                                    task waited for you from your own working time. A second take changes nothing
@@ -220,6 +220,9 @@ Global: --project DIR  --json  --format text|json|csv
   monitor [--addr 127.0.0.1:7777] [--scan-root DIRS]   registered authorities; --scan-root also walks DIRS
     --ui light --full-monitor-url URL [--base-path /light/] [--light-projection FILE]  read-only task board
                                    Local user Runs, disk usage and confirmed cleanup; DIRS is an OS path-list. Auto-starts on Run creation, without opening a browser.
+  storage runs preview
+  storage runs retire --expected-review-digest DIGEST
+                                   Review and retire only eligible Runs from the prestable generation
   storage budget show
   storage budget set --bytes N --reason TEXT --prepare
   storage budget set --bytes N --reason TEXT --expected-review-digest DIGEST --command ID
@@ -764,6 +767,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `--file` | строка | `""` | JSON-файл SessionSubmission, action или publication по подкоманде. Submit получает форму через --template. |
 | `--template` | boolean | `false` | print the submission skeleton for one outstanding handoff instead of reporting |
 | `--attempt` | строка | `""` | the outstanding attempt the skeleton is for |
+| `--host` | строка | `""` | Имя ИИ-агента, который подтверждает получение задания через `session take`. |
 | `--attempt` | строка | `""` | Точный attempt_id из task; обязателен для take и template конкретного Attempt. |
 
 <!-- cli-flags:source -->
@@ -803,8 +807,18 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `--bytes` | строка | `""` | finite allocated logical-page ceiling in exact integer bytes |
 | `--reason` | строка | `""` | owner explanation |
 | `--prepare` | boolean | `false` | review without changing storage |
-| `--expected-review-digest` | строка | `""` | digest returned by --prepare |
+| `--expected-review-digest` | строка | `""` | Digest из `storage budget set --prepare`. |
 | `--command` | строка | `""` | stable explicit command identity |
+
+<!-- cli-flags:storageRuns -->
+
+### storage runs
+
+`preview` показывает поколение, ID кандидатов и причины защиты. `retire` подтверждает этот список.
+
+| Flag | Тип | Default | Значение |
+|---|---|---|---|
+| `--expected-review-digest` | строка | `""` | Для retire обязателен digest из просмотра выбранной authority. |
 
 <!-- cli-flags:task -->
 

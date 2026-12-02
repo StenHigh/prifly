@@ -17,6 +17,8 @@
 | Worktree/checkout, claims, дерево входа/выхода, permitted effects | [Рабочее дерево](workspace.md) |
 | Написать или изменить YAML, extension, composition, программу | [Авторинг](authoring.md) |
 | ArtifactRef, schema, task/source import, package trust | [Данные и пакеты](artifacts.md) |
+| Приложить файл или URL к Attempt и найти его в Full | [Вложения Run](artifacts.md#run-attachments) |
+| Разрешить одну попытку или остановить Run с отчётом | [Решение владельца](decisions.md#вопрос-о-следующей-попытке) |
 | Запомнить одобренную миграцию для повторных запусков launch | [Сохранённый выбор](schema-migration.md#saved-launch-choice) |
 | Shared schemas после ошибочного terminal revoke | [Миграция схем](schema-migration.md) |
 | Pause/cancel/stops, approvals/grants, lost response, action admission | [Управление](control.md) |

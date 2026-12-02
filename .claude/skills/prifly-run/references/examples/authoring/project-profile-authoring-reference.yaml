@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/schemas/authoring/project-profile-v5.schema.json
+# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/schemas/authoring/project-profile-v5.schema.json
 # Optional local queue is authority state, never an extra YAML key here.
 # Requires queue-bound core-state/44, core-read/44 and Project profile /3;
 # questionnaire --prepare: project-launch-summary/4; start: project-start/4.

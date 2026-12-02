@@ -6,7 +6,7 @@
 Project profile `/2` получает явный отказ.
 
 [Полный пример](../compile-parameters/README.md) содержит root, child workflow и project-owned worker.
-[Release evidence](https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/openspec/changes/archive/2026-11-10-add-project-owned-compile-parameters/evidence/released-v0.13.90/README.md) связывает опубликованный binary с проверенным SHA.
+[Release evidence](https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/openspec/changes/archive/2026-11-10-add-project-owned-compile-parameters/evidence/released-v0.13.90/README.md) связывает опубликованный binary с проверенным SHA.
 
 ```text
 объявление пакета + значение проекта

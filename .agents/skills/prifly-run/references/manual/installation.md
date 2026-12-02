@@ -4,7 +4,7 @@
 
 ## Первая установка и clone
 
-Поддержанный способ первой установки находится в [README](https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/README.md).
+Поддержанный способ первой установки находится в [README](https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/README.md).
 Bootstrap скачивает assets официального GitHub Release и устанавливает binary в каталог пользователя без `sudo`.
 Первая установка доверяет GitHub HTTPS и digest manifest. Работающий updater затем проверяет встроенным ключом подпись manifest.
 Source build и скопированный binary без installation receipt не поддерживают self-update.
@@ -83,7 +83,9 @@ Fixed tag или commit закрепляет линию исходников. Н
 Add копирует source folder и объявляет package/launches. Это ещё не seal, trust или выполнение программ.
 Credentials берутся из credential helper или SSH пользователя. Не помещайте credentials в URL.
 `workflows remove NAME` удаляет папку и её launches из project profile; прежние authority packages/Runs сохраняются.
-Remove удаляет также project settings этой папки. Его нельзя использовать как автоматический обход failed update.
+Перед удалением сохраните командные настройки из папки пакета, если они понадобятся.
+В успешном JSON-ответе поле `removed_team_files` перечисляет удалённые командные файлы, если они были.
+При конфликте update разберите изменения пакета до любой операции удаления.
 
 ## Что сохраняет update
 
@@ -133,4 +135,4 @@ Network/signature failure, missing receipt, unsupported installation, modified w
 Не заменяйте source build скачанным installer, не reset-ите дерево и не продолжайте на старой версии молча.
 Проверка updates не создаёт Run, claim или trusted package и не выполняет программу workflow.
 
-Далее: [выбор и prepare](launch.md), [конфликты](troubleshooting.md), [контракт поставки](https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/openspec/specs/release-distribution/spec.md).
+Далее: [выбор и prepare](launch.md), [конфликты](troubleshooting.md), [контракт поставки](https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/openspec/specs/release-distribution/spec.md).

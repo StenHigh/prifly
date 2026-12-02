@@ -5,7 +5,7 @@
 Project требует профиль `/3` или новее для выбора миграции. Legacy `/2` отказывает до import, claim и Run.
 Минимальные контракты: migration `/1`, authority-packages `/2`, `core-state/45`, `core-read/45`; Project summary/start `/9` при явном выборе.
 Минимальная версия Core — `0.13.89`.
-[Released acceptance](https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/openspec/changes/archive/2026-11-09-migrate-revoked-shared-schemas/evidence/released-v0.13.89/README.md)
+[Released acceptance](https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/openspec/changes/archive/2026-11-09-migrate-revoked-shared-schemas/evidence/released-v0.13.89/README.md)
 подтверждает generic scope. Private authority acceptance выполняется отдельно.
 
 Request передаётся в `package schema-migration prepare --request request.json`.
@@ -57,7 +57,7 @@ Binding сохраняет provenance допуска только этого н�
 
 Это настройка локальной authority, не поле YAML workflow и не новое trust decision.
 Требуются `project_launch_schema_migration`, Project profile `/3+`, Choice `/1` и Project summary/start `/10`.
-Поддержка находится в development после Core `0.13.90`. Операторский путь: [inspect/set/clear](../../manual/schema-migration.md#saved-launch-choice).
+Минимальная версия Core для сохранённого выбора — `0.13.91`. Операторский путь: [inspect/set/clear](../../manual/schema-migration.md#saved-launch-choice).
 
 Пример полей записи `LaunchSchemaMigrationStateV1` (точные refs и digest берутся из inspect, не составляются вручную):
 

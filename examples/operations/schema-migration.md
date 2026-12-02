@@ -77,7 +77,7 @@ Restart перечитывает decision и binding. Он не выбирает
 ## Сохранить выбор для launch
 
 Нужна capability `project_launch_schema_migration`, Project profile `/3` или новее и summary/start `/10`.
-Это development-возможность после Core `0.13.90`; опубликованный `0.13.90` её не предоставляет.
+Минимальная версия Core для сохранённого выбора — `0.13.91`.
 Сначала проверьте `prifly capabilities --json`. Наличие `shared_schema_migration` само по себе не доказывает поддержку сохранённого выбора.
 
 LaunchSchemaMigrationChoice — сохранённый выбор уже одобренного решения для одной точной сборки launch в одной authority.

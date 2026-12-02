@@ -22,6 +22,7 @@ Capability без public handler описывается как contract boundary
 | `workflow_composition` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `workflow_composition_with_points` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `project_compile_parameters` | [Процедура](launch.md) | Core `0.13.90+`; [руководство](../examples/authoring/compile-parameters-guide.md), [объявление](../examples/authoring/compile-parameters-authoring-reference.yaml), [значение проекта](../examples/authoring/compile-values-authoring-reference.yaml), [полный пример](../examples/compile-parameters/README.md) |
+| `run_storage_generation` | [Процедура](operations.md) | Просмотр и подтверждение снятия Run прежнего поколения |
 | `storage_budget_management` | [Процедура](operations.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `on_error` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `json_projection` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
