@@ -973,6 +973,8 @@ func TestStoreConcurrentCAS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
 	const clients = 12
 	results := make(chan ApplyResult, clients)
 	errorsCh := make(chan error, clients)
@@ -985,9 +987,18 @@ func TestStoreConcurrentCAS(t *testing.T) {
 			if i%2 != 0 {
 				store = other
 			}
-			r, err := store.Apply(context.Background(), storeCommand(fmt.Sprintf("race-%d", i), "run-a", 1), func(Snapshot) (Change, error) { return storeChange(`{"value":1}`), nil })
-			results <- r
-			errorsCh <- err
+			cmd := storeCommand(fmt.Sprintf("race-%d", i), "run-a", 1)
+			// Each decision, including a version conflict, needs the write
+			// lock. A busy timeout leaves no receipt to count as a decision.
+			for {
+				r, err := store.Apply(ctx, cmd, func(Snapshot) (Change, error) { return storeChange(`{"value":1}`), nil })
+				if IsBusy(err) && ctx.Err() == nil {
+					continue
+				}
+				results <- r
+				errorsCh <- err
+				return
+			}
 		}(i)
 	}
 	wg.Wait()

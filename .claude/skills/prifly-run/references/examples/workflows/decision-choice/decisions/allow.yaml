@@ -1,0 +1,10 @@
+authoring: prifly-run-decision/1
+id: allow
+title: Allow the second step
+phase: runtime
+choices:
+  - {id: 'yes', title: Allow, value: true}
+  - {id: 'no', title: Stop, value: false}
+automatic: false
+sensitivity: scope-changing
+destination: {kind: session_context, name: allow}

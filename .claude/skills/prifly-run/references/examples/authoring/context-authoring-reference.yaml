@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/v0.13.99/schemas/authoring/context-v1.schema.json
+# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/schemas/authoring/context-v1.schema.json
 # A context seals exact instructions. Use text for repository-owned instructions,
 # or host_skills for the current host's AI Factory skill.
 id: example:context/host-skill

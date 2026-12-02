@@ -1,0 +1,10 @@
+schema_version: prifly-project-profile/3
+hosts: {codex-app: .agents/skills}
+packages:
+  decision-choice: {source: .prifly/workflows/decision-choice}
+launches:
+  decision-choice:
+    kind: workflow
+    title: Decide whether to run the second step
+    description: Choose from a recorded answer after preparation.
+    workflow: .prifly/workflows/decision-choice/workflow.yaml

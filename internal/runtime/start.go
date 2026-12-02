@@ -37,6 +37,8 @@ type StartOptions struct {
 	// LaunchHost records the selected project host on first creation. Like a
 	// display label, it does not change the identity of a replayed command.
 	LaunchHost            string
+	AttachmentSources     map[string]string // Original source files for frozen launch bytes, keyed by port or $brief.
+	AttachmentRoot        string            // Project source directory selected by the launch owner.
 	LaunchSchemaMigration *LaunchSchemaMigrationState
 	SavedLaunchReplay     *SavedLaunchSchemaMigrationReplay
 
@@ -1352,6 +1354,41 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 	} else if chatURL != "" {
 		startPayload = map[string]any{"start": startPayload, "chat_url": chatURL}
 	}
+	attachmentRoot := options.AttachmentRoot
+	if options.WorkspaceClaim != nil {
+		attachmentRoot, err = e.claimWorkspacePath(*options.WorkspaceClaim)
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+	}
+	parents := maps.Clone(inputs)
+	if briefRef.ArtifactID != "" {
+		parents["$brief"] = briefRef
+	}
+	budget := newAttachmentBudget(nil)
+	var links []Attachment
+	truncated := false
+	for _, name := range slices.Sorted(maps.Keys(parents)) {
+		parent, data, err := e.Artifact(parents[name])
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+		path := options.AttachmentSources[name]
+		if path == "" {
+			path = options.Inputs[name]
+			if name == "$brief" {
+				path = options.BriefFile
+			}
+		}
+		root, documentDir := attachmentDocumentBase(attachmentRoot, options.AttachmentRoot, e.Root, path)
+		records, more, err := e.captureArtifactLinks(runID, root, documentDir, parent, data, "", "", budget)
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+		links = append(links, records...)
+		truncated = truncated || more
+	}
+	epicWrites = append(epicWrites, attachmentWrite(Run{ID: runID}, links, truncated, false))
 	return e.applyWithReadCut(ctx, ownershipCut, pin, pins, sourcePin, controlMutation, queueGuards, e.owner, options.CommandID, runID, "run.created", startPayload, &zero, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		if blocked != nil {
 			return local.Change{}, blocked

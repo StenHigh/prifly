@@ -44,6 +44,7 @@ Capability без public handler описывается как contract boundary
 | `schedule` | [Процедура](authoring.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `live_guards` | [Процедура](authoring.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `reported_cost` | [Процедура](observability.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
+| `artifact_attachments` | [Процедура](artifacts.md) | Сохранить и просмотреть вложения |
 | `artifact_publication` | [Процедура](artifacts.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `artifact_publication_checks` | [Процедура](artifacts.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `artifact_close` | [Процедура](artifacts.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |

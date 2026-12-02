@@ -117,11 +117,15 @@ type Snapshot struct {
 // AuthoritySnapshot is control-plane state that does not belong to a Run.
 // It exists so installation/project controls never need a synthetic Run.
 type AuthoritySnapshot struct {
-	Budget  *StorageBudgetObservation `json:"-"`
-	Key     string                    `json:"key"`
-	Version int64                     `json:"version"`
-	Cut     int64                     `json:"cut"`
-	Data    json.RawMessage           `json:"data"`
+	// NextRunVersion is the earliest admission version that can observe this write.
+	// A publication can commit without advancing the Run version.
+	NextEventSeq   int64                     `json:"-"`
+	NextRunVersion int64                     `json:"-"`
+	Budget         *StorageBudgetObservation `json:"-"`
+	Key            string                    `json:"key"`
+	Version        int64                     `json:"version"`
+	Cut            int64                     `json:"cut"`
+	Data           json.RawMessage           `json:"data"`
 }
 
 type AuthorityCommand struct {
@@ -1108,7 +1112,7 @@ func (s *Store) Apply(ctx context.Context, cmd Command, transform func(Snapshot)
 	}
 	var authorityWrites []authorityWrite
 	if rejection == nil && !change.ReceiptOnly && len(cmd.AuthorityMutations) != 0 {
-		authorityWrites, err = prepareAuthorityWrites(ctx, conn, cmd.AuthorityMutations)
+		authorityWrites, err = prepareAuthorityWrites(ctx, conn, cmd.AuthorityMutations, state.Version+1, state.EventSeq+1)
 		if err != nil && !errors.As(err, &rejection) {
 			return out, err
 		}
@@ -1699,6 +1703,9 @@ func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transf
 		}
 		if rejection == nil {
 			for id := range change.PruneRuns {
+				if _, err := conn.ExecContext(ctx, "DELETE FROM authority_states WHERE state_key GLOB 'attachments:*' AND json_extract(data,'$.run_id')=?", id); err != nil {
+					return out, err
+				}
 				for _, table := range []string{"events", "samples", "slot_waiters", "attempt_progress", "attempt_output", "runs"} {
 					if _, err := conn.ExecContext(ctx, "DELETE FROM "+table+" WHERE run_id=?", id); err != nil {
 						return out, err

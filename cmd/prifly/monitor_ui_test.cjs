@@ -549,9 +549,29 @@ assert.match(attemptDiagnosticsHTML({...questionRun,diagnostics:[]},selectedAtte
 assert.equal(new URLSearchParams(reasonLink('source:one','run:one',{action:'journal',event_seq:24}).slice(1)).get('event'),'24');
 assert.equal(new URLSearchParams(reasonLink('source:one','run:one',{action:'journal'}).slice(1)).has('event'),false);
 
-const {stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL}=require('./monitor.js');
+const {attemptAttachmentRows,stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL}=require('./monitor.js');
+const historicalAttempt={id:'planning',admitted_run_version:5,admitted:{utc:'2026-12-02T10:00:00Z'}};
+const historicalState={
+ run:{attempts:{parallel:{id:'parallel'},old:{settled:{utc:'2026-12-02T09:59:00Z'}}}},
+ attachments:{attach:[{}, {attempt_id:'parallel',visible_from_run_version:4},
+  {attempt_id:'parallel',visible_from_run_version:6}, {attempt_id:'planning',visible_from_run_version:7}, {attempt_id:'old'}]},
+};
+assert.deepEqual(attemptAttachmentRows(historicalState,historicalAttempt),[0,1,3,4].map(i=>historicalState.attachments.attach[i]));
+assert.deepEqual(attemptAttachmentRows(historicalState,null),historicalState.attachments.attach);
 const inputPlan={artifact_id:'artifact:original',revision:1,digest:'sha256:manifest-one'};
 const outputPlan={artifact_id:'artifact:copy',revision:1,digest:'sha256:manifest-two'};
+const producer={id:'producer',step_instance_id:'step',settled:{utc:'2026-12-02T09:59:00Z'}};
+const later={utc:'2026-12-02T10:01:00Z'};
+const outputRow={attempt_id:producer.id,visible_from_run_version:4,output_port:'report',parent:outputPlan};
+const publicationRow={attempt_id:producer.id,visible_from_run_version:4,publication:true,parent:inputPlan};
+const checked={
+ run:{attempts:{producer},steps:{step:{settled:later}},artifact_publications:[
+  {attempt_id:producer.id,artifact_ref:outputPlan,accepted:producer.settled},
+  {attempt_id:producer.id,artifact_ref:inputPlan,accepted:later}]},
+ attachments:{attach:[outputRow,publicationRow]},
+};
+assert.deepEqual(attemptAttachmentRows(checked,historicalAttempt),[]);
+assert.deepEqual(attemptAttachmentRows(checked,{...historicalAttempt,admitted:later}),[outputRow,publicationRow]);
 const attemptWithPlan={
  context:{inputs:{plan:{ref:inputPlan}}},
  candidate:{outputs:{unaccepted:{...outputPlan,artifact_id:'artifact:unaccepted'}}},

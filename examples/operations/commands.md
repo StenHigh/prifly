@@ -186,6 +186,7 @@ Global: --project DIR  --json  --format text|json|csv
                                    An expired lease blocks a conflicting claim; it never hands ownership over
   session task --run RUN_ID [--all] The sealed handoff an assisted host currently holds; --all lists every outstanding one
                                    Each handed-over task is also written to task.json in its attempt workspace, so the host needs only that directory
+  session attach --file COMMAND.json
   session publish --file COMMAND.json
                                    Publish a sealed artifact before the assisted attempt settles
   action propose --file COMMAND.json
@@ -226,6 +227,7 @@ Global: --project DIR  --json  --format text|json|csv
   capacity show | capacity set --capacity N --reason TEXT
                                    How many attempts run at once here; a workflow declares its own and the smaller governs
   command receipt --id COMMAND_ID   Inspect a lost response without re-running
+  artifact attachments --run RUN_ID
   artifact import --file FILE [--type json|blob] [--schema-ref REF.json]
   artifact inspect --ref REF.json
   artifact export --ref REF.json --output FILE
@@ -233,6 +235,7 @@ Global: --project DIR  --json  --format text|json|csv
     [--external-identity TEXT] [--external-version TEXT] [--external-scope TEXT]
                                    Returns a SourceSnapshot artifact; external metadata is unverified
   task prepare --input TASK.json  Validates TaskInput/1, seals it as a SourceSnapshot and writes a RunBrief
+  step attach --file COMMAND.json
   step publish --file COMMAND.json | step status   (inside an admitted step)
   telemetry catalog | telemetry query --file QUERY.json
 
@@ -348,6 +351,7 @@ Default в таблице — значение parser до применения 
 |---|---|---|---|
 | `--file` | строка | `""` | Файл фактических bytes для import. Для JSON используйте --type json и подходящий --schema-ref. |
 | `--ref` | строка | `""` | JSON-файл полного ArtifactRef для выбранного artifact; для inspect/export обязателен. |
+| `--run` | строка | `""` | Run, вложения которого читает команда artifact attachments. |
 | `--schema-ref` | строка | `""` | JSON-файл точного schema ref для typed JSON import. Не применяйте схему другой версии. |
 | `--type` | строка | `"blob"` | Форма artifact: json либо blob. Default blob сохраняет сырые bytes; json использует canonical JSON. |
 | `--media-type` | строка | `""` | Media type blob. Укажите тип фактических bytes; это не команда конвертации. |
@@ -844,6 +848,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | Команда |
 |---|
 | `artifact export` |
+| `artifact attachments` |
 | `artifact import` |
 | `artifact inspect` |
 
@@ -1010,6 +1015,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 |---|
 | `session action` |
 | `session disconnect` |
+| `session attach` |
 | `session publish` |
 | `session submit` |
 | `session take` |
@@ -1025,6 +1031,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 
 | Команда |
 |---|
+| `step attach` |
 | `step publish` |
 | `step status` |
 

@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/v0.13.99/schemas/authoring/compile-values-v1.schema.json
+# yaml-language-server: $schema=https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/schemas/authoring/compile-values-v1.schema.json
 # File: .prifly/workflows/NAME/project/compile-values.yaml (project-owned).
 # Core 0.13.90+. Requires Project profile /3-/5 and compile-parameters.yaml /1.
 # Guide and complete example: compile-parameters-guide.md.

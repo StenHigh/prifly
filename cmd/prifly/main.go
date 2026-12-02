@@ -336,7 +336,7 @@ var mutatingCommands = map[string][]string{
 	// refusal, so it looked implemented and answered read_only to everyone
 	// who called it.
 	"claim":    {"create", "create-set", "release", "heartbeat"},
-	"session":  {"publish", "action", "submit", "take", "disconnect"},
+	"session":  {"attach", "publish", "action", "submit", "take", "disconnect"},
 	"action":   {"propose", "admit"},
 	"capacity": {"set"},
 	"artifact": {"import", "export"},
@@ -723,7 +723,7 @@ func (c *cli) run(ctx context.Context, args []string) error {
 	case "capacity":
 		return c.capacity(ctx, e, args[1:])
 	case "artifact":
-		return c.artifact(e, args[1:])
+		return c.artifact(ctx, e, args[1:])
 	case "source":
 		return c.source(e, args[1:])
 	case "task":
@@ -1544,6 +1544,27 @@ func (c *cli) session(ctx context.Context, e *prifly.Engine, args []string) erro
 			return err
 		}
 		return c.emit(task)
+	case "attach":
+		file := f.String("file", "", "attachment command")
+		if err := parse(f, args[1:]); err != nil {
+			return err
+		}
+		if *file == "" {
+			return usageError("session attach requires --file COMMAND.json")
+		}
+		data, err := readFile(*file, prifly.MaxDefinitionBytes)
+		if err != nil {
+			return err
+		}
+		cmd, err := prifly.ParseAttachment(data)
+		if err != nil {
+			return err
+		}
+		result, err := e.AttachSession(ctx, cmd)
+		if err != nil {
+			return err
+		}
+		return c.commandResult(result)
 	case "publish":
 		file := f.String("file", "", "")
 		if err := parse(f, args[1:]); err != nil {
@@ -2187,12 +2208,26 @@ func (c *cli) source(e *prifly.Engine, args []string) error {
 	return c.emit(map[string]any{"schema_version": "foundation-artifact/1", "ref": artifact.Ref(), "artifact": artifact})
 }
 
-func (c *cli) artifact(e *prifly.Engine, args []string) error {
+func (c *cli) artifact(ctx context.Context, e *prifly.Engine, args []string) error {
 	// Checked before --ref is read, for the same reason as action above.
 	if len(args) == 0 || !slices.Contains(operationForms("artifact"), args[0]) {
 		return operationError("artifact", args)
 	}
 	f := flags("artifact " + args[0])
+	if args[0] == "attachments" {
+		run := f.String("run", "", "Run ID")
+		if err := parse(f, args[1:]); err != nil {
+			return err
+		}
+		if *run == "" {
+			return usageError("artifact attachments requires --run RUN_ID")
+		}
+		index, err := e.Attachments(ctx, *run)
+		if err != nil {
+			return err
+		}
+		return c.emit(index)
+	}
 	file := f.String("file", "", "")
 	refFile := f.String("ref", "", "")
 	schemaFile := f.String("schema-ref", "", "")
@@ -2291,7 +2326,18 @@ func (c *cli) step(ctx context.Context, args []string) error {
 	}
 	method, path := http.MethodGet, "/status"
 	var body io.Reader
-	if args[0] == "publish" {
+	if args[0] == "attach" {
+		if *file == "" {
+			return usageError("step attach requires --file COMMAND.json")
+		}
+		var cmd prifly.AttachmentCommand
+		data, err := readJSONBytes(*file, &cmd)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
+		method, path = http.MethodPost, "/attach"
+	} else if args[0] == "publish" {
 		if *file == "" {
 			return usageError("step publish requires --file")
 		}
@@ -2312,7 +2358,11 @@ func (c *cli) step(ctx context.Context, args []string) error {
 		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", socket)
 	}}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+	timeout := 5 * time.Second
+	if path == "/attach" {
+		timeout = 45 * time.Second
+	}
+	client := &http.Client{Transport: transport, Timeout: timeout}
 	req, err := http.NewRequestWithContext(ctx, method, "http://prifly"+path, body)
 	if err != nil {
 		return err
@@ -2329,6 +2379,12 @@ func (c *cli) step(ctx context.Context, args []string) error {
 		return err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		if path == "/attach" {
+			var problem prifly.Problem
+			if json.Unmarshal(data, &problem) == nil && problem.Code != "" {
+				return &prifly.Fault{Code: problem.Code, Message: problem.Message}
+			}
+		}
 		return &prifly.Fault{Code: "step_publication_rejected", Message: "inspect the publication contract and current attempt"}
 	}
 	if !json.Valid(data) {
@@ -2845,6 +2901,7 @@ Global: --project DIR  --json  --format text|json|csv
                                    An expired lease blocks a conflicting claim; it never hands ownership over
   session task --run RUN_ID [--all] The sealed handoff an assisted host currently holds; --all lists every outstanding one
                                    Each handed-over task is also written to task.json in its attempt workspace, so the host needs only that directory
+  session attach --file COMMAND.json
   session publish --file COMMAND.json
                                    Publish a sealed artifact before the assisted attempt settles
   action propose --file COMMAND.json
@@ -2885,6 +2942,7 @@ Global: --project DIR  --json  --format text|json|csv
   capacity show | capacity set --capacity N --reason TEXT
                                    How many attempts run at once here; a workflow declares its own and the smaller governs
   command receipt --id COMMAND_ID   Inspect a lost response without re-running
+  artifact attachments --run RUN_ID
   artifact import --file FILE [--type json|blob] [--schema-ref REF.json]
   artifact inspect --ref REF.json
   artifact export --ref REF.json --output FILE
@@ -2892,6 +2950,7 @@ Global: --project DIR  --json  --format text|json|csv
     [--external-identity TEXT] [--external-version TEXT] [--external-scope TEXT]
                                    Returns a SourceSnapshot artifact; external metadata is unverified
   task prepare --input TASK.json  Validates TaskInput/1, seals it as a SourceSnapshot and writes a RunBrief
+  step attach --file COMMAND.json
   step publish --file COMMAND.json | step status   (inside an admitted step)
   telemetry catalog | telemetry query --file QUERY.json
 

@@ -221,6 +221,21 @@ func (e *Engine) PreviewCleanup(ctx context.Context, selected string) (CleanupPl
 	if err = e.Store.VisitRetentionRoots(ctx, plan.Runs, func(data []byte) error { markRetention(data, marked); return ctx.Err() }); err != nil {
 		return plan, err
 	}
+	for id, run := range runs {
+		if _, deleting := plan.Runs[id]; deleting {
+			continue
+		}
+		index, err := e.readAttachments(ctx, run)
+		if err != nil {
+			return plan, err
+		}
+		for _, row := range index.Attach {
+			marked[row.Parent.Digest] = true
+			if row.Ref != nil {
+				marked[row.Ref.Digest] = true
+			}
+		}
+	}
 	defs, _, err := e.Inventory()
 	if err != nil {
 		return plan, err

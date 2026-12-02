@@ -10,6 +10,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "test" / "e2e"))
+from fixture_environment import scratch_root
 
 
 HERE = Path(__file__).resolve().parent
@@ -343,5 +347,5 @@ if __name__ == "__main__":
         destination.mkdir()
         run_example(args.binary, destination, args.decline)
     else:
-        with tempfile.TemporaryDirectory(prefix="prifly-epic-mr-") as directory:
+        with tempfile.TemporaryDirectory(prefix="prifly-epic-mr-", dir=scratch_root()) as directory:
             run_example(args.binary, Path(directory), args.decline)

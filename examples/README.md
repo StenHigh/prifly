@@ -74,6 +74,7 @@
 | `schedule` | `schedule` у ожидания; отдельной публичной команды schedule в этой сборке нет | workflow |
 | `live_guards` | объявляется при создании Run, не в графе | — |
 | `reported_cost` | `reported_costs` в отчёте хоста | — |
+| `artifact_attachments` | [Ссылки и вложения агента](authoring/step-authoring-reference.yaml) | Любой порт шага, контракт вложений /1 |
 | `artifact_publication` | `hooks.<имя>.artifact` с `cardinality` | step |
 | `artifact_publication_checks` | `content_check_refs` у artifact-хука | step |
 | `artifact_close` | `cardinality: keyed_many` и закрытие хука | step |
