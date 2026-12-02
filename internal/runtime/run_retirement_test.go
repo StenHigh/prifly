@@ -163,27 +163,43 @@ func TestRetirementKeepsScheduleFiringAcrossCutover(t *testing.T) {
 	if err != nil || len(fired) < 2 {
 		t.Fatal(fired, err)
 	}
-	finished, pending := fired[0].RunID, fired[len(fired)-1].RunID
+	finished := fired[0].RunID
 	for _, decision := range fired {
 		if err := e.Drive(ctx, decision.RunID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// Restore the ledger state left by a crash after Start and before confirmation.
+	// Stop between the next slot's Start and its ledger confirmation.
 	record, version, err := e.readSchedules(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	entry := record.entry(schedule.ID)
-	entry.Slots[len(entry.Slots)-1].Disposition = "firing"
-	data, err := canonicalState(record)
+	watermark, err := time.Parse(time.RFC3339Nano, entry.DecidedThrough)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := local.AuthorityCommand{ID: "command:fixture-unconfirmed", Actor: e.owner, Key: AuthoritySchedulesKey, Payload: data, ExpectedVersion: &version}
-	if _, err = e.Store.ApplyAuthority(ctx, cmd, func(local.AuthoritySnapshot) (local.AuthorityChange, error) {
-		return local.AuthorityChange{Data: data}, nil
-	}); err != nil {
+	calendar, inputs, err := e.scheduleDocuments(schedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	due, err := dueSlots(schedule, calendar, watermark, watermark.Add(24*time.Hour))
+	if err != nil || len(due) == 0 {
+		t.Fatal(due, err)
+	}
+	next := due[0]
+	slot := SlotDecision{SlotID: slotID(schedule.ID, next.localTime, next.fold), LocalTime: next.localTime,
+		InstantUTC: next.instant.Format(time.RFC3339Nano), Fold: next.fold, Disposition: "firing", Decided: e.clock.now()}
+	slot.CommandID = scheduleCommandID(schedule.ID, slot.SlotID)
+	slot.RunID = startRunID(e.owner, slot.CommandID)
+	if err = e.recordSlotDecision(ctx, version, schedule.ID, slot, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.startSlotRun(ctx, schedule, inputs, slot.CommandID); err != nil {
+		t.Fatal(err)
+	}
+	pending := slot.RunID
+	if err = e.Drive(ctx, pending); err != nil {
 		t.Fatal(err)
 	}
 	closeAsPrestableFixture(t, e)
