@@ -57,9 +57,9 @@ func TestProjectRunnerUpdateReplacesEveryReleasedRunner(t *testing.T) {
 func TestProjectRunnerTextIsPinned(t *testing.T) {
 	t.Parallel()
 	pinned := map[string]string{
-		"codex-cli":   "sha256:5826a7e293cd060c587bba32caf236ae0f8e3fc1ad1e36bdee546e8142ba59fc",
-		"codex-app":   "sha256:d37203aefd0b6e49e1aef186d62ec982ba9242accd0710348a2260890a4f871c",
-		"claude-code": "sha256:e8424590b6eab877690bf6a1ac5066b30cbf54e054f66d0b511d9fb17df9088c",
+		"codex-cli":   "sha256:1e70f903878c33035f0596019ce615f87f5a2853f440d40eeeaea6b03638a50a",
+		"codex-app":   "sha256:611611b4c2a0dbbeebc3d955e4e1e8fa1210d117d0f3cf88427d986597ce74d7",
+		"claude-code": "sha256:3067d0e898d7e6a1b13da1a8fc09e50354e461f0a2eb90672c37aaca6affd12c",
 	}
 	for _, host := range projectHosts {
 		sum := sha256.Sum256([]byte(projectRunnerSkill(host)))
@@ -110,6 +110,7 @@ func TestProjectFrozenRunnerTextIsPinned(t *testing.T) {
 			"sha256:b942c81525e653b2a7b85f42c34ec039e92e651a7a673f8d622a1dabb306cb40",
 			"sha256:0afdfb48ffb9e231f1c4aacfb53a632489d2697542e5318bbabef30c0892e462",
 			"sha256:8b41697a12e26ab9c39e38296f834614ecccffa39c09da0e01a6cdafc5ad9a4a",
+			"sha256:5826a7e293cd060c587bba32caf236ae0f8e3fc1ad1e36bdee546e8142ba59fc",
 		},
 		"codex-app": {
 			"sha256:0fecbf3f6b3b67b2347896025b6f0e28f64d7cf6002b5151790bcb8352623376",
@@ -145,6 +146,7 @@ func TestProjectFrozenRunnerTextIsPinned(t *testing.T) {
 			"sha256:fabafe11d5f47ecdc105f0a2139cbc4c2a7ae704f69e442bdcee89eae538b6e7",
 			"sha256:4c6ea6c8d7482f615b9cf7b5a21adb0406298b92d2cd95193beeb21cebc86cd6",
 			"sha256:9672d71bcd812d99204d5be1ba182e0d8d31c01d5d8d1146067900060ce6c9b7",
+			"sha256:d37203aefd0b6e49e1aef186d62ec982ba9242accd0710348a2260890a4f871c",
 		},
 		"claude-code": {
 			"sha256:416af8429794e5adef4b7180427c3b74b517404b44f36be226f752aa0f61196d",
@@ -180,6 +182,7 @@ func TestProjectFrozenRunnerTextIsPinned(t *testing.T) {
 			"sha256:6c3ed9ed2f3c0fb90096a1794ace5d919d3d37edfda195dd9f45ef3af840edda",
 			"sha256:a4cd849229d04be1d98c3bf121f970e2065c0de1a7821f9318846afea5af25f5",
 			"sha256:a1fc77989fb2b9630da894461decb992e8026ebbc501e505291c1b4c5c5200f2",
+			"sha256:e8424590b6eab877690bf6a1ac5066b30cbf54e054f66d0b511d9fb17df9088c",
 		},
 	}
 	for _, host := range projectHosts {

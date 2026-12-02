@@ -37,13 +37,15 @@ func validateAuthorityMutations(command Command) error {
 	return nil
 }
 
-func prepareAuthorityWrites(ctx context.Context, conn *sql.Conn, mutations []AuthorityMutation) ([]authorityWrite, error) {
+func prepareAuthorityWrites(ctx context.Context, conn *sql.Conn, mutations []AuthorityMutation, nextRunVersion, nextEventSeq int64) ([]authorityWrite, error) {
 	writes := make([]authorityWrite, 0, len(mutations))
 	for _, mutation := range mutations {
 		snapshot, err := loadAuthoritySnapshot(ctx, conn, mutation.Key)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
+		snapshot.NextRunVersion = nextRunVersion
+		snapshot.NextEventSeq = nextEventSeq
 		data, err := applyControlMutation(mutation.Transform, snapshot)
 		if err != nil {
 			return nil, err

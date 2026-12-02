@@ -105,6 +105,7 @@ def check(args, generator):
 		("execution-bindings", ["--execution-bindings"], ("schemas/core/execution-bindings.schema.json",)),
 		("execution-bindings-v2", ["--execution-bindings-v2"], ("schemas/core/execution-bindings-v2.schema.json",)),
 		("execution-bindings-v3", ["--execution-bindings-v3"], ("schemas/core/execution-bindings-v3.schema.json",)),
+        ("artifact-attachments", ["--artifact-attachments"], ("schemas/core/attachments.schema.json",)),
 		("program-progress", ["--program-progress"], ("schemas/core/program-progress.schema.json",)),
 		("run-decisions", ["--run-decisions"], ("internal/runtime/run-decisions.schema.json", "schemas/core/run-decisions.schema.json")),
         ("step-definition-v3", ["--step-definition-v3"], ("schemas/core/step-definition-v3.schema.json",)),

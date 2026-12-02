@@ -652,6 +652,7 @@ var documentContracts = []struct {
 	{"execution-bindings-v3", "generate execution bindings contract with opened output and an output limit", func() ([]byte, error) {
 		return prifly.PublicSchema("ExecutionBindingsV3")
 	}},
+	{"artifact-attachments", "generate the attachment command and Run read contracts", func() ([]byte, error) { return prifly.PublicSchema("AttachmentCommand") }},
 	{"program-progress", "generate program progress report and read contract", func() ([]byte, error) { return prifly.PublicSchema("ProgramProgress") }},
 	{"publication-source", "generate once artifact publication source author contract", func() ([]byte, error) { return flow.PublicationSourceSchema() }},
 	{"publication-source-v2", "generate each-publication source author contract", func() ([]byte, error) { return flow.PublicationSourceSchemaV2() }},

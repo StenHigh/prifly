@@ -5,6 +5,18 @@ import "strings"
 // Historical templates remain frozen in project.go. This entry point loads
 // only the shared host protocol; uncommon procedures live in delivered pages.
 func projectRunnerSkill(host projectHost) string {
+	return strings.Replace(projectRunnerSkillBeforeAttachments(host), "## Local handbook", projectRunnerAttachmentInstructions+"## Local handbook", 1)
+}
+
+const projectRunnerAttachmentInstructions = `When work produces a screenshot, recording, report or URL for an artifact,
+use session attach --file COMMAND.json before submitting. See the attachment
+command in references/manual/artifacts.md. Copy a local file into the handed
+attempt workspace and name its relative path. Use the exact input ref or the
+declared output port. The task text need not contain a link.
+
+`
+
+func projectRunnerSkillBeforeAttachments(host projectHost) string {
 	const nextRule = "Never send a raw native question"
 	return strings.Replace(projectRunnerSkillBeforeOwnerAttempts(host), nextRule, projectRunnerOwnerAttemptInstructions+nextRule, 1)
 }

@@ -6,6 +6,12 @@
 # describe this step; the compiler inserts the documented safe defaults before
 # it seals StepDefinition v6 or v7. This file is intentionally verbose, not a ready
 # executable package: replace the illustrative exact refs with real definitions.
+# All step contracts (from /1) can use artifact_attachments when the engine lists it.
+# The read contract artifact-attachments/1 exposes attach[] beside the parent bytes.
+# An agent sends an AttachmentCommand through session attach, or step attach inside
+# a managed program. Use "parent": <exact input ref> or "output_port": "report".
+# Attach one "path": "captures/review.html", "url": "https://example.org/review",
+# or "artifact": <accessible ref> per command. See ../operations/artifacts.md.
 # Managed steps keep prifly-step/1 and their executor configuration limits.
 # A program step declares nothing to report its progress: the program may
 # write program-progress/1 lines to fd 4 (PRIFLY_PROGRESS_FD), e.g.

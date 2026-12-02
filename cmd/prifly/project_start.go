@@ -1173,7 +1173,14 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		// never became a Run, and the next start was refused by it.
 		return cleanupStart(err)
 	}
-	startOptions := prifly.StartOptions{LaunchSchemaMigration: savedMigration, SchemaMigrationID: *schemaMigration, CommandID: *command, ProjectTitle: profile.Title, WorkflowFile: workflowPath, Brief: briefBytes, Inputs: inputPaths, InputRefs: refs, WorkspaceMode: *workspace}
+	startOptions := prifly.StartOptions{AttachmentRoot: root, LaunchSchemaMigration: savedMigration, SchemaMigrationID: *schemaMigration, CommandID: *command, ProjectTitle: profile.Title, WorkflowFile: workflowPath, Brief: briefBytes, Inputs: inputPaths, InputRefs: refs, WorkspaceMode: *workspace}
+	startOptions.AttachmentSources = make(map[string]string, len(inputPaths)+1)
+	for port, path := range inputPaths {
+		startOptions.AttachmentSources[port] = path
+	}
+	if *brief != "" {
+		startOptions.AttachmentSources["$brief"] = projectRequestFile(root, *brief)
+	}
 	startOptions.WorkspaceClaim = claim
 	startOptions.QueueTask = queueBinding
 	startOptions.EpicTask = epicBinding

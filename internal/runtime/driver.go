@@ -710,6 +710,10 @@ func (e *Engine) admit(ctx context.Context, r Run, v local.ReadView, p *flow.Pla
 		pin, claimMutation = &claimBinding.Pin, claimBinding.mutate
 		ownershipCut = claimBinding.ReadCut
 	}
+	inputWrites, err := e.captureInputAttachments(ctx, r, attemptID, workspace, handoff, manifest)
+	if err != nil {
+		return err
+	}
 	_, err = e.applyWithReadCut(ctx, ownershipCut, pin, pins, nil, claimMutation, nil, e.owner, commandID, r.ID, "attempt.admitted", map[string]any{"attempt_id": attemptID, "envelope_digest": rawDigest(envelopeBytes), "reservation_id": reservationID}, &v.Snapshot.Version, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		if blocked != nil {
 			return local.Change{}, blocked
@@ -783,7 +787,7 @@ func (e *Engine) admit(ctx context.Context, r Run, v local.ReadView, p *flow.Pla
 			change.Events = []local.EventInput{{Type: "attempt.admitted", Version: 1, Data: data}}
 		}
 		return change, nil
-	})
+	}, inputWrites...)
 	if err == nil {
 		treeAdmitted = true
 	}
@@ -1726,6 +1730,7 @@ func (e *Engine) settleWith(ctx context.Context, runID, attemptID string, eviden
 	p, planErr := r.planFor(activation.InvocationID)
 	var accepted *Result
 	var pending *PendingAcceptance
+	var outputWrites []local.AuthorityMutation
 	failure := evidence.Failure
 	detail := ""
 	outcome := evidence.Outcome
@@ -1800,6 +1805,12 @@ func (e *Engine) settleWith(ctx context.Context, runID, attemptID string, eviden
 			}
 		}
 	}
+	if accepted != nil || pending != nil {
+		outputWrites, err = e.captureOutputAttachments(ctx, r, a, pending)
+		if err != nil {
+			return err
+		}
+	}
 	// The transform checks the current owning attempt. Concurrent stops and
 	// publications are new facts, not stale run-CAS failures that kill a worker.
 	commandID := evidence.CommandID
@@ -1807,7 +1818,7 @@ func (e *Engine) settleWith(ctx context.Context, runID, attemptID string, eviden
 	if outcome != nil {
 		payload["outcome"] = *outcome
 	}
-	_, err = e.apply(ctx, evidence.Actor, commandID, runID, "attempt.settled", payload, nil, local.CommandGuarded, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
+	_, err = e.applyWithReadCut(ctx, nil, nil, nil, nil, nil, nil, evidence.Actor, commandID, runID, "attempt.settled", payload, nil, local.CommandGuarded, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		current := r.Attempts[attemptID]
 		if current == nil || current.Settled != nil || !slices.Contains(r.Active, attemptID) {
 			return local.Change{}, local.Reject("stale_attempt", "result belongs to another or settled attempt")
@@ -1955,7 +1966,7 @@ func (e *Engine) settleWith(ctx context.Context, runID, attemptID string, eviden
 			}
 		}
 		return change, nil
-	})
+	}, outputWrites...)
 	return err
 }
 

@@ -1,0 +1,28 @@
+authoring: prifly-workflow/1
+id: example:workflow/guarded
+version: 1.0.0
+policy_ref: "{{policy}}"
+limits: {max_step_instances: 2, max_control_transitions: 8}
+entry: prepare
+stages:
+  prepare:
+    kind: step
+    step_ref: "{{step_prepare}}"
+    on: {pass: choose, fail: stop, needs_revision: stop, no_work: stop}
+    impossible_verdicts: [blocked]
+  choose:
+    kind: choice
+    selection: exclusive
+    branches:
+      - id: allowed
+        predicate: {op: eq, left: $decisions.prepare.allow, right: true}
+        next: perform
+    default: stop
+    on_unknown: stop
+  perform:
+    kind: step
+    step_ref: "{{step_perform}}"
+    on: {pass: done, fail: stop, needs_revision: stop, no_work: stop}
+    impossible_verdicts: [blocked]
+  done: {kind: finish, outcome: succeeded}
+  stop: {kind: finish, outcome: rejected}

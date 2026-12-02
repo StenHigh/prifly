@@ -9,11 +9,11 @@ import (
 	"github.com/stenhigh/prifly/internal/local"
 )
 
-func (e *Engine) prepareArtifactPublicationChecks(ctx context.Context, command PublishCommand, loaded Run, attempt *Attempt, activation *Activation, hook flow.Hook, itemKey string, artifact Artifact, current publicationPublisherCurrent, receipt publicationPublisherReceipt) (local.ApplyResult, error) {
+func (e *Engine) prepareArtifactPublicationChecks(ctx context.Context, command PublishCommand, loaded Run, attempt *Attempt, activation *Activation, hook flow.Hook, itemKey string, artifact Artifact, current publicationPublisherCurrent, receipt publicationPublisherReceipt, writes ...local.AuthorityMutation) (local.ApplyResult, error) {
 	if !isPublicationChecksState(loaded.SchemaVersion) {
 		return local.ApplyResult{}, local.Reject("unsupported_artifact_checks", "this Run does not carry the publication check contract")
 	}
-	_, err := e.apply(ctx, "publisher:"+attempt.ID, derivedID("command", command.CommandID, "publication-check"), command.RunID, "artifact.publication_prepared", map[string]any{"command_id": command.CommandID, "artifact_ref": artifact.Ref()}, nil, local.CommandGuarded, func(run *Run, _ local.Snapshot, observed Observation) (local.Change, error) {
+	_, err := e.applyWithReadCut(ctx, nil, nil, nil, nil, nil, nil, "publisher:"+attempt.ID, derivedID("command", command.CommandID, "publication-check"), command.RunID, "artifact.publication_prepared", map[string]any{"command_id": command.CommandID, "artifact_ref": artifact.Ref()}, nil, local.CommandGuarded, func(run *Run, _ local.Snapshot, observed Observation) (local.Change, error) {
 		publisher, currentActivation, err := current(run, observed)
 		if err != nil {
 			return local.Change{}, err
@@ -34,7 +34,7 @@ func (e *Engine) prepareArtifactPublicationChecks(ctx context.Context, command P
 		}
 		run.PendingArtifactPublication = pending
 		return local.Change{RequireStorageBudget: true}, nil
-	})
+	}, writes...)
 	if err != nil {
 		return receipt(local.ApplyResult{}, err)
 	}

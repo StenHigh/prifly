@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -430,12 +432,45 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 	// Debugging a step means reading what it was actually given and what it
 	// actually returned, not a summary of either. The bytes are already sealed
 	// and addressed, so this hands back exactly the recorded artifact.
-	scoped("/api/artifact", func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
+	scoped("/api/attachments", func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			http.Error(w, "id required", 400)
+			return
+		}
+		cut, ok := monitorHistoryCursor(w, r, "cut", -1)
+		if !ok {
+			return
+		}
+		index, err := engine.AttachmentsAt(r.Context(), id, cut)
+		write(w, index, err)
+	})
+	serveArtifact := func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
 		revision, _ := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64)
 		ref := prifly.ArtifactRef{ArtifactID: r.URL.Query().Get("artifact_id"), Revision: revision, Digest: r.URL.Query().Get("digest")}
 		if ref.ArtifactID == "" || ref.Revision < 1 || ref.Digest == "" {
 			http.Error(w, "artifact_id, revision and digest required", http.StatusBadRequest)
 			return
+		}
+		if r.URL.Path == "/api/attachment" {
+			id := r.URL.Query().Get("id")
+			if id == "" {
+				http.Error(w, "id required", http.StatusBadRequest)
+				return
+			}
+			cut, ok := monitorHistoryCursor(w, r, "cut", -1)
+			if !ok {
+				return
+			}
+			index, err := engine.AttachmentsAt(r.Context(), id, cut)
+			if err != nil {
+				write(w, nil, err)
+				return
+			}
+			if !slices.ContainsFunc(index.Attach, func(row prifly.Attachment) bool { return row.Ref != nil && *row.Ref == ref }) {
+				http.NotFound(w, r)
+				return
+			}
 		}
 		artifact, data, err := engine.Artifact(ref)
 		if err != nil {
@@ -444,6 +479,18 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 		}
 		if r.URL.Query().Get("inline") == "1" {
 			writeMonitorInlineImage(w, data)
+			return
+		}
+		if r.URL.Query().Get("preview") == "1" {
+			switch artifact.MediaType {
+			case "image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm":
+				w.Header().Set("Content-Type", artifact.MediaType)
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+			default:
+				http.Error(w, "no inline preview", http.StatusUnsupportedMediaType)
+			}
 			return
 		}
 		if r.URL.Query().Get("download") == "1" {
@@ -460,7 +507,9 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 			body, truncated = string(data[:monitorArtifactLimit]), true
 		}
 		write(w, map[string]any{"artifact": artifact, "bytes": len(data), "truncated": truncated, "content": body}, nil)
-	})
+	}
+	scoped("/api/artifact", serveArtifact)
+	scoped("/api/attachment", serveArtifact)
 	registerMonitorEpics(mux, catalog, scoped, write)
 	scoped("/api/tasks", func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
 		id := r.URL.Query().Get("id")
@@ -531,7 +580,7 @@ func monitorHost(listen string) func(http.Handler) http.Handler {
 			case "/epics":
 				documentPolicy += "; frame-src 'self'"
 			}
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; "+documentPolicy+"; base-uri 'none'")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; manifest-src 'self'; worker-src 'self'; "+documentPolicy+"; base-uri 'none'")
 			next.ServeHTTP(w, r)
 		})
 	}
