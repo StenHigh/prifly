@@ -43,11 +43,15 @@ func TestRetiredRunCLIAndCachedMonitorLinks(t *testing.T) {
 	light := newLightService(catalog, lightOptions{FullURL: "https://full.example/", BasePath: "/light/"})
 	light.refresh(ctx)
 	source := monitorSourceID(root)
+	reviewQuery := url.Values{"source": {source}, "run": {id}}
+	expiredCursor := lightPageMeta(&lightGeneration{ID: "expired"}, reviewQuery, 0, 10, 11, true).NextCursor
 	requests := []string{
-		"/light/api/light/reviews?" + url.Values{"source": {source}, "run": {id}}.Encode(),
+		"/light/api/light/reviews?" + reviewQuery.Encode(),
 		"/light/api/light/task?" + url.Values{"source": {source}, "key": {"run:" + id}}.Encode(),
 		"/light/api/light/report?" + url.Values{"source": {source}, "run": {id}, "review": {"old"}}.Encode(),
 	}
+	reviewQuery.Set("cursor", *expiredCursor)
+	requests = append(requests, "/light/api/light/reviews?"+reviewQuery.Encode())
 
 	code, out, stderr := runCLI(t, "--project", root, "storage", "runs", "preview")
 	var review prifly.RunRetirementReview
@@ -74,9 +78,10 @@ func TestRetiredRunCLIAndCachedMonitorLinks(t *testing.T) {
 		assertRetired(response.Code, response.Body.String(), http.StatusGone)
 	}
 	handler := monitorMux(catalog)
-	for _, path := range []string{"/api/run", "/api/history", "/api/attachments"} {
+	for _, path := range []string{"/api/run", "/api/history", "/api/history-events", "/api/attachments"} {
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest("GET", path+"?"+url.Values{"source": {source}, "id": {id}}.Encode(), nil))
+		query := url.Values{"source": {source}, "id": {id}, "through": {"1"}}
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", path+"?"+query.Encode(), nil))
 		assertRetired(rec.Code, rec.Body.String(), http.StatusGone)
 	}
 }

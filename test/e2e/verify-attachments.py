@@ -94,6 +94,8 @@ def read(*args):
 if prestable:
     old_id = cli("project", "start", "--launch", "csv", "--input", "csv=documents/rows.csv",
                  "--allow-execution", executable=prestable)["run_id"]
+    old_run = read("run", "status", old_id)["run"]
+    assert old_run["outcome"] == "succeeded", old_run["diagnostics"]
     old_index = read("artifact", "attachments", "--run", old_id)
     shared = next(row["ref"] for row in old_index["attach"] if row.get("target") == "design.md")
     preview = read("storage", "runs", "preview")

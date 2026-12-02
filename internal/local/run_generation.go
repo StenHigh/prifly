@@ -111,7 +111,11 @@ func (s *Store) CheckRunRetired(ctx context.Context, id string) error {
 		return err
 	}
 	defer rollbackClose(conn)
-	err = missingRun(ctx, conn, id)
+	return checkRunRetired(ctx, conn, id)
+}
+
+func checkRunRetired(ctx context.Context, conn *sql.Conn, id string) error {
+	err := missingRun(ctx, conn, id)
 	if err == ErrNotFound {
 		return nil
 	}

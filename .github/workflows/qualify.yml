@@ -88,7 +88,7 @@ jobs:
           gcc --version | head -1
       - name: End-to-end checks
         run: make e2e GO="$(go env GOROOT)/bin/go"
-      - name: Check out the last Core without Run generations
+      - name: Check out the attachment baseline before Run generations
         uses: actions/checkout@v4
         with:
           ref: 64cca448872c145c8a535c3f229dd26f146d6136

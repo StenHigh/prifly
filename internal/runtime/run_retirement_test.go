@@ -6,9 +6,26 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stenhigh/prifly/internal/local"
 )
+
+func closeAsPrestableFixture(t *testing.T, e *Engine) {
+	t.Helper()
+	path := filepath.Join(e.Root, e.Config.Configuration.StateRoot, "state.sqlite3")
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("DROP TABLE prestable_runs; PRAGMA application_id=1347569228"); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestGenerationReviewKeepsCurrentRunsAndSharedBytes(t *testing.T) {
 	t.Parallel()
@@ -26,20 +43,14 @@ func TestGenerationReviewKeepsCurrentRunsAndSharedBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, e.Config.Configuration.StateRoot, "state.sqlite3")
-	if err = e.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite3", path)
+	pendingOptions := options
+	pendingOptions.CommandID = "command:legacy-pending"
+	pending, err := e.Start(ctx, pendingOptions)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("DROP TABLE prestable_runs; PRAGMA application_id=1347569228"); err != nil {
-		t.Fatal(err)
-	}
-	if err = db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	pendingID := pending.Receipt.RunID
+	closeAsPrestableFixture(t, e)
 	writer, err := Open(root, false)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +63,7 @@ func TestGenerationReviewKeepsCurrentRunsAndSharedBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	ready, err := writer.PreviewRunRetirement(ctx)
-	if err != nil || ready.Runs[id] == 0 || ready.HistoryBytes == 0 {
+	if err != nil || ready.Runs[id] == 0 || ready.Protected[pendingID] == "" || ready.HistoryBytes == 0 {
 		t.Fatal(ready, err)
 	}
 	if err = validatePublic(t, "RunRetirementReview", ready); err != nil {
@@ -104,7 +115,7 @@ func TestGenerationReviewKeepsCurrentRunsAndSharedBytes(t *testing.T) {
 		t.Fatal("fixture must create the same state format across generations")
 	}
 	preview, err := m.PreviewRunRetirement(ctx)
-	if err != nil || preview.Generation != 1 || len(preview.Runs)+len(preview.Protected) != 0 {
+	if err != nil || preview.Generation != 1 || len(preview.Runs) != 0 || len(preview.Protected) != 1 || preview.Protected[pendingID] == "" {
 		t.Fatal(preview, err)
 	}
 	if err = m.Close(); err != nil {
@@ -115,6 +126,13 @@ func TestGenerationReviewKeepsCurrentRunsAndSharedBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
+	if err = reopened.Drive(ctx, pendingID); err != nil {
+		t.Fatal(err)
+	}
+	preview, err = reopened.PreviewRunRetirement(ctx)
+	if err != nil || len(preview.Runs) != 1 || preview.Runs[pendingID] == 0 {
+		t.Fatal(preview, err)
+	}
 	duplicate, err := reopened.Start(ctx, options)
 	if err != nil || !duplicate.Duplicate || duplicate.Receipt.Cut != start.Receipt.Cut {
 		t.Fatal(duplicate, err)
@@ -133,6 +151,60 @@ func TestGenerationReviewKeepsCurrentRunsAndSharedBytes(t *testing.T) {
 	}
 	if err = reopened.Drive(ctx, current.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRetirementKeepsScheduleFiringAcrossCutover(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e, schedule := createdSchedule(t, []string{"09:00", "21:00"}, nil)
+	backdateSchedule(t, e, schedule.ID, time.Now().Add(-72*time.Hour))
+	fired, err := e.FireDueSlots(ctx, schedule.ID)
+	if err != nil || len(fired) < 2 {
+		t.Fatal(fired, err)
+	}
+	finished, pending := fired[0].RunID, fired[len(fired)-1].RunID
+	for _, decision := range fired {
+		if err := e.Drive(ctx, decision.RunID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Restore the ledger state left by a crash after Start and before confirmation.
+	record, version, err := e.readSchedules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := record.entry(schedule.ID)
+	entry.Slots[len(entry.Slots)-1].Disposition = "firing"
+	data, err := canonicalState(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := local.AuthorityCommand{ID: "command:fixture-unconfirmed", Actor: e.owner, Key: AuthoritySchedulesKey, Payload: data, ExpectedVersion: &version}
+	if _, err = e.Store.ApplyAuthority(ctx, cmd, func(local.AuthoritySnapshot) (local.AuthorityChange, error) {
+		return local.AuthorityChange{Data: data}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	closeAsPrestableFixture(t, e)
+	maintenance, err := OpenMonitorMaintenance(e.Root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer maintenance.Close()
+	review, err := maintenance.PreviewRunRetirement(ctx)
+	if err != nil || review.Runs[finished] == 0 || review.Protected[pending] == "" {
+		t.Fatal(review, err)
+	}
+	if _, err = maintenance.RetireRuns(ctx, review.ReviewDigest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = maintenance.View(ctx, finished); !errors.Is(err, local.ErrRunRetired) {
+		t.Fatal(err)
+	}
+	decisions, err := maintenance.FireDueSlots(ctx, schedule.ID)
+	if err != nil || len(decisions) == 0 || decisions[0].RunID != pending || decisions[0].Disposition != "fired" {
+		t.Fatal(decisions, err)
 	}
 }
 

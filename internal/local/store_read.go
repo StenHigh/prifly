@@ -259,7 +259,15 @@ FROM events e WHERE e.run_id=? AND e.seq<=? ORDER BY e.seq DESC LIMIT ?`, id, th
 		}
 		events = append(events, event)
 	}
-	return events, false, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	if len(events) == 0 {
+		if err := checkRunRetired(ctx, conn, id); err != nil {
+			return nil, false, err
+		}
+	}
+	return events, false, nil
 }
 
 // RevisionPage enumerates metadata without the full-snapshot telemetry ceiling.

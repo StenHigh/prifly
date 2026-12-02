@@ -410,7 +410,7 @@ func (e *Engine) liveScheduleRuns(ctx context.Context, entry ScheduleEntry) (map
 			continue
 		}
 		r, _, err := e.load(ctx, decision.RunID)
-		if errors.Is(err, local.ErrNotFound) {
+		if errors.Is(err, local.ErrNotFound) || (decision.Disposition == "fired" && errors.Is(err, local.ErrRunRetired)) {
 			continue
 		}
 		if err != nil {

@@ -53,6 +53,17 @@ func (e *Engine) protectRetainedRuns(ctx context.Context, plan *CleanupPlan) err
 	for id := range waiters {
 		protect(id, "Run ожидает слот исполнения")
 	}
+	schedules, _, err := e.readSchedules(ctx)
+	if err != nil {
+		return err
+	}
+	for _, entry := range schedules.Schedules {
+		for _, slot := range entry.Slots {
+			if slot.Disposition == "firing" {
+				protect(slot.RunID, "Расписание ожидает подтверждения запуска")
+			}
+		}
+	}
 	after := ""
 	for {
 		more, err := e.Store.VisitEpicStates(ctx, after, 100, func(state local.AuthoritySnapshot) error {

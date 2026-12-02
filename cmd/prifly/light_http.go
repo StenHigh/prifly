@@ -59,19 +59,27 @@ func (s *lightService) handler() http.Handler {
 	})
 }
 func (s *lightService) scoped(w http.ResponseWriter, r *http.Request, limit int) (*lightGeneration, lightSourceSnapshot, int, bool) {
+	query := r.URL.Query()
+	runID := query.Get("run")
+	if key := query.Get("key"); strings.HasSuffix(r.URL.Path, "/task") && strings.HasPrefix(key, "run:") {
+		runID = strings.TrimPrefix(key, "run:")
+	}
 	g, start, err := s.page(r, limit)
 	if err != nil {
+		if source, ok := s.current().Sources[query.Get("source")]; ok && runID != "" {
+			problem, _ := prifly.ProblemFor(s.sourceAccess(r.Context(), source.Info, runID))
+			if problem.Code == "run_retired" {
+				lightProblem(w, http.StatusGone, problem.Code, problem.Message)
+				return nil, source, 0, false
+			}
+		}
 		lightProblem(w, 409, "light_page_expired", err.Error())
 		return nil, lightSourceSnapshot{}, 0, false
 	}
-	source, ok := g.Sources[r.URL.Query().Get("source")]
+	source, ok := g.Sources[query.Get("source")]
 	if !ok {
 		lightProblem(w, 404, "light_source_missing", "unknown registered source")
 		return nil, source, 0, false
-	}
-	runID := r.URL.Query().Get("run")
-	if key := r.URL.Query().Get("key"); strings.HasSuffix(r.URL.Path, "/task") && strings.HasPrefix(key, "run:") {
-		runID = strings.TrimPrefix(key, "run:")
 	}
 	if err := s.sourceAccess(r.Context(), source.Info, runID); err != nil {
 		problem, _ := prifly.ProblemFor(err)

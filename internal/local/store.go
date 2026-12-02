@@ -61,7 +61,7 @@ var (
 	// errQueueFull is internal: it is turned into a recorded rejection rather
 	// than returned to a caller, so a full queue is a decision, not a failure.
 	errQueueFull        = errors.New("admission queue is full")
-	ErrRunRetired       = errors.New("Run history was retired by the authority owner")
+	ErrRunRetired       = errors.New("run history was retired by the authority owner")
 	ErrNotFound         = errors.New("record not found")
 	ErrReadOnly         = errors.New("store is read-only")
 	ErrRecoveryRequired = errors.New("authority directory changed; read-only recovery required")
