@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -16,26 +17,28 @@ const MonitorMaxRuns = 200
 // RunSummary is the compact local monitor projection. Recorded fields retain
 // their meaning; Board derives presentation categories from one authority cut.
 type RunSummary struct {
-	Branch          *MonitorBranchFacts `json:"branch_facts,omitempty"`
-	Board           *MonitorBoard       `json:"board,omitempty"`
-	Subject         string              `json:"subject"`
-	ProjectTitle    string              `json:"project_title,omitempty"`
-	ForkSourceRunID string              `json:"fork_source_run_id,omitempty"`
-	ForkReason      string              `json:"fork_reason,omitempty"`
-	Executors       []string            `json:"executors"`
-	SchemaVersion   string              `json:"schema_version"`
-	ID              string              `json:"run_id"`
-	WorkflowID      string              `json:"workflow_id"`
-	Profile         string              `json:"profile"`
-	Status          string              `json:"status"`
-	Outcome         *string             `json:"outcome"`
-	Created         string              `json:"created"`
-	LastObserved    string              `json:"last_observed"`
-	Steps           int                 `json:"step_instances"`
-	Attempts        int                 `json:"attempts"`
-	Invocations     int                 `json:"invocations"`
-	Active          int                 `json:"active_attempts"`
-	AwaitingHosts   int                 `json:"awaiting_hosts"`
+	StagePosition   *MonitorStagePosition `json:"stage_position,omitempty"`
+	ParentStages    []string              `json:"parent_stages,omitempty"`
+	Branch          *MonitorBranchFacts   `json:"branch_facts,omitempty"`
+	Board           *MonitorBoard         `json:"board,omitempty"`
+	Subject         string                `json:"subject"`
+	ProjectTitle    string                `json:"project_title,omitempty"`
+	ForkSourceRunID string                `json:"fork_source_run_id,omitempty"`
+	ForkReason      string                `json:"fork_reason,omitempty"`
+	Executors       []string              `json:"executors"`
+	SchemaVersion   string                `json:"schema_version"`
+	ID              string                `json:"run_id"`
+	WorkflowID      string                `json:"workflow_id"`
+	Profile         string                `json:"profile"`
+	Status          string                `json:"status"`
+	Outcome         *string               `json:"outcome"`
+	Created         string                `json:"created"`
+	LastObserved    string                `json:"last_observed"`
+	Steps           int                   `json:"step_instances"`
+	Attempts        int                   `json:"attempts"`
+	Invocations     int                   `json:"invocations"`
+	Active          int                   `json:"active_attempts"`
+	AwaitingHosts   int                   `json:"awaiting_hosts"`
 	// Settled counts what is already behind: with one work finishing as another
 	// starts, the momentary counters can repeat while the Run is moving.
 	SettledAttempts int   `json:"settled_attempts"`
@@ -186,7 +189,23 @@ func (e *Engine) MonitorSummary(ctx context.Context, id string) (RunSummary, err
 			break
 		}
 	}
-	return RunSummary{Branch: branch, Board: board, Subject: brief.Subject, ProjectTitle: r.ProjectTitle, ForkSourceRunID: sourceRunID, ForkReason: forkReason, Executors: executors,
+	var parentStages []string
+	if r.Fork != nil && r.Fork.SourceRunVersion > 0 {
+		parent, err := e.Store.SnapshotAtVersion(ctx, r.Fork.SourceRunID, r.Fork.SourceRunVersion)
+		if err != nil && !errors.Is(err, local.ErrNotFound) {
+			return RunSummary{}, err
+		}
+		if err == nil {
+			source, err := e.decodeSnapshot(parent)
+			if err != nil {
+				return RunSummary{}, err
+			}
+			if position := monitorStagePosition(source, nil); position != nil {
+				parentStages = position.Stages
+			}
+		}
+	}
+	return RunSummary{StagePosition: monitorStagePosition(r, board), ParentStages: parentStages, Branch: branch, Board: board, Subject: brief.Subject, ProjectTitle: r.ProjectTitle, ForkSourceRunID: sourceRunID, ForkReason: forkReason, Executors: executors,
 		SchemaVersion: r.SchemaVersion, ID: r.ID, WorkflowID: r.WorkflowRef.ID, Profile: r.Profile,
 		Status: r.Status, Outcome: r.Outcome, Created: r.Created.UTC, LastObserved: r.LastObserved.UTC,
 		Steps: len(r.Steps), Attempts: len(r.Attempts), Invocations: len(r.Invocations),

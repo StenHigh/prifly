@@ -51,6 +51,20 @@ func applyChange(t *testing.T, s *Store, cmd Command, change Change) ApplyResult
 	return r
 }
 
+func TestSnapshotAtVersionStaysPinned(t *testing.T) {
+	t.Parallel()
+	store, _ := testStore(t)
+	applyChange(t, store, storeCommand("command:first", "run:parent", 0), storeChange(`{"stage":"review"}`))
+	applyChange(t, store, storeCommand("command:second", "run:parent", 1), storeChange(`{"stage":"done"}`))
+	old, err := store.SnapshotAtVersion(context.Background(), "run:parent", 1)
+	if err != nil || old.Version != 1 || string(old.Data) != `{"stage":"review"}` {
+		t.Fatalf("historical stage: %s, %v", old.Data, err)
+	}
+	if _, err := store.SnapshotAtVersion(context.Background(), "run:parent", 3); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing version: %v", err)
+	}
+}
+
 func TestAuthorityControlStateIsAtomicAndDeduplicated(t *testing.T) {
 	t.Parallel()
 	s, _ := testStore(t)

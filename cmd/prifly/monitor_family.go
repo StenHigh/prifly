@@ -10,6 +10,7 @@ import (
 // a search within the family can find any path without fetching whole Runs.
 type monitorFamilyRow struct {
 	monitorBranchTip
+	ParentStages  []string                    `json:"parent_stages,omitempty"`
 	Parent        string                      `json:"fork_source_run_id,omitempty"`
 	ForkReason    string                      `json:"fork_reason,omitempty"`
 	Subject       string                      `json:"subject,omitempty"`
@@ -37,8 +38,8 @@ func monitorFamily(all map[string]monitorRun, matched []monitorRun, source, id s
 		key := keys[i]
 		node, run := index[key], all[key]
 		row := monitorFamilyRow{
-			monitorBranchTip: monitorBranchTip{ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved},
-			Parent:           run.ForkSourceRunID, ForkReason: run.ForkReason, Subject: run.Subject, Created: run.Created,
+			monitorBranchTip: monitorBranchTip{StagePosition: run.StagePosition, ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved},
+			ParentStages:     run.ParentStages, Parent: run.ForkSourceRunID, ForkReason: run.ForkReason, Subject: run.Subject, Created: run.Created,
 			Matched: node.matched, MissingParent: node.parent == "" && run.ForkSourceRunID != "",
 		}
 		if run.Branch != nil {

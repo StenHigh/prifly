@@ -5,7 +5,7 @@ const labels = {running:'В работе',completed:'Завершён',failed:'�
 Object.assign(labels,{host_take_not_recorded:'агент не отметил, когда взял задание (session take)',decision_request_time_not_recorded:'момент вопроса не записан в этом Run',host_work_needs_session_and_wait:'нужны время сессии и ожидание ответа',difference_of_intervals:'разность интервалов',executor_start_not_observed:'старт исполнителя не наблюдался'});
 Object.assign(labels,{needs_answer:'Нужен ответ',ready:'Подготовлен к выдаче Attempt',pending:'Attempt передан агенту',running:'Исполнение начато',future:'Может быть выполнен',skipped:'Будет пропущен',reused:'Из исходного Run',revalidated:'Перепроверен без запуска',no_work:'Нет работы'});
 const label = s => labels[s] || s;
-const badge = (s,text=label(s)) => `<span class="badge ${/^[a-z_]+$/.test(s || '') ? s : ''}">${esc(text || 'Не записано')}</span>`;
+const badge = (s,text=label(s),attributes='',marker='') => `<span class="badge ${/^[a-z_]+$/.test(s || '') ? s : ''}"${attributes}>${marker}${esc(text || 'Не записано')}</span>`;
 const runBadge = status => status==='running'?badge(status,'В работе'):badge(status);
 const parseMaybe = value => { if(typeof value !== 'string') return value; try{return JSON.parse(value);}catch{return value;} };
 const values = o => Object.values(o || {}).filter(Boolean);
@@ -348,13 +348,31 @@ function relatedTitle(run,depth) {
  const count=run.children?`${run.descendants} связанных Run · ${run.matches} совпадений в ветви`:'';
  return `<div class="run-lineage ${depth?'is-child':''}" data-run-depth="${depth}">${run.children?`<button type="button" class="run-expand" data-expand="${esc(runKey(run))}" data-focus="toggle:${esc(runKey(run))}" aria-expanded="${expandedRuns.has(runKey(run))}" aria-label="${expandedRuns.has(runKey(run))?'Свернуть':'Развернуть'} связанные Run (${run.descendants})">${expandedRuns.has(runKey(run))?'▾':'▸'}</button>`:'<span class="run-expand-spacer" aria-hidden="true"></span>'}<div>${relation?`<span class="run-relation">${relation}</span>`:''}${context}${missing}<a data-focus="${esc(runKey(run))}" href="${esc(runHash(run.source,run.run_id))}">${esc(run.subject || 'Название задачи не записано')}</a>${count?`<small>${esc(count)}</small>`:''}<small>${esc(run.run_id)}</small>${run.error?`<p class="error">${esc(run.error)}</p>`:''}</div></div>`;
 }
-function outcomeBadge(run) {
- if(run.reason?.question || run.branch_facts?.reason?.question)return badge('needs_answer');
- if(run.outcome)return badge(run.outcome,run.outcome==='succeeded'?'Успешно':label(run.outcome));
- return run.status==='completed'?badge('recorded',label(run.status)):runBadge(run.status);
+function outcomeBadge(run,detailWork=false) {
+ const question=run.reason?.question || run.branch_facts?.reason?.question || run.board?.category==='decision' || run.pending_decision;
+ const tone=question?'needs_answer':run.outcome || (run.status==='completed'?'recorded':run.status);
+ const caption=tone==='running'?'В работе':tone==='succeeded'?'Успешно':tone==='recorded'?label(run.status):label(tone);
+ let marker=detailWork && tone==='running'?'<span class="detail-work-dot" aria-hidden="true"></span>':'';
+ let attributes=run.run_id?' data-status-run="'+esc(run.run_id)+'"':'';
+ if(tone==='running' && run.board?.category==='working' && !run.error && Number.isSafeInteger(run.event_sequence)){
+  marker='<span class="catalogue-work-dot" aria-hidden="true"></span>';
+  if(run.board.reasons?.some(r=>r.code==='host_taken'))attributes+=' data-host-taken';
+  else if(run.source && run.board.reasons?.some(r=>r.code==='started')){
+   attributes+=' data-working-key="'+esc(runKey(run))+'"';
+  }
+  attributes+=' data-work-event="'+run.event_sequence+'"';
+ }
+ return badge(tone,caption,attributes,marker);
 }
 const roundForms={one:'раунд',few:'раунда',many:'раундов',other:'раунда'};
 const roundPlural=new Intl.PluralRules('ru');
+function stagePositionHTML(position) {
+ const stages=position?.stages;
+ if(!stages?.length)return '';
+ const prefix={current:stages.length===1?'Шаг':'Шаги',question:'Спрашивает',finished:'Финиш',stopped:'Остановка',parent:'У родителя'}[position.kind];
+ if(!prefix)return '';
+ return '<span class="run-stage-position">'+prefix+' · '+esc(stages.join(', '))+'</span>';
+}
 function branchStatus(source,branch,forked){
  const review=branch.review;
  const reviewFix=review && ['aif','aif-profiled'].some(pkg=>review.final_step===pkg+':step/fix' && review.review_step===pkg+':step/review');
@@ -369,29 +387,30 @@ function branchStatus(source,branch,forked){
  const relation=branch.fork_reason==='project continuation'?'Продолжение':branch.fork_reason==='recover_failed_stage'?'Восстановление':branch.fork_reason==='resume_stopped_run'?'Возобновление':'Производный Run';
  const summary=forked?'<small>'+esc(relation+' · '+short(branch.run_id))+'</small>':'';
  const result=fixed?'<a class="branch-result" href="'+esc(runHash(source,branch.run_id,{tab:'artifacts',node:review.attempt}))+'">Результат исправления</a>':'';
- return '<div class="branch-outcome">'+summary+outcomeBadge(branch)+' <small>'+esc(counts.join(' · '))+'</small>'+(limit?'<p>'+esc(limit)+'</p>':'')+(text?'<p>'+esc(text)+'</p>':'')+'<a data-focus="'+esc(source+':'+branch.run_id+':branch')+'" href="'+esc(reasonLink(source,branch.run_id,target))+'">'+action+'</a>'+result+'</div>';
+ return '<div class="branch-outcome">'+summary+outcomeBadge(branch)+' '+stagePositionHTML(branch.stage_position)+' <small>'+esc(counts.join(' · '))+'</small>'+(limit?'<p>'+esc(limit)+'</p>':'')+(text?'<p>'+esc(text)+'</p>':'')+'<a data-focus="'+esc(source+':'+branch.run_id+':branch')+'" href="'+esc(reasonLink(source,branch.run_id,target))+'">'+action+'</a>'+result+'</div>';
 }
 function currentQuestionStatus(run){
  const facts=run.branch_facts;
  if(!facts?.reason?.question)return '';
- return branchStatus(run.source,{...facts,run_id:run.run_id,status:run.status,outcome:run.outcome,run_count:1,used_rounds:facts.rounds},false);
+ return branchStatus(run.source,{...facts,stage_position:run.showQuestionStage?run.stage_position:null,run_id:run.run_id,status:run.status,outcome:run.outcome,run_count:1,used_rounds:facts.rounds},false);
 }
 function runStatus(run,depth=0) {
  if(run.branch_outcomes?.length && !expandedRuns.has(runKey(run))){
   const own=depth>0?'<small>Этот Run · '+esc(label(run.status))+(run.outcome?' · '+esc(label(run.outcome)):'')+'</small>':'';
   const isLeaf=run.branch_outcomes.some(branch=>branch.run_id===run.run_id);
   const question=isLeaf?'':currentQuestionStatus(run);
-  const intermediate=(run.branch_questions || []).map(q=>'<small>Вопрос Run · '+esc(short(q.run_id))+'</small>'+currentQuestionStatus({...q,source:run.source})).join('');
+  const intermediate=(run.branch_questions || []).map(q=>'<small>Вопрос Run · '+esc(short(q.run_id))+'</small>'+currentQuestionStatus({...q,source:run.source,showQuestionStage:true})).join('');
   const outcomes=run.branch_outcomes.map(b=>branchStatus(run.source,b,run.branch_outcomes.length>1)).join('');
-  return own+(question?'<small>Вопрос этого Run</small>'+question:'')+intermediate+outcomes;
+  return own+(isLeaf?'':stagePositionHTML(run.stage_position))+(question?'<small>Вопрос этого Run</small>'+question:'')+intermediate+outcomes;
  }
 
  const tip=run.latest_descendant;
  const handed=run.status==='running' && run.active_attempts>0 && run.active_attempts===run.awaiting_hosts;
  const current=currentQuestionStatus(run) || `${tip?'<small>Этот Run</small>':''}${outcomeBadge(run)}${handed?'<small>Задания выданы хосту</small>':''}${run.outcome?`<small>Outcome: ${esc(run.outcome)}</small>`:''}`;
- if(!tip)return current;
+ const ownPosition=stagePositionHTML(run.stage_position);
+ if(!tip)return current+ownPosition;
  const hash=new URLSearchParams({source:run.source,run:tip.run_id});
- return `${current}<div class="branch-tip"><small>Последний производный Run · ${esc(date(tip.last_observed))}</small><a href="#${esc(hash)}">${outcomeBadge(tip)} <span>${esc(short(tip.run_id))}</span></a><small>Состояние: ${esc(label(tip.status))}</small></div>`;
+ return `${current}${ownPosition}<div class="branch-tip"><small>Последний производный Run · ${esc(date(tip.last_observed))}</small><a href="#${esc(hash)}">${outcomeBadge(tip)} ${stagePositionHTML(tip.stage_position)} <span>${esc(short(tip.run_id))}</span></a><small>Состояние: ${esc(label(tip.status))}</small></div>`;
 }
 const expandedRuns = new Set();
 // What a step was handed and what is expected of it, read only from the stored
@@ -685,7 +704,7 @@ function boardCardHTML(run,sources=[]) {
  const parent=run.fork_source_run_id?`<p>Источник: ${link(run.fork_source_run_id,'facts',run.fork_source_run_id)}<small>${esc(run.fork_reason||'Тип связи не записан')}${run.fork_source_available?'':' · источник вне прочитанного каталога'}</small></p>`:'<p class="muted">Связь с исходным Run не записана</p>';
  const children=(run.related_runs||[]).map(child=>`<li>${link(child.run_id,'facts',child.run_id)} · ${esc(child.status)}${child.outcome?' / '+esc(child.outcome):''}</li>`).join('');
  const error=run.error||source?.error,question=currentQuestionStatus(run);
- return `<article class="board-card" data-run-key="${esc(runKey(run))}" data-run-id="${esc(run.run_id)}"><h3>${link(run.subject||'Название задачи не записано')}</h3>${question||`<p>${outcomeBadge(run)}${run.outcome?` <b>Outcome: ${esc(run.outcome)}</b>`:''}</p>`}${error?`<p class="error" role="status">Устаревшие данные: ${esc(error)}</p>`:''}${question?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(board))}<details data-key="board-meta:${esc(runKey(run))}"><summary>Сведения о Run</summary><small>${esc(run.run_id)} · ${esc(run.source)}</small><p>${esc(run.project_title||run.project_fallback||'Имя не записано')}${!run.project_title?'<small>Локальное имя · fallback</small>':''}<small>${esc(run.workflow_id)} · ${esc(run.project)}</small><small>${esc(run.root)}</small></p></details>${stages?`<h4>Активные стадии и ветви</h4><ul class="board-stages">${stages}</ul>`:''}${parent}${children?`<h4>Производные Run</h4><ul>${children}</ul>`:''}<nav aria-label="Подробности Run">${link('Схема','workflow')} · ${link('Результаты и решения','facts')} · ${link('Журнал','journal')}</nav><small>v${esc(run.run_version??'?')} · e${esc(run.event_sequence??'?')} · authority cut ${esc(board?.cut??'?')}</small></article>`;
+ return `<article class="board-card" data-run-key="${esc(runKey(run))}" data-run-id="${esc(run.run_id)}"><h3>${link(run.subject||'Название задачи не записано')}</h3>${question||`<p>${outcomeBadge(run)}${run.outcome?` <b>Outcome: ${esc(run.outcome)}</b>`:''}</p>`}${stagePositionHTML(run.stage_position)}${error?`<p class="error" role="status">Устаревшие данные: ${esc(error)}</p>`:''}${question?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(board))}<details data-key="board-meta:${esc(runKey(run))}"><summary>Сведения о Run</summary><small>${esc(run.run_id)} · ${esc(run.source)}</small><p>${esc(run.project_title||run.project_fallback||'Имя не записано')}${!run.project_title?'<small>Локальное имя · fallback</small>':''}<small>${esc(run.workflow_id)} · ${esc(run.project)}</small><small>${esc(run.root)}</small></p></details>${stages?`<h4>Активные стадии и ветви</h4><ul class="board-stages">${stages}</ul>`:''}${parent}${children?`<h4>Производные Run</h4><ul>${children}</ul>`:''}<nav aria-label="Подробности Run">${link('Схема','workflow')} · ${link('Результаты и решения','facts')} · ${link('Журнал','journal')}</nav><small>v${esc(run.run_version??'?')} · e${esc(run.event_sequence??'?')} · authority cut ${esc(board?.cut??'?')}</small></article>`;
 }
 function boardHTML(runs,sources=[]) {
  if(!runs.length)return '<p class="empty">В выбранной выборке нет Run. Измените фильтры или проверьте сведения о хранилищах.</p>';
@@ -707,7 +726,18 @@ function positionNewGraph(box,key,active){
  box.scrollTop=pad+(Math.min(...ys)+Math.max(...ys)+78)/2-box.clientHeight/2;
  box.scrollLeft=pad+(Math.min(...xs)+Math.max(...xs)+230)/2-box.clientWidth/2;
 }
-if(typeof module !== 'undefined') module.exports = {stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
+// A host records acceptance independently of the local driver. Its waiting
+// session stops representing work as soon as it reports, disconnects or asks.
+function activeWorkAttempts(view){
+ const run=view.run;
+ if(run.settled || run.pending_decision || run.status!=='running')return [];
+ return values(run.attempts).filter(a=>{
+  if(a.settled)return false;
+  if(a.session)return a.session.host_state==='awaiting_host' && a.session.taken && !a.session.reported;
+  return view.driver_live && a.process && a.started && a.status==='running';
+ });
+}
+if(typeof module !== 'undefined') module.exports = {stagePositionHTML,activeWorkAttempts,stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
 if(typeof document !== 'undefined') {
 const $ = id => document.getElementById(id);
 const personalView=window.priflyPersonal;
@@ -715,6 +745,91 @@ const chatDevice=runChatDevice(navigator);
 let visibleReads=new AbortController();
 function updateMessage(node,text){
  if(node.textContent!==text)node.textContent=text;
+}
+function runStatusChanged(previous,next){
+ return previous && (previous.status!==next.status || previous.outcome!==next.outcome);
+}
+function signalStatusChange(badge){
+ if(!badge || !runningMotionAllowed())return;
+ badge.animate?.([{opacity:0.65,transform:'translateY(2px)'},{opacity:1,transform:'translateY(0)'}],
+  {duration:200,easing:'cubic-bezier(0.23, 1, 0.32, 1)'});
+}
+function pulseWorkMarker(dot){
+ dot?.animate?.([{opacity:0.48,transform:'scale(.85)'},{opacity:1,transform:'scale(1.45)',offset:0.5},{opacity:1,transform:'scale(1)'}],
+  {duration:1050,easing:'ease-in-out'});
+}
+function pulseObservedWork(){
+ if(!runningMotionAllowed() || !$('detail').hasAttribute('data-live-work'))return;
+ for(const dot of $('detail').querySelectorAll('.detail-work-dot, .stage-live-dot, .timeline-live-tip')){
+  if(!dot.getClientRects().length)continue;
+  if(dot.classList.contains('timeline-live-tip')){
+   dot.animate?.([{opacity:0.45},{opacity:1}],{duration:1000,easing:'ease-out'});
+  }else pulseWorkMarker(dot);
+ }
+}
+const catalogueStatusReads=new WeakMap();
+function signalCatalogueStatuses(box){
+ const previous=catalogueStatusReads.get(box),scope=generation,states=new Map();
+ for(const badge of box.querySelectorAll('[data-status-run], .family-answer')){
+  const row=badge.closest('[data-run-key],[data-current-key]');
+  if(!row)continue;
+  const answerLink=badge.classList.contains('family-answer');
+  const id=answerLink?badge.getAttribute('href'):badge.dataset.statusRun;
+  const key=JSON.stringify([row.dataset.runKey||row.dataset.currentKey,id,answerLink]);
+  if(states.has(key))continue;
+  const question=answerLink || badge.classList.contains('needs_answer');
+  const state={tone:badge.className,event:Number(badge.dataset.workEvent)};
+  states.set(key,state);
+  if(previous?.scope!==scope || !runningMotionAllowed())continue;
+  const before=previous.states.get(key);
+  const target=badge.closest('.family-state') || badge;
+  if((!before && !question) || !target.getClientRects().length)continue;
+  if(question && before?.tone!==state.tone){
+   target.animate?.([{transform:'scale(1)'},{transform:'scale(1.055)',offset:0.36},{transform:'scale(1)'}],
+    {duration:480,easing:'ease-out'});
+  }else if(before && before.tone!==state.tone)signalStatusChange(target);
+  else if(before && !badge.hasAttribute('data-host-taken') && !badge.dataset.workingKey && state.event>before.event){
+   badge.querySelector('.catalogue-work-dot')?.animate?.([{opacity:0.65},{opacity:1}],{duration:420,easing:'ease-out'});
+  }
+ }
+ catalogueStatusReads.set(box,{scope,states});
+}
+// The catalogue can retain a recorded start after a driver exits. Confirm only
+// visible program Runs, sharing one read when two views show the same Run.
+const workReads=new Set();
+function pulseCatalogueWork(g){
+ if(!runningMotionAllowed() || listFailed || g!==generation)return;
+ const groups=new Map();
+ for(const badge of $('run-list').querySelectorAll('[data-working-key], [data-host-taken]')){
+  const rect=badge.getBoundingClientRect();
+  if(!rect.height || rect.bottom<=0 || rect.top>=innerHeight)continue;
+  if(badge.hasAttribute('data-host-taken')){
+   pulseWorkMarker(badge.querySelector('.catalogue-work-dot'));
+   continue;
+  }
+  const key=badge.dataset.workingKey;
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(badge);
+ }
+ for(const [key,badges] of groups){
+  if(workReads.has(key))continue;
+  const [source,id]=JSON.parse(key);
+  workReads.add(key);
+  get('/api/progress',{source,id}).then(view=>{
+   if(g!==generation || listFailed || !runningMotionAllowed() || view.run_id!==id || !view.driver_live)return;
+   if(!view.attempts?.some(a=>a.attempt_status==='running' && !a.settled))return;
+   for(const badge of badges){
+    if(badge.isConnected)pulseWorkMarker(badge.querySelector('.catalogue-work-dot'));
+   }
+  }).catch(()=>{}).finally(()=>workReads.delete(key));
+ }
+}
+function runningMotionAllowed(){
+ return !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+function enterScreen(panel){
+ if(runningMotionAllowed())panel.animate?.([{opacity:0.8,transform:'translateY(3px)'},{opacity:1,transform:'none'}],
+  {duration:160,easing:'cubic-bezier(0.23, 1, 0.32, 1)'});
 }
 function finishReadRetry(button,target){
  if(document.activeElement===button)target.focus();
@@ -741,7 +856,7 @@ const query = () => {
  return params;
 };
 const route = () => new URLSearchParams(location.hash.slice(1));
-const familyView=monitorFamilies.create({get,esc,label,date,short,runHash,runKey,outcomeBadge,branchStatus,currentQuestionStatus,listReasons,reasonsHTML,boardAction,reasonLink,preserve,params:listParams});
+const familyView=monitorFamilies.create({get,esc,label,date,short,runHash,runKey,outcomeBadge,stagePositionHTML,branchStatus,currentQuestionStatus,listReasons,reasonsHTML,boardAction,reasonLink,preserve,params:listParams});
 let historyCut=null;
 const sliceParams=()=>historyCut===null?{}:{cut:historyCut};
 const monitorHistory=createMonitorHistory({
@@ -754,7 +869,7 @@ const monitorHistory=createMonitorHistory({
  },
  link:row=>runHash(source,selected,{tab:row.attemptNumber?'artifacts':'workflow',node:row.id,invocation:row.invocation,focus:'1',...(route().get('embedded')==='1'?{embedded:'1'}:{})})
 });
-function renderRunTimeline(view){monitorHistory.timeline(view);}
+function renderRunTimeline(view){monitorHistory.timeline(view,new Set(activeWorkAttempts(view).map(a=>a.id)));}
 const endpoint = path => new URL(path.slice(1),new URL('.',location.href));
 async function get(path,params={},signal) {
  const url=endpoint(path);url.search=new URLSearchParams(params);
@@ -900,9 +1015,9 @@ function renderCurrent(){
   const title=run.subject||'Run '+short(run.run_id);
   if(run.subject && pins.has(runKey(run)))titles.set(runKey(run),run.subject);
   rememberSource(run);
-  const stages=(run.board?.stages||[]).map(stage=>stage.stage_id).filter(Boolean);
-  return `<article class="observation-card current-run" data-current-key="${esc(runKey(run))}"><div class="observation-heading"><h3><a href="${esc(runHash(run.source,run.run_id,{tab:'overview'}))}">${esc(title)}</a></h3>${runStatus(run)}</div><small>${esc([stages.slice(0,2).join(', '),run.project_title||run.project_fallback,run.subject?short(run.run_id):''].filter(Boolean).join(' · '))}</small>${run.error?'<p class="error">Данные источника устарели.</p>':''}${pinControl(run.source,run.run_id,run.subject||'')}</article>`;
+  return `<article class="observation-card current-run" data-current-key="${esc(runKey(run))}"><div class="observation-heading"><h3><a href="${esc(runHash(run.source,run.run_id,{tab:'overview'}))}">${esc(title)}</a></h3>${runStatus(run)}</div><small>${esc([run.project_title||run.project_fallback,run.subject?short(run.run_id):''].filter(Boolean).join(' · '))}</small>${run.error?'<p class="error">Данные источника устарели.</p>':''}${pinControl(run.source,run.run_id,run.subject||'')}</article>`;
  }).join('') || '<p class="muted">Текущие Run не прочитаны.</p>');
+ signalCatalogueStatuses($('current-runs'));
 }
 let currentRead=null;
 async function refreshCurrent(params,g) {
@@ -1498,6 +1613,7 @@ function renderList(data) {
   const task=run.subject || 'Название задачи не записано',project=run.project_title || run.project_fallback || 'Локальное имя не найдено',fallback=!run.project_title;
   return `<tr role="row" data-run-key="${esc(runKey(run))}" class="${run.source===source && run.run_id===selected?'selected':''} ${run.context?'run-context-row':''}"><td role="cell" class="run-title-cell">${isRelatedView(form.elements.view.value)?relatedTitle(run,depth):`<a data-focus="${esc(runKey(run))}" href="#${esc(hash)}">${esc(task)}</a><small>${esc(run.run_id)}</small>${run.error?`<p class="error">${esc(run.error)}</p>`:''}`}</td><td role="cell" class="run-project-cell"><details data-key="project:${esc(runKey(run))}"><summary>${esc(project)}</summary>${fallback?'<small>Локальное имя</small>':''}<small>${esc(run.project)}</small><small>${esc(run.workflow_id)}</small><small>${esc(run.root)}</small></details></td><td role="cell" class="run-status-cell">${runStatus(run,depth)}${run.branch_facts?.reason?.question || (run.branch_outcomes?.length && !expandedRuns.has(runKey(run)))?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(run.board))}</td><td role="cell" class="run-execution-cell">${executionCell(run)}</td><td role="cell" class="run-created-cell">${esc(date(run.created))}<small>v${esc(run.run_version)} · e${esc(run.event_sequence)}</small></td></tr>`;
  }).join(''):'<tr><td colspan="5" class="empty">Прогоны не найдены в прочитанной области. Измените фильтры или проверьте состояние поиска выше.</td></tr>');
+ signalCatalogueStatuses(listBox);
  if(!selected && anchorKey && anchorTop!=null){const current=[...listBox.querySelectorAll('[data-run-key]')].find(row=>row.dataset.runKey===anchorKey);if(current)window.scrollBy(0,current.getBoundingClientRect().top-anchorTop);}
  $('matches').textContent=timelineView?`Исходных Run на странице · ${data.runs.length} · Совпадений · ${data.filtered}`:`Найдено: ${data.filtered}`;renderCatalogueControls();syncCatalogueAddress();
 }
@@ -1592,6 +1708,8 @@ function renderGraph() {
  const key=JSON.stringify([source,selected,graphInvocation,definition]);
  if(key!==graphScope){graphScope=key;graphDetailed=false;hideGraphHint();}
  workflowGraph.mark(data,run,graphInvocation);
+ const liveStages=new Set(activeWorkAttempts(state).map(attempt=>attempt.stage_activation_id));
+ for(const node of data.nodes)node.live=node.actual?.some(a=>liveStages.has(a.id));
  graphNodes=byID;
  const isSelected=n=>n.id===nodeID || n.actual?.some(a=>a.id===selectedActivation);
  $('graph').classList.toggle('graph-fit',!graphDetailed);
@@ -1817,13 +1935,15 @@ function personalResults(run){
 }
 function renderDetailRead(){
  if(!state)return;
+ const work=historyCut===null && !selectedRead.stale?activeWorkAttempts(state):[];
+ $('detail').toggleAttribute('data-live-work',work.length>0);
  renderChatControls();
  const run=state.run,stages=terminalStatuses.includes(state.run.status)?[]:currentStages(state.run);
  const names=stages.slice(0,2).map(esc).join(', ');
  const stageSummary=stages.length?`<p class="run-current-stages"><b>Стадии</b> ${names}${stages.length>2?` · ещё ${stages.length-2}`:''}</p>`:'';
  const phone=chatDevice==='phone';
  const status=run.outcome && (!phone || run.status!==run.outcome)?' · '+esc(label(run.status)):'';
- preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${outcomeBadge(run)}${status}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${tab==='overview'?'':questionNotice(run,source)}${stageSummary}${reasonsHTML(detailReasons(run,state.capacity),source,run.id,undefined,phone)}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
+ preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${outcomeBadge(run,work.length>0)}${status}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':work.some(a=>a.session)?'Хост принял задание':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${tab==='overview'?'':questionNotice(run,source)}${stageSummary}${reasonsHTML(detailReasons(run,state.capacity),source,run.id,undefined,phone)}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
 }
 function renderDetail() {
  const run=state.run;
@@ -1867,6 +1987,10 @@ function renderDetail() {
   preserve($('question'),decisionDetailsHTML(run,decisionRoute(route()),historyCut!==null,state.epic_task));
   if(!personalView.enabled('raw'))preserve($('facts'),personalResults(run));
   else preserve($('facts'),section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
+ }
+ if(enterAfterRead){
+  enterAfterRead=false;
+  enterScreen($('detail').querySelector('.run-content'));
  }
  focusDetailRoute();
 }
@@ -2089,7 +2213,7 @@ function revealActiveTab(){
 }
 window.addEventListener('resize',revealActiveTab);
 function useRoute() {
- const firstLoad=currentHash===null;
+ const firstLoad=currentHash===null,keyboardFocus=document.activeElement?.matches(':focus-visible');
  const h=route(),next=h.get('run')||'',nextSource=next?(h.get('source')||''):'',nextObserve=!next && h.get('observe')==='1';
  const nextCut=next?h.get('cut'):null,cutChanged=nextCut!==historyCut;
  const nextFamily=!next && !nextObserve && !!h.get('family') && !!h.get('source');
@@ -2104,6 +2228,7 @@ function useRoute() {
  else if(currentHash!==location.hash)monitorHistory.stop();
  historyCut=nextCut;
  if(changed || cutChanged){
+  $('detail').removeAttribute('data-live-work');
   $('delete-run').disabled=true;
   $('detail').classList.add('loading-history');
   if(changed)$('run-chat-help').open=false;
@@ -2121,6 +2246,7 @@ function useRoute() {
   $('detail-error').hidden=true;$('retry-run').hidden=true;
  }
  const node=h.get('node')||'',inv=h.get('invocation')||'',plan=h.get('definition')||'';
+ const previousTab=tab;
  const requested=h.get('tab'),nextTab=runTabs.includes(requested)?requested:(node || inv || plan?'workflow':'overview');
  if(screenChanged || nextTab!==tab || node!==nodeID || inv!==invocation || plan!==definition || location.hash!==currentHash){
   generation++;
@@ -2168,10 +2294,17 @@ function useRoute() {
  }
  if(h.get('focus')==='1')focusRoute=location.hash;
  if(state)renderDetail();
+ if(screenChanged || previousTab!==tab){
+  enterAfterRead=false;
+  if(!firstLoad && !keyboardFocus){
+   if(selected && !state)enterAfterRead=true;
+   else enterScreen(selected?$(panes[tab]):$(familyOpen?'family-view':observing?'observations':'run-list'));
+  }
+ }
  notifyEpicReader();
  schedule();
 }
-let currentHash=null;
+let currentHash=null,enterAfterRead=false;
 const recentAfter=seq=>Math.max(0,seq-50);
 function eventHTML(event,exact=false) {
  return `<details class="event" data-key="event:${esc(event.seq)}" data-seq="${esc(event.seq)}"${exact?' open':''}><summary data-focus="event:${esc(event.seq)}"><small>#${esc(event.seq)} · v${esc(event.run_version)} · ${esc(event.actor)}</small>${esc(event.type)}</summary>${readable(event.data,'event:'+event.seq)}</details>`;
@@ -2349,6 +2482,10 @@ async function refreshDetail(g){
  if(shown && previous?.output?.attempt_id===shown.id)next.output=previous.output;
  state=next;selectedRead={at:new Date().toISOString(),stale:false};
  updateDetail();
+ pulseObservedWork();
+ if(historyCut===null && runStatusChanged(previous?.run,run)){
+  signalStatusChange($('overview').querySelector('.observation-heading .badge'));
+ }
  if(brief && !briefArtifact)readDetailPart('brief',g,signal=>get('/api/artifact',{source:params.source,...brief},signal),value=>{
   artifactCache.set(briefKey,value);state.taskTitle=runTaskTitle(state.input_values,parseMaybe(value.content),'');
  });
@@ -2371,7 +2508,7 @@ function schedule(){
  if(readingList || filterTimer || !validCatalogueDates(form.elements.from.value,form.elements.to.value))return;
  readingList=true;
  const g=generation,params=listParams();
- Promise.all([refreshList(g),refreshCurrent(params,g)]).finally(()=>{
+ Promise.all([refreshList(g),refreshCurrent(params,g)]).then(()=>pulseCatalogueWork(g)).finally(()=>{
   readingList=false;
   if(g!==generation && !selected && !observing)schedule();
  });

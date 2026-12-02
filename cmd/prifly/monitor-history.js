@@ -171,7 +171,7 @@ function createMonitorHistory({historyBox,timelineBox,readIndex,navigate,link,es
   const status=historyBox.querySelector('output');if(status)status.textContent='Читаем снимок…';
   timelineBox.replaceChildren();
  }
- function timeline(state){
+ function timeline(state,liveAttempts=new Set()){
   const rows=timelineRows(state.run);
   if(!rows.length){timelineBox._markup='';timelineBox.innerHTML='<p class="muted">Исполнения ещё не записаны.</p>';return;}
   const timings=new Map();
@@ -200,7 +200,8 @@ function createMonitorHistory({historyBox,timelineBox,readIndex,navigate,link,es
   const markup=boundary+axis+rows.map(row=>{
    const from=Date.parse(row.start),to=row.end?Date.parse(row.end):latest;
    const recorded=Number.isFinite(from)&&Number.isFinite(to)&&to>=from;
-   const bar=recorded?'<svg class="timeline-bar '+row.tone+'" aria-hidden="true" width="100%" height="100%"><rect x="'+pos(from)+'%" y="20%" width="'+Math.max(0,pos(to)-pos(from))+'%" height="60%" rx="2"/><line x1="'+pos(from)+'%" x2="'+pos(from)+'%" y1="23%" y2="77%"/></svg>':'';
+   const tip=liveAttempts.has(row.id)?'<line class="timeline-live-tip" x1="'+pos(to)+'%" x2="'+pos(to)+'%" y1="15%" y2="85%"/>':'';
+   const bar=recorded?'<svg class="timeline-bar '+row.tone+'" aria-hidden="true" width="100%" height="100%"><rect x="'+pos(from)+'%" y="20%" width="'+Math.max(0,pos(to)-pos(from))+'%" height="60%" rx="2"/><line x1="'+pos(from)+'%" x2="'+pos(from)+'%" y1="23%" y2="77%"/>'+tip+'</svg>':'';
    const caption=[row.branch,row.attemptNumber?'Попытка '+row.attemptNumber:'',label(row.status)].filter(Boolean).join(' · ');
    const timing=timings.get(row.id);
    return '<a class="timeline-row" href="'+esc(link(row))+'"><span><strong>'+esc(row.stage)+'</strong><small>'+esc(caption)+'</small></span><span class="timeline-track" title="'+esc((row.start?date(row.start):'Начало не записано')+' → '+(row.end?date(row.end):'На момент расчёта · '+date(monitorIntervalEnd(state))))+'">'+bar+'</span><span class="timeline-duration">'+esc(timing?duration(timing):'Нет замера')+'</span></a>';

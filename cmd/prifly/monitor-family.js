@@ -108,7 +108,7 @@ const monitorFamilies = (() => {
   return {families,used,folded};
  }
 
- function create({get,esc,label,date,short,runHash,runKey,outcomeBadge,branchStatus,currentQuestionStatus,listReasons,reasonsHTML,boardAction,reasonLink,preserve,params}){
+ function create({get,esc,label,date,short,runHash,runKey,outcomeBadge,stagePositionHTML,branchStatus,currentQuestionStatus,listReasons,reasonsHTML,boardAction,reasonLink,preserve,params}){
   const $=id=>document.getElementById(id),box=$('family-view'),graph=$('family-graph'),dialog=$('family-search');
   const positions=new Map(),sessions=new Map();
   const clock=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'});
@@ -121,15 +121,18 @@ const monitorFamilies = (() => {
    if(!Number.isFinite(Date.parse(value)))return '<span class="family-date">Время не записано</span>';
    return `<time datetime="${esc(value)}" title="${esc(date(value))}">${esc(compact?clock.format(new Date(value)):date(value))}</time>`;
   }
+  function stateMark(row){
+   const state=row.reason?.question || row.branch_facts?.reason?.question || row.board?.category==='decision'?'question':row.outcome || row.status;
+   return ({succeeded:'ok',completed:'ok',partial:'partial',failed:'failed',rejected:'rejected',uncertain:'failed',running:'active',cancelled:'stopped',question:'question'})[state] || 'run';
+  }
   function stateHTML(row){
    const own=label(row.status)+(row.outcome?' · '+label(row.outcome):'');
-   const state=row.reason?.question || row.branch_facts?.reason?.question?'question':row.outcome || row.status;
-   const mark=({succeeded:'ok',completed:'ok',partial:'partial',failed:'failed',rejected:'failed',uncertain:'failed',running:'active',cancelled:'stopped',question:'question'})[state] || 'run';
-   return '<span class="family-state" data-mark="'+mark+'" title="'+esc(own)+'">'+icon(mark)+outcomeBadge(row)+'<span class="family-sr"> · '+esc(own)+'</span></span>';
+   const mark=stateMark(row);
+   return '<span class="family-state" data-mark="'+mark+'" title="'+esc(own)+'">'+icon(mark==='rejected'?'failed':mark)+outcomeBadge(row)+'<span class="family-sr"> · '+esc(own)+'</span></span>';
   }
   function latestHTML(source,tip){
    if(!tip)return '';
-   const target=link(runHash(source,tip.run_id),esc(idText(tip.run_id))+' '+stateHTML(tip),'tip:'+source+':'+tip.run_id,'family-tip-link');
+   const target=link(runHash(source,tip.run_id),esc(idText(tip.run_id))+' '+stateHTML(tip)+' '+stagePositionHTML(tip.stage_position),'tip:'+source+':'+tip.run_id,'family-tip-link');
    return '<div class="family-tip"><span>Последний производный Run</span> '+target+'</div>';
   }
   function rootsHTML(runs,filtered){
@@ -138,15 +141,15 @@ const monitorFamilies = (() => {
     const key=runKey(run),children=run.total_children??run.children,family=children>0,own=runHash(run.source,run.run_id);
     const url=family?address(run.source,run.run_id,'',filtered):own;
     const project=run.project_title || run.project_fallback || '';
-    const meta=stateHTML(run)+(family?'<span>'+branches(children)+'</span>':'')+(project?'<span>'+esc(project)+'</span>':'')+timeHTML(run.created);
+    const meta=stateHTML(run)+stagePositionHTML(run.stage_position)+(family?'<span>'+branches(children)+'</span>':'')+(project?'<span>'+esc(project)+'</span>':'')+timeHTML(run.created);
     const title=link(url,icon(family?'branch':'run')+'<span class="family-main"><b>'+esc(rootName(run))+'</b><span class="family-meta">'+meta+'</span></span>'+icon('right'),key,'family-root-link');
     const ownLink=family?link(own,'Исходный Run '+esc(idText(run.run_id)),'own:'+key,'family-own'):'';
     const hit=family && filtered?link(url,'Совпадений в ветви · '+run.matches,'matches:'+key,'family-own'):'';
     const missing=run.missing_parent?'<p class="family-missing">Исходный Run недоступен · '+esc(run.fork_source_run_id)+'</p>':'';
     const outcomes=run.branch_outcomes || [],questions=run.branch_questions || [];
     const ownQuestion=outcomes.some(b=>b.run_id===run.run_id)?'':currentQuestionStatus(run);
-    const facts=ownQuestion+questions.map(q=>'<small>Вопрос Run '+esc(idText(q.run_id))+'</small>'+currentQuestionStatus({...q,source:run.source})).join('')+
-     outcomes.map(b=>branchStatus(run.source,b,outcomes.length>1)).join('');
+    const facts=ownQuestion+questions.map(q=>'<small>Вопрос Run '+esc(idText(q.run_id))+'</small>'+currentQuestionStatus({...q,source:run.source,showQuestionStage:true})).join('')+
+     outcomes.map(b=>branchStatus(run.source,b.run_id===run.run_id?{...b,stage_position:null}:b,outcomes.length>1)).join('');
     const question=questions[0] || outcomes.find(b=>b.reason?.question);
     const why=run.branch_facts?.reason?.question?{id:run.run_id,reason:run.branch_facts.reason}:question?{id:question.run_id,reason:question.branch_facts?.reason || question.reason}:null;
     const answer=why?link(reasonLink(run.source,why.id,why.reason),'Ответить '+esc(idText(why.id)),'answer:'+key,'family-answer'):'';
@@ -161,7 +164,7 @@ const monitorFamilies = (() => {
   function rowHTML(node,more,dayHeading){
    const r=node.row,id=r.run_id,trace=!!active.path,root=node===model.root;
    const name=root?relation(r):(r.subject && r.subject!==model.root.row.subject?r.subject:relation(r));
-   const meta='<span>'+esc(idText(id))+'</span>'+timeHTML(r.created,true)+stateHTML(r);
+   const meta='<span>'+esc(idText(id))+'</span>'+timeHTML(r.created,true)+stateHTML(r)+stagePositionHTML(r.stage_position)+stagePositionHTML({kind:'parent',stages:r.parent_stages});
    const title=link(runHash(active.source,id),'<b>'+esc(name)+'</b><span class="family-meta">'+meta+'</span>','run:'+id,'family-row-link','title="'+esc(rootName(r)+' · '+id+' · '+date(r.created))+'"');
    const origin=node.parent && !trace?link(address(active.source,active.root,id),'<span>из</span>'+esc(idText(node.parent.row.run_id)),'path:'+id,'family-origin','aria-label="'+esc('Путь к '+id+' через родителя '+node.parent.row.run_id)+'"'):'';
    const open=!!(session.limits.get(id)??(session.all || root));
@@ -177,6 +180,76 @@ const monitorFamilies = (() => {
     html+='<button type="button" class="family-more" data-more-branches="'+esc(parent)+'" data-focus="more:'+esc(parent)+'">'+icon('plus')+'Ещё '+branches(Math.min(pageSize,total-more.count))+' из '+esc(idText(parent))+' <small>'+more.count+'/'+total+'</small></button>';
    }
    return html+'</li>';
+  }
+  const svg=$('family-rails'),reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const svgNS='http://www.w3.org/2000/svg';
+  const ink=document.createElementNS(svgNS,'g'),glow=document.createElementNS(svgNS,'g');
+  glow.setAttribute('class','family-glow');
+  glow.innerHTML='<circle r="5.5" opacity=".16"/><circle r="3.5" opacity=".4"/><circle r="1.8" class="family-glow-core"/>';
+  svg.append(ink,glow);
+  let inkMarkup=null,knownRails=new Set(),routes=[],cursor=0,travel=null,introUntil=0,inView=false;
+  const motionAllowed=()=>active && !document.hidden && !reduced.matches;
+  function stopGlow(){
+   if(travel){travel.onfinish=null;travel.cancel();travel=null;}
+   glow.style.visibility='hidden';
+  }
+  function startGlow(){
+   if(travel || !motionAllowed() || !inView || !routes.length || !glow.animate)return;
+   const top=svg.getBoundingClientRect().top;
+   for(let i=0;i<routes.length;i++){
+    const edge=routes[cursor++ % routes.length];
+    if(top+edge.end<0 || top+edge.start>innerHeight)continue;
+    glow.dataset.mark=edge.mark;
+    glow.dataset.toRun=edge.id;
+    glow.style.offsetPath='path("'+edge.d+'")';
+    glow.style.visibility='visible';
+    travel=glow.animate([
+     {offsetDistance:'0%',opacity:0},{offsetDistance:'12%',opacity:1,offset:.12},
+     {offsetDistance:'88%',opacity:1,offset:.88},{offsetDistance:'100%',opacity:0}
+    ],{duration:Math.min(2200,Math.max(850,(edge.end-edge.start)*6)),delay:Math.max(160,introUntil-performance.now()),easing:'linear',fill:'both'});
+    travel.onfinish=()=>{stopGlow();startGlow();};
+    return;
+   }
+  }
+  function syncMotion(){
+   if(!motionAllowed() || !inView){
+    stopGlow();
+    if(reduced.matches || document.hidden)for(const a of graph.getAnimations({subtree:true}))a.cancel();
+   }else startGlow();
+  }
+  new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;syncMotion();}).observe(graph);
+  reduced.addEventListener('change',syncMotion);
+  document.addEventListener('visibilitychange',syncMotion);
+  window.addEventListener('scroll',startGlow,{passive:true});
+  function paintRails(markup,edges,parts){
+   routes=edges;
+   if(markup===inkMarkup){
+    // A new Run status can arrive while the geometry and the moving pulse stay in place.
+    const current=travel && edges.find(edge=>edge.id===glow.dataset.toRun);
+    if(current)glow.dataset.mark=current.mark;
+    startGlow();return;
+   }
+   stopGlow();inkMarkup=markup;ink.innerHTML=markup;
+   const next=new Set(),top=svg.getBoundingClientRect().top;
+   let first=Infinity,last=-Infinity;
+   for(const part of parts.values()){
+    if(top+part.end<0 || top+part.start>innerHeight)continue;
+    first=Math.min(first,Math.max(-top,part.start));last=Math.max(last,Math.min(innerHeight-top,part.end));
+   }
+   const speed=Math.min(2,600/Math.max(1,last-first));
+   const at=y=>Math.min(600,Math.max(0,(y-first)*speed));
+   let finish=0;
+   for(const path of ink.querySelectorAll('[data-rail]')){
+    const key=path.dataset.rail,part=parts.get(key);
+    next.add(key);
+    if(knownRails.has(key) || !motionAllowed() || top+part.end<0 || top+part.start>innerHeight)continue;
+    const delay=at(part.start),duration=part.tap?100:Math.max(100,at(part.end)-delay);
+    const frames=part.folded?[{opacity:0},{opacity:1}]:
+     [{strokeDasharray:'100 100',strokeDashoffset:100},{strokeDasharray:'100 100',strokeDashoffset:0}];
+    path.animate?.(frames,{duration,delay,easing:'ease-out',fill:'backwards'});
+    finish=Math.max(finish,delay+duration);
+   }
+   knownRails=next;introUntil=performance.now()+finish;startGlow();
   }
   function draw(){
    cancelAnimationFrame(frame);
@@ -197,18 +270,26 @@ const monitorFamilies = (() => {
      const dot=el.querySelector('.family-dot').getBoundingClientRect();
      ys.set(rows[i],dot.top+dot.height/2-top);
     });
-    const spines=[],taps=[];
+    const spines=[],taps=[],edges=[],parts=new Map();
+    function rail(node,type,lane,d,start,end){
+     const key=type+node.row.run_id;
+     parts.set(key,{start,end,tap:type==='tap',folded:lane<0});
+     return `<path data-rail="${esc(key)}" data-lane="${lane}" d="${d}" ${lane<0?'stroke-dasharray="2 3"':'pathLength="100"'}/>`;
+    }
     for(const [parent,family] of families){
      const {lane,children}=family,y=ys.get(parent),end=ys.get(children.at(-1));
-     if(trace){spines.push(`<path data-lane="0" d="M${x} ${y}V${end}"/>`);continue;}
      const left=lane<0?x-13:laneX(lane);
-     if(lane>=0)spines.push(`<path data-lane="${lane}" d="M${x} ${y}C${x} ${y+12} ${left} ${y+7} ${left} ${y+20}V${end}"/>`);
+     const trunk=trace?`M${x} ${y}`:`M${x} ${y}C${x} ${y+12} ${left} ${y+7} ${left} ${y+20}`;
+     if(trace || lane>=0)spines.push(rail(parent,'spine',trace?0:lane,trunk+'V'+end,y,end));
      for(const child of children){
-      const d=`M${left} ${ys.get(child)}H${x-3}`;
-      taps.push(`<path class="family-crossing" d="${d}"/><path data-lane="${lane}" d="${d}"${lane<0?' stroke-dasharray="2 3"':''}/>`);
+      const cy=ys.get(child),tap=`M${left} ${cy}H${x-3}`;
+      if(!trace)taps.push(`<path class="family-crossing" d="${tap}"/>`+rail(child,'tap',lane,tap,cy,cy));
+      // A folded lane shows only a dashed stub. Keep its pulse on that stub.
+      const d=lane<0 && !trace?tap:trunk+'V'+cy+(trace?'':'H'+(x-3));
+      edges.push({id:child.row.run_id,mark:stateMark(child.row),d,start:lane<0 && !trace?cy:y,end:cy});
      }
     }
-    $('family-rails').innerHTML=spines.join('')+taps.join('');
+    paintRails(spines.join('')+taps.join(''),edges,parts);
     if(restore){
      restore=false;
      const saved=positions.get(active.route);
@@ -223,8 +304,9 @@ const monitorFamilies = (() => {
     pollAnchor=null;
    });
   }
-  function render(){
+  function render(expanding=false){
    if(!active || !model)return;
+   const previous=expanding && layout && motionAllowed()?new Set(layout.rows.map(n=>n.row.run_id)):null;
    layout=visible(model,session.limits,session.all,active.path);
    const trace=!!active.path,root=model.root,rows=layout.rows;
    $('family-title').textContent=trace?'Путь к Run '+idText(active.path):'История ветвей';
@@ -245,6 +327,17 @@ const monitorFamilies = (() => {
     return rowHTML(node,layout.more.get(node),heading);
    }).join('');
    preserve($('family-rows'),html);
+   if(previous){
+    let entered=0;
+    for(const el of graph.querySelectorAll('.family-line')){
+     if(previous.has(el.dataset.id))continue;
+     const rect=el.getBoundingClientRect();
+     if(rect.bottom<0 || rect.top>innerHeight)continue;
+     el.querySelector('.family-row-link').animate?.(
+      [{opacity:.35,transform:'translateX(-5px)'},{opacity:1,transform:'none'}],
+      {duration:180,delay:Math.min(entered++,5)*24,fill:'backwards',easing:'cubic-bezier(0.23,1,0.32,1)'});
+    }
+   }
    graph.hidden=!rows.length;
    if(trace && !rows.length)$('family-error').textContent='Этот Run отсутствует в доступной истории.';
    draw();
@@ -266,6 +359,7 @@ const monitorFamilies = (() => {
    query.delete('page');query.delete('sort');query.set('view','timeline');query.set('family',root);query.set('source',source);
    const key=query.toString();
    if(active?.route===route && active.key===key)return;
+   stopGlow();knownRails.clear();inkMarkup=null;routes=[];cursor=0;
    if(active)remember();
    if(dialog.open)dialog.close();
    if(active?.key!==key){
@@ -290,6 +384,7 @@ const monitorFamilies = (() => {
   }
   function leave(){
    if(!active)return;
+   stopGlow();routes=[];
    remember();if(dialog.open)dialog.close();
    flight?.abort();flight=null;active=null;layout=null;pollAnchor=null;cancelAnimationFrame(frame);
   }
@@ -344,7 +439,7 @@ const monitorFamilies = (() => {
   $('family-query').oninput=()=>{searchLimit=16;renderSearch();};
   $('family-find-more').onclick=()=>{const first=searchLimit;searchLimit+=16;renderSearch();$('family-hits').children[first]?.querySelector('a')?.focus();};
   $('family-hits').addEventListener('click',e=>{if(e.target.closest('a') && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey)dialog.close();});
-  $('family-all').onclick=()=>{session.all=!session.all;session.limits.clear();if(!session.all)session.limits.set(active.root,0);render();save();};
+  $('family-all').onclick=()=>{session.all=!session.all;session.limits.clear();if(!session.all)session.limits.set(active.root,0);render(session.all);save();};
   $('family-retry').onclick=refresh;
   graph.addEventListener('click',event=>{
    const button=event.target.closest('[data-toggle],[data-more-branches]');
@@ -354,7 +449,7 @@ const monitorFamilies = (() => {
    const more=button.hasAttribute('data-more-branches');
    const count=session.limits.get(id)??(session.all?node.children.length:node===model.root?pageSize:0);
    const next=more?count+pageSize:count?0:pageSize;
-   session.limits.set(id,next);render();
+   session.limits.set(id,next);render(next>count);
    if(more){
     const target=node.children[count];
     [...graph.querySelectorAll('.family-row-link')].find(el=>el.dataset.focus==='run:'+target?.row.run_id)?.focus();

@@ -101,7 +101,7 @@ func TestForkCreatesSeparateCoreRunWithProvenance(t *testing.T) {
 		t.Fatalf("Fork changed on replay: %+v %v", duplicate, err)
 	}
 	summary, err := e.MonitorSummary(context.Background(), createdID)
-	if err != nil || summary.ForkSourceRunID != sourceID || summary.ForkReason != command.Payload.Reason {
+	if err != nil || summary.ForkSourceRunID != sourceID || summary.ForkReason != command.Payload.Reason || !reflect.DeepEqual(summary.ParentStages, []string{"done"}) {
 		t.Fatalf("monitor lost fork provenance: %+v %v", summary, err)
 	}
 	stillSource, stillView, err := e.load(context.Background(), sourceID)
@@ -109,7 +109,7 @@ func TestForkCreatesSeparateCoreRunWithProvenance(t *testing.T) {
 		t.Fatalf("fork rewrote source: %+v %+v %v", stillSource, stillView, err)
 	}
 	summary, err = e.MonitorSummary(context.Background(), sourceID)
-	if err != nil || summary.ForkSourceRunID != "" || summary.ForkReason != "" {
+	if err != nil || summary.ForkSourceRunID != "" || summary.ForkReason != "" || summary.StagePosition == nil || summary.StagePosition.Kind != "finished" || !reflect.DeepEqual(summary.StagePosition.Stages, []string{"done"}) {
 		t.Fatalf("monitor invented parent for source: %+v %v", summary, err)
 	}
 }
