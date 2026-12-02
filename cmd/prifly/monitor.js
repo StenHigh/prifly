@@ -351,11 +351,14 @@ function relatedTitle(run,depth) {
 function outcomeBadge(run,detailWork=false) {
  const question=run.reason?.question || run.branch_facts?.reason?.question || run.board?.category==='decision' || run.pending_decision;
  const tone=question?'needs_answer':run.outcome || (run.status==='completed'?'recorded':run.status);
- const caption=tone==='running'?'В работе':tone==='succeeded'?'Успешно':tone==='recorded'?label(run.status):label(tone);
+ const waitsForHost=run.board?.category==='waiting' && run.board.reasons?.some(reason=>reason.code==='host');
+ const runningCaption=waitsForHost?'В работе · ждёт хоста':'В работе';
+ const caption=tone==='running'?runningCaption:tone==='succeeded'?'Успешно':tone==='recorded'?label(run.status):label(tone);
  let marker=detailWork && tone==='running'?'<span class="detail-work-dot" aria-hidden="true"></span>':'';
  let attributes=run.run_id?' data-status-run="'+esc(run.run_id)+'"':'';
+ if(tone==='running' && run.run_id && !run.error)marker='<span class="catalogue-state-dot" aria-hidden="true"></span>';
  if(tone==='running' && run.board?.category==='working' && !run.error && Number.isSafeInteger(run.event_sequence)){
-  marker='<span class="catalogue-work-dot" aria-hidden="true"></span>';
+  marker='<span class="catalogue-work-dot catalogue-state-dot" aria-hidden="true"></span>';
   if(run.board.reasons?.some(r=>r.code==='host_taken'))attributes+=' data-host-taken';
   else if(run.source && run.board.reasons?.some(r=>r.code==='started')){
    attributes+=' data-working-key="'+esc(runKey(run))+'"';
@@ -2405,14 +2408,14 @@ async function refreshList(g){
   if(listRequest!==key)listSnapshot=listRequest;
   const partial=data.sources.some(s=>s.error);
   updateMessage($('connection'),relatedError?'Список прочитан. Часть связанных Run недоступна.':partial?'Список прочитан. Есть недоступные источники.':'Список прочитан');
-  listFailed=relatedError;
+  listFailed=relatedError;$('run-list').toggleAttribute('data-stale',relatedError);
   if(relatedError)$('retry-list').hidden=false;
   else finishReadRetry($('retry-list'),$('runs-title'));
  }catch{
   if(g!==generation)return;
   if(listSnapshot && listSnapshot!==key)clearListSnapshot();
   updateMessage($('connection'),readStatus(listSnapshot===key,'список'));
-  listFailed=true;$('retry-list').hidden=false;
+  listFailed=true;$('run-list').setAttribute('data-stale','');$('retry-list').hidden=false;
  }
 }
 const detailRequests=new Map();
