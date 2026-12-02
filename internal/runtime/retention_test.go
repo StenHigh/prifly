@@ -2,11 +2,123 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stenhigh/prifly/internal/flow"
 )
+
+func TestCleanupReleasesExplicitAttachmentAndKeepsReceipt(t *testing.T) {
+	t.Parallel()
+	e, id, claim := assistedFixture(t)
+	ctx := t.Context()
+	task := handOver(t, e, id)
+	command := AttachmentCommand{SchemaVersion: attachmentVersion, CommandID: "command:attach-report", RunID: id, StepID: task.StepInstanceID, AttemptID: task.AttemptID, EnvelopeDigest: task.EnvelopeDigest, OutputPort: "plan", Path: "review.txt"}
+	path := filepath.Join(task.Workspace, command.Path)
+	if err := os.WriteFile(path, []byte("unique attachment body"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := e.AttachSession(ctx, command)
+	if err != nil || first.Receipt.Rejection != nil {
+		t.Fatalf("attach: %+v %v", first, err)
+	}
+	var row Attachment
+	if err := json.Unmarshal(first.Receipt.Result, &row); err != nil || row.Ref == nil {
+		t.Fatalf("attachment receipt: %s %v", first.Receipt.Result, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.SubmitSession(ctx, hostResult(t, e, task, "planned")); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Drive(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := e.AttachSession(ctx, command)
+	if err != nil || !replay.Duplicate || string(replay.Receipt.Result) != string(first.Receipt.Result) {
+		t.Fatalf("replay after settlement: %+v %v", replay, err)
+	}
+	if _, err := e.ReleaseWorktree(ctx, ClaimReleaseRequest{CommandID: "command:release", ClaimID: claim.ID, Generation: claim.Generation}); err != nil {
+		t.Fatal(err)
+	}
+	root := e.Root
+	e.Close()
+	m, err := OpenMonitorMaintenance(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	plan, err := m.PreviewCleanup(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Cleanup(ctx, id, plan.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, artifactMetadataPath(row.Ref.ArtifactID))); !os.IsNotExist(err) {
+		t.Fatalf("explicit attachment survived its Run: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, m.Config.Configuration.ArtifactRoot, strings.TrimPrefix(row.Ref.Digest, "sha256:"))); !os.IsNotExist(err) {
+		t.Fatalf("attachment bytes survived their Run: %v", err)
+	}
+	saved, err := m.Store.LookupReceipt(ctx, first.Receipt.Actor, command.CommandID)
+	if err != nil || string(saved.Result) != string(first.Receipt.Result) {
+		t.Fatalf("cleanup lost the receipt: %+v %v", saved, err)
+	}
+}
+
+func TestCleanupReleasesUnacceptedOutputWhileRunIsRetained(t *testing.T) {
+	t.Parallel()
+	e, id, _ := assistedWorkspaceFixtureWithDecisions(t, "", nil, nil, func(step *flow.StepDefinition) {
+		optional := step.Outputs["plan"]
+		optional.RequiredFor = []string{}
+		step.Outputs["optional"] = optional
+	})
+	ctx := t.Context()
+	task := handOver(t, e, id)
+	attach := func(port, url string) ArtifactRef {
+		t.Helper()
+		cmd := AttachmentCommand{SchemaVersion: attachmentVersion, CommandID: "command:attach-" + port, RunID: id, StepID: task.StepInstanceID, AttemptID: task.AttemptID, EnvelopeDigest: task.EnvelopeDigest, OutputPort: port, URL: url}
+		result, err := e.AttachSession(ctx, cmd)
+		var row Attachment
+		if err != nil || result.Receipt.Rejection != nil || json.Unmarshal(result.Receipt.Result, &row) != nil || row.Ref == nil {
+			t.Fatalf("attach to %s: %+v %v", port, result, err)
+		}
+		return *row.Ref
+	}
+	accepted := attach("plan", "https://example.org/accepted")
+	discarded := attach("optional", "https://example.org/discarded")
+	if _, err := e.SubmitSession(ctx, hostResult(t, e, task, "planned")); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Drive(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	root := e.Root
+	e.Close()
+	m, err := OpenMonitorMaintenance(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	plan, err := m.PreviewCleanup(ctx, "")
+	if err != nil || len(plan.Runs) != 0 {
+		t.Fatalf("claim must retain the Run: %+v %v", plan, err)
+	}
+	if _, err := m.Cleanup(ctx, "", plan.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.Artifact(accepted); err != nil {
+		t.Fatalf("accepted attachment: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, artifactMetadataPath(discarded.ArtifactID))); !os.IsNotExist(err) {
+		t.Fatalf("unaccepted attachment remained in storage: %v", err)
+	}
+}
 
 func TestCleanupRefusesUnfinishedAndUnresolved(t *testing.T) {
 	t.Parallel()

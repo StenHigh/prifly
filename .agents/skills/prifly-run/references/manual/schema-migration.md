@@ -5,7 +5,7 @@
 Используйте миграцию, если прежний package отозвали ради обычного обновления, а его schemas проверены и безопасны.
 Возможность `shared_schema_migration` требует контрактов migration `/1`, package authority `/2` и Run/read `45`.
 Минимальная версия Core — `0.13.89`.
-[Released acceptance](https://github.com/StenHigh/prifly/blob/v0.13.99/openspec/changes/archive/2026-11-09-migrate-revoked-shared-schemas/evidence/released-v0.13.89/README.md)
+[Released acceptance](https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/openspec/changes/archive/2026-11-09-migrate-revoked-shared-schemas/evidence/released-v0.13.89/README.md)
 подтверждает generic scope. Private authority acceptance не выполнялась и требует отдельной проверки владельца.
 
 Для обычного вывода edition используйте `package remove`. Команда отказывает при живых holders и dependents.

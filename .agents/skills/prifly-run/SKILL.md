@@ -14,6 +14,12 @@ Read .prifly/local.yaml as YAML data. Use its exact prifly_executable as
 PRIFLY_BIN and authority_root for every authority command: --project DIR.
 Never edit authority state by hand.
 
+When work produces a screenshot, recording, report or URL for an artifact,
+use session attach --file COMMAND.json before submitting. See the attachment
+command in references/manual/artifacts.md. Copy a local file into the handed
+attempt workspace and name its relative path. Use the exact input ref or the
+declared output port. The task text need not contain a link.
+
 ## Local handbook
 
 Read [the task index](references/manual/index.md) to locate an unfamiliar

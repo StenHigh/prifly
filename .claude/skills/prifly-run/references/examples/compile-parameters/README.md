@@ -85,5 +85,5 @@ Start возвращает `run.run.id`.
 После изменения owner file повторите prepare и review перед новым start.
 Workflow update сохраняет owner file; прежний Run хранит свой контракт.
 
-[Release evidence и повторяемая проверка](https://github.com/StenHigh/prifly/blob/v0.13.99/openspec/changes/archive/2026-11-10-add-project-owned-compile-parameters/evidence/released-v0.13.90/README.md)
+[Release evidence и повторяемая проверка](https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/openspec/changes/archive/2026-11-10-add-project-owned-compile-parameters/evidence/released-v0.13.90/README.md)
 содержат полный synthetic lifecycle, проверенный на опубликованном Linux binary.

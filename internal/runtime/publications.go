@@ -560,9 +560,38 @@ func (e *Engine) serveSteps() (string, func(), error) {
 			return
 		}
 		token := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
-		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
+		timeout := 2 * time.Second
+		if request.Method == http.MethodPost && request.URL.Path == "/attach" {
+			timeout = 40 * time.Second
+			if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout)); err != nil {
+				stepHTTPError(w, err)
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(request.Context(), timeout)
 		defer cancel()
 		switch {
+		case request.Method == http.MethodPost && request.URL.Path == "/attach" && request.URL.RawQuery == "":
+			body, err := io.ReadAll(http.MaxBytesReader(w, request.Body, 16<<10))
+			if err != nil {
+				stepHTTPError(w, local.Reject("invalid_attachment", "attachment command exceeds 16 KiB"))
+				return
+			}
+			c, err := ParseAttachment(body)
+			if err != nil {
+				stepHTTPError(w, local.Reject("invalid_attachment", "invalid attachment command"))
+				return
+			}
+			result, err := e.attach(ctx, c, token, nil)
+			if err != nil {
+				stepHTTPError(w, err)
+				return
+			}
+			if result.Receipt.Rejection != nil {
+				stepHTTPError(w, result.Receipt.Rejection)
+				return
+			}
+			_, _ = w.Write(result.Receipt.Result)
 		case request.Method == http.MethodPost && request.URL.Path == "/publish" && request.URL.RawQuery == "":
 			request.Body = http.MaxBytesReader(w, request.Body, maxPublishBodyBytes)
 			data, err := io.ReadAll(request.Body)

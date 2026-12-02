@@ -44,6 +44,7 @@ Capability без public handler описывается как contract boundary
 | `schedule` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `live_guards` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `reported_cost` | [Процедура](observability.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
+| `artifact_attachments` | [Процедура](artifacts.md) | Сохранить и просмотреть вложения |
 | `artifact_publication` | [Процедура](artifacts.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `artifact_publication_checks` | [Процедура](artifacts.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `artifact_close` | [Процедура](artifacts.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
@@ -61,6 +62,8 @@ Capability без public handler описывается как contract boundary
 | `workspace_tree_artifacts` | [Процедура](workspace.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `git_diff_artifacts` | [Процедура](observability.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `decision_catalog` | [Процедура](decisions.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
+| `choice_runtime_decision` | [Процедура](decisions.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
+| `owner_attempt` | [Процедура](decisions.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `neutral_start` | [Процедура](launch.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `execution_bindings` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `assisted_session_timing` | [Процедура](hosting.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |

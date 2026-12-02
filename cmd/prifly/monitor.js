@@ -164,6 +164,20 @@ function stepArtifacts(run,attempt) {
    return [{side,port,ref,schema,kind:artifactKind(schema,contract?.media_types?.[0]),key:JSON.stringify([side,port,artifactRefKey(ref)])}];
   }));
 }
+function attemptAttachmentRows(state,attempt) {
+ const rows=state?.attachments?.attach||[];
+ if(!attempt)return rows;
+ const admitted=attempt.admitted?.utc;
+ const beforeAdmission=time=>time&&admitted&&time.replace(/Z$/,'')<=admitted.replace(/Z$/,'');
+ return rows.filter(row=>{
+  if(!row.attempt_id||row.attempt_id===attempt.id)return true;
+  if(row.visible_from_run_version>attempt.admitted_run_version)return false;
+  const producer=state.run.attempts?.[row.attempt_id];
+  if(row.output_port)return beforeAdmission((state.run.steps?.[producer?.step_instance_id]?.settled||producer?.settled)?.utc);
+  if(row.publication)return state.run.artifact_publications?.some(p=>p.attempt_id===row.attempt_id&&artifactRefKey(p.artifact_ref)===artifactRefKey(row.parent)&&beforeAdmission(p.accepted.utc));
+  return row.visible_from_run_version>0||beforeAdmission(producer?.settled?.utc);
+ });
+}
 function sameDocument(before,after) {
  if(before?.schema_version!=='workspace-tree-manifest/1'||after?.schema_version!==before.schema_version||before.entrypoint!==after.entrypoint)return false;
  const files=tree=>Array.isArray(tree.files)&&tree.files.length&&tree.files.every(f=>f.path&&f.ref?.digest)?tree.files.map(f=>JSON.stringify([f.path,f.ref.digest])).sort():null;
@@ -740,7 +754,7 @@ function activeWorkAttempts(view){
   return view.driver_live && a.process && a.started && a.status==='running';
  });
 }
-if(typeof module !== 'undefined') module.exports = {stagePositionHTML,activeWorkAttempts,stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
+if(typeof module !== 'undefined') module.exports = {attemptAttachmentRows,stagePositionHTML,activeWorkAttempts,stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
 if(typeof document !== 'undefined') {
 const $ = id => document.getElementById(id);
 const personalView=window.priflyPersonal;
@@ -1211,8 +1225,67 @@ function readable(value,key='',depth=0) {
  return '<dl class="kv">'+Object.entries(value).map(([k,v])=>`<dt>${esc(label(k))}</dt><dd>${readable(v,key+':'+k,depth+1)}</dd>`).join('')+'</dl>';
 }
 function section(title,value,key,open=false) {return `<details class="facts-section" data-key="${esc(key)}" ${open?'open':''}><summary>${esc(title)}</summary><div class="facts-body">${readable(value,key)}</div></details>`;}
+function attachmentParentLinks(rows,visible) {
+ const aliases=new Set(rows.map(row=>row.name));
+ const links=rows.map(row=>{
+  const key=artifactRefKey(row.parent);
+  const portFor=a=>stepArtifacts(state.run,a).find(p=>artifactRefKey(p.ref)===key);
+  const attempt=state.run.attempts?.[row.attempt_id]||values(state.run.attempts).filter(portFor).sort((a,b)=>a.admitted_run_version-b.admitted_run_version)[0];
+  const stage=state.run.activations?.[attempt?.stage_activation_id]?.stage_id;
+  const name=portFor(attempt)?.port||visible.find(p=>p.ref&&artifactRefKey(p.ref)===key)?.name||row.parent.artifact_id;
+  const label=[name,row.origin==='agent'?'Добавил агент':'Из текста',stage,attempt?'Попытка '+short(attempt.id):'',row.field,aliases.size>1?row.name:''].filter(Boolean).join(' · ');
+  return attempt?'<a href="'+esc(runHash(source,selected,{tab:'artifacts',node:attempt.id,artifact:key,...sliceParams()}))+'">'+esc(label)+'</a>':artifact(row.parent,label);
+ });
+ return [...new Set(links)].join(' · ');
+}
+function attachmentList(rows,visible) {
+ const groups=new Map();
+ for(const row of rows){
+  const key=row.ref?artifactRefKey(row.ref):JSON.stringify([row.parent,row.target,row.reason]);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(row);
+ }
+ const reasons={file_missing:'Файл отсутствовал',file_unavailable:'Файл недоступен или превышает предел',unsafe_path:'Путь недоступен',directory_manifest_missing:'Список файлов каталога не передан'};
+ return [...groups.values()].map(group=>{
+  const first=group[0];
+  const item=first.ref?artifact(first.ref,first.name,false,first.name):'<p>'+esc(first.name)+' · '+esc(reasons[first.reason]||first.reason)+'</p>';
+  return '<div class="attachment-item">'+item+'<small>'+attachmentParentLinks(group,visible)+'</small></div>';
+ }).join('');
+}
+function attachmentsHTML(ref,attempt,ancestors){
+ const index=state?.attachments;
+ if(!index)return '<p class="muted">'+(detailAux.has('attachments')?'Не удалось прочитать вложения.':'Загрузка вложений…')+'</p>';
+ if(!index.schema_version)return '<p class="muted">В этом Run вложения не записывались.</p>';
+ const visible=attemptAttachmentRows(state,attempt);
+ const rows=ref?visible.filter(row=>artifactRefKey(ref)===artifactRefKey(row.parent)&&(!row.ref||!ancestors?.has(artifactRefKey(row.ref)))):visible;
+ return (rows.length?attachmentList(rows,visible):'<p class="muted">Вложений нет.</p>')+(index.truncated?'<p>Сбор ссылок ограничен бюджетом Run.</p>':'');
+}
+function attachmentSourcesHTML(ref,visible) {
+ const parents=visible.filter(row=>row.ref&&artifactRefKey(row.ref)===artifactRefKey(ref));
+ return parents.length?'<section><h5>Родительские артефакты</h5>'+attachmentParentLinks(parents,visible)+'</section>':'';
+}
+function artifactRequest(authority,ref) {
+ const key=artifactRefKey(ref);
+ const index=state?.attachments;
+ const scoped=source===authority&&index?.run_id===selected&&index.attach?.some(row=>row.ref&&artifactRefKey(row.ref)===key);
+ const params={source:authority,artifact_id:ref.artifact_id||ref.id,revision:ref.revision,digest:ref.digest};
+ if(scoped)Object.assign(params,{id:selected},sliceParams());
+ return {path:scoped?'/api/attachment':'/api/artifact',params,key:JSON.stringify([authority,scoped?selected:null,scoped?historyCut:null,key])};
+}
 function artifactBody(a,documentPath='') {
  const parsed=parseMaybe(a.content);
+ const descriptor=a.artifact;
+ const request=descriptor&&artifactRequest(source,descriptor);
+ const base=request&&endpoint(request.path).href+'?'+esc(new URLSearchParams(request.params).toString());
+ if(descriptor?.format==='blob'){
+  const download='<a href="'+base+'&amp;download=1" download>Скачать файл</a>';
+  if(descriptor.media_type==='application/vnd.prifly.url+json' && safeArtifactURL(parsed?.url))return '<p><a href="'+esc(parsed.url)+'" target="_blank" rel="noopener noreferrer">'+esc(parsed.url)+' ↗</a></p>';
+  if(request.path==='/api/attachment' && ['image/png','image/jpeg','image/gif','image/webp','video/mp4','video/webm'].includes(descriptor.media_type)){
+   const src=base+'&amp;preview=1';
+   return (descriptor.media_type.startsWith('image/')?'<img class="attachment-media" src="'+src+'" alt="'+esc(documentPath||'Изображение')+'">':'<video class="attachment-media" controls preload="metadata" src="'+src+'"></video>')+'<p>'+download+' · '+esc(a.bytes)+' байт</p>';
+  }
+  if(descriptor.media_type?.split(';')[0]==='text/html')return '<p>'+download+' · '+esc(a.bytes)+' байт</p><pre>'+esc(a.content)+'</pre>'+(a.truncated?'<button data-full>Загрузить целиком</button>':'');
+ }
  const schema=a.artifact?.schema_ref?.id,media=a.artifact?.media_type||'',key=artifactRefKey(a.artifact||{});
  const sourceText=`<pre class="raw" data-scroll="blob:${esc(key)}">${esc(a.content)}</pre>`;
  let preview=sourceText;
@@ -1223,8 +1296,7 @@ function artifactBody(a,documentPath='') {
    return artifactReader.gallery([{name:documentPath||'Изображение',src:artifactReader.imageURL(source,ref,'inline')}])+
     '<a download href="'+esc(artifactReader.imageURL(source,ref,'download'))+'">Скачать изображение</a>';
   }
-  const query=new URLSearchParams({source,artifact_id:ref.id,revision:ref.revision,digest:ref.digest,download:'1'});
-  return `<p class="muted">${esc(media||'Двоичный файл')} · ${esc(a.bytes)} байт</p><p><a href="api/artifact?${esc(query)}" download>Скачать артефакт</a></p>`;
+  return `<p class="muted">${esc(media||'Двоичный файл')} · ${esc(a.bytes)} байт</p><p><a href="${base}&amp;download=1" download>Скачать артефакт</a></p>`;
  }
  if(!a.truncated && markdown) {
   preview=artifactMarkdown(a.content);
@@ -1383,20 +1455,20 @@ function waitForArtifactVisibility(){
   document.addEventListener('visibilitychange',resume);
  });
 }
-async function fetchSelectedArtifact(params){
+async function fetchSelectedArtifact(path,params){
  for(;;){
   if(document.hidden)await waitForArtifactVisibility();
   const foreground=visibleReads.signal;
-  try{return await get('/api/artifact',params);}
+  try{return await get(path,params);}
   catch(error){if(!foreground.aborted)throw error;}
  }
 }
 function readStepArtifact(authority,ref,full=false) {
- const key=authority+':'+artifactRefKey(ref),cached=artifactCache.get(key);
+ const {path,params,key}=artifactRequest(authority,ref),cached=artifactCache.get(key);
  if(cached&&(!full||!cached.truncated))return Promise.resolve(cached);
  const requestKey=key+':'+full;
  if(!stepArtifactRequests.has(requestKey))stepArtifactRequests.set(requestKey,
-  fetchSelectedArtifact({source:authority,...ref,...(full?{full:'1'}:{})}).then(value=>{
+  fetchSelectedArtifact(path,{...params,...(full?{full:'1'}:{})}).then(value=>{
    if(!artifactCache.has(key)||!value.truncated)artifactCache.set(key,value);
    return artifactCache.get(key);
   }).finally(()=>stepArtifactRequests.delete(requestKey)));
@@ -1406,12 +1478,20 @@ function renderStepArtifacts(run,attempt,workspace=false) {
  if(!workspace&&stepInspector.parentElement!==inspectorHome)inspectorHome.insertBefore(stepInspector,$('node'));
  const box=$('step-artifacts');
  if(!attempt){box.hidden=true;box.replaceChildren();stepArtifactView=null;return;}
- const rows=stepArtifacts(run,attempt),identity=JSON.stringify([source,run.id,attempt.id]);
- const requested=workspace?route().get('artifact'):null;
- const inventory=JSON.stringify([rows,!!attempt.accepted,requested]);
+ const rows=stepArtifacts(run,attempt),requested=(workspace&&route().get('artifact'))||route().get('art');
+ const identity=JSON.stringify([source,run.id,attempt.id,requested]);
+ if(requested && !rows.some(row=>artifactRefKey(row.ref)===requested)) {
+  const visible=attemptAttachmentRows(state,attempt);
+  const relation=visible.find(row=>row.attempt_id===attempt.id&&artifactRefKey(row.parent)===requested);
+  if(relation) {
+   const parent=visible.find(row=>row.ref && artifactRefKey(row.ref)===requested);
+   rows.push({key:requested,side:'input',port:parent?.name||'Родительский артефакт',ref:relation.parent,kind:'Артефакт'});
+  }
+ }
+ const inventory=JSON.stringify([rows,!!attempt.accepted,state?.attachments?.schema_version||!!state?.attachments,state?.attachments?.attach,detailAux.has('attachments')]);
  if(stepArtifactView?.identity===identity&&stepArtifactView.inventory===inventory)return;
  const previous=stepArtifactView?.identity===identity?stepArtifactView.selected:null;
- const chosen=(requested&&rows.find(row=>[row.key,row.side+':'+row.port].includes(requested)))||rows.find(row=>row.key===previous)||rows.find(row=>row.side==='output'&&row.port!=='diff'&&row.port!=='step_diff')||rows[0];
+ const chosen=rows.find(row=>row.key===previous)||rows.find(row=>[row.key,row.side+':'+row.port,artifactRefKey(row.ref)].includes(requested))||rows.find(row=>row.side==='output'&&row.port!=='diff'&&row.port!=='step_diff')||rows[0];
  stepArtifactView={identity,inventory,rows,attempt,run,selected:chosen?.key,authority:source,revision:0};
  box.hidden=false;
  const group=(side,label,empty)=>`<section class="artifact-flow-list" aria-label="${label}"><h5>${label}</h5>`+
@@ -1484,7 +1564,7 @@ async function loadStepArtifact(full=false) {
   if(selectedButton){const kind=artifactKind(value.artifact.schema_ref?.id,value.artifact.media_type);selectedButton.querySelector('small').textContent=kind;selectedButton.querySelector('.art-glyph').innerHTML=artifactGlyph(kind);}
   const isTree=value.artifact.schema_ref?.id==='core:schema/workspace-tree-manifest';
   const body=artifactBody(value);
-  box.innerHTML=artifactMetadata(value.artifact,view)+(isTree?extra+body:body+extra);
+  box.innerHTML=artifactMetadata(value.artifact,view)+(isTree?extra+body:body+extra)+'<section><h5>Вложения</h5>'+attachmentsHTML(row.ref,view.attempt)+'</section>'+attachmentSourcesHTML(row.ref,attemptAttachmentRows(state,view.attempt));
   if(value.truncated){
    const fullButton=box.querySelector('[data-full]');
    fullButton?.removeAttribute('data-full');
@@ -1532,7 +1612,7 @@ function hydrate(box) {
  for(const host of box.querySelectorAll('.dv'))artifactReader.mountDiff(host);
  for(const element of box.querySelectorAll('[data-run-depth]')) {const depth=Number(element.dataset.runDepth);if(Number.isSafeInteger(depth)&&depth>=0)element.style.setProperty('--run-depth',String(depth));}
  for(const details of box.querySelectorAll('details[data-ref]')) {
-  const ref=JSON.parse(details.dataset.ref),cached=artifactCache.get(source+':'+artifactRefKey(ref));
+  const ref=JSON.parse(details.dataset.ref),cached=artifactCache.get(artifactRequest(source,ref).key);
   if(cached && details.open) mountArtifact(details,cached);
   else if(details.open && !cached) loadArtifact(details);
  }
@@ -1540,10 +1620,21 @@ function hydrate(box) {
 }
 function mountArtifact(details,value) {
  const box=details.querySelector('.artifact-content');
- if(box.dataset.loaded===String(value.truncated))return;
- box.dataset.loaded=String(value.truncated);
- box.innerHTML=artifactBody(value,details.dataset.documentPath);
- hydrate(box);
+ const attempt=tab==='workflow'&&state?.run?receivedAttempt(state.run,nodeID):null;
+ if(box.dataset.loaded!==String(value.truncated)){
+  box.dataset.loaded=String(value.truncated);
+  box.innerHTML=artifactBody(value,details.dataset.documentPath)+'<div class="artifact-relations"></div>';
+  hydrate(box);
+ }
+ if(!state?.run)return;
+ const ref=JSON.parse(details.dataset.ref);
+ const ancestors=new Set();
+ for(let current=details;current;current=current.parentElement?.closest('details[data-ref]')){
+  ancestors.add(artifactRefKey(JSON.parse(current.dataset.ref)));
+ }
+ const visible=attemptAttachmentRows(state,attempt);
+ const relations='<section><h5>Вложения</h5>'+attachmentsHTML(ref,attempt,ancestors)+'</section>'+attachmentSourcesHTML(ref,visible);
+ preserve(box.querySelector(':scope > .artifact-relations'),relations);
 }
 async function loadArtifact(details,full=false) {
  const ref=JSON.parse(details.dataset.ref),g=JSON.stringify([source,selected]);
@@ -1558,7 +1649,7 @@ document.addEventListener('toggle',event=>{
  if(!d.open)return;
 
  if(d.matches?.('details[data-ref]')){
-  const value=artifactCache.get(source+':'+artifactRefKey(JSON.parse(d.dataset.ref)));
+  const value=artifactCache.get(artifactRequest(source,JSON.parse(d.dataset.ref)).key);
   if(value)mountArtifact(d,value);
   else loadArtifact(d);
  }
@@ -1794,7 +1885,7 @@ function renderNode() {
 async function loadFiles() {
  const g=source+selected,id=nodeID,a=state.run.attempts[id],box=$('file-list');box.textContent='Читаем сохранённые manifests…';
  try {
-  const readTrees=async refs=>{const result=[];for(const ref of refs){const v=await fetchSelectedArtifact({source,...ref,full:'1'}),p=parseMaybe(v.content);if(p?.schema_version==='workspace-tree-manifest/1' && Array.isArray(p.files))result.push(p);}return result;};
+  const readTrees=async refs=>{const result=[];for(const ref of refs){const v=await readStepArtifact(source,ref,true),p=parseMaybe(v.content);if(p?.schema_version==='workspace-tree-manifest/1' && Array.isArray(p.files))result.push(p);}return result;};
   const before=await readTrees(values(a.context?.inputs).map(v=>v.ref)),after=await readTrees(values(a.accepted?.outputs));
   if(g!==source+selected || id!==nodeID || !box.isConnected)return;
   if(before.length===1 && after.length===1){const rows=fileChanges(before[0],after[0]);box.innerHTML='<p>Изменения между сохранёнными входным и выходным деревьями:</p>'+ (rows.length?readable(rows):'<p>Изменений файлов нет.</p>');}
@@ -1988,8 +2079,9 @@ function renderDetail() {
  if(tab==='facts'){
   const costs=values(run.attempts).flatMap(a=>(a.reported_costs||[]).map(c=>({attempt_id:a.id,...c})));
   preserve($('question'),decisionDetailsHTML(run,decisionRoute(route()),historyCut!==null,state.epic_task));
-  if(!personalView.enabled('raw'))preserve($('facts'),personalResults(run));
-  else preserve($('facts'),section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
+  const allAttachments='<details class="facts-section" data-key="all-attachments"><summary>Все вложения Run</summary>'+attachmentsHTML(null,null)+'</details>';
+  if(!personalView.enabled('raw'))preserve($('facts'),personalResults(run)+allAttachments);
+  else preserve($('facts'),allAttachments+section('Выходные артефакты',run.output_artifacts,'outputs',true)+section('Решения',run.decision_ledger,'decisions',true)+section('Проверки',run.check_executions,'checks')+section('Ожидающая приёмка',run.pending_acceptance,'acceptance')+section('Диагностика',run.diagnostics,'diagnostics',true)+section('Отклонения качества',run.waivers,'waivers')+section('Публикации артефактов',run.artifact_publications,'publications')+section('Заявленная стоимость по попыткам и источникам',costs,'costs')+section('Входные артефакты',run.input_artifacts,'inputs')+section('Закреплённые ресурсы контекста',run.context_resources,'resources')+section('Ожидания, сигналы и ограничения',{waits:run.wait_registrations,inbox:run.inbox,guards:run.guards},'control')+raw(run,'run'));
  }
  if(enterAfterRead){
   enterAfterRead=false;
@@ -2429,7 +2521,7 @@ function renderReadState(){
 }
 function updateDetail() {
  if(!state)return;
- const version=JSON.stringify([state.taskTitle,state.run_version,state.event_sequence,state.answer_queued,state.chat_url,state.run.settled?null:executionProjection.monitorIntervalEnd(state),state.driver_live,state.capacity,state.progress?.attempts,state.progress?.as_of?.utc,state.output?.attempt_id,state.output?.state,(state.output?.streams||[]).map(x=>x.end_offset),selectedRead.stale,detailAux.has('progress')]);
+ const version=JSON.stringify([state.taskTitle,state.run_version,state.event_sequence,state.answer_queued,state.chat_url,state.run.settled?null:executionProjection.monitorIntervalEnd(state),state.driver_live,state.capacity,state.progress?.attempts,state.progress?.as_of?.utc,state.output?.attempt_id,state.output?.state,state.attachmentSeq,detailAux.has('attachments'),(state.output?.streams||[]).map(x=>x.end_offset),selectedRead.stale,detailAux.has('progress')]);
  if(stamp!==version){stamp=version;renderDetail();}
  else renderDetailRead();
  renderReadState();
@@ -2477,10 +2569,11 @@ async function refreshDetail(g){
  if(g!==generation || flight.signal.aborted)return;
  const previous=state,run=next.run,programs=programsIn(run);
  const shown=tab==='workflow' && nodeID?receivedAttempt(run,nodeID):null;
- const brief=run.brief_ref,briefKey=brief && params.source+':'+artifactRefKey(brief);
+ const brief=run.brief_ref,briefRequest=brief&&artifactRequest(params.source,brief),briefKey=briefRequest?.key;
  const briefArtifact=briefKey && artifactCache.get(briefKey);
  next.taskTitle=runTaskTitle(next.input_values,parseMaybe(briefArtifact?.content),'');
  next.capacity=previous?.capacity;
+ next.attachments=previous?.attachments;next.attachmentSeq=previous?.attachmentSeq;
  next.progress=matchingProgress(previous?.progress,programs);
  if(shown && previous?.output?.attempt_id===shown.id)next.output=previous.output;
  state=next;selectedRead={at:new Date().toISOString(),stale:false};
@@ -2489,7 +2582,12 @@ async function refreshDetail(g){
  if(historyCut===null && runStatusChanged(previous?.run,run)){
   signalStatusChange($('overview').querySelector('.observation-heading .badge'));
  }
- if(brief && !briefArtifact)readDetailPart('brief',g,signal=>get('/api/artifact',{source:params.source,...brief},signal),value=>{
+ if(next.attachmentSeq!==next.event_sequence)readDetailPart('attachments',g,signal=>get('/api/attachments',params,signal),value=>{
+  state.attachments=value;state.attachmentSeq=next.event_sequence;
+  const pane={overview:'overview-metadata',workflow:'node',artifacts:'artifact-workspace',facts:'facts'}[tab];
+  if(pane)hydrate($(pane));
+ });
+ if(brief && !briefArtifact)readDetailPart('brief',g,signal=>get(briefRequest.path,briefRequest.params,signal),value=>{
   artifactCache.set(briefKey,value);state.taskTitle=runTaskTitle(state.input_values,parseMaybe(value.content),'');
  });
  if(historyCut===null && (tab==='overview' || tab==='facts') && (!terminalStatuses.includes(run.status) || (personalView.enabled('resources') && run.stage_resources)))readDetailPart('capacity',g,signal=>get('/api/capacity',{source:params.source},signal),value=>{state.capacity=value;});

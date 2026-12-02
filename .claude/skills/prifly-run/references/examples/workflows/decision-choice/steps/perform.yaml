@@ -1,0 +1,8 @@
+authoring: prifly-step/1
+id: example:step/perform
+version: 1.0.0
+kind: worker
+executor: {adapter_ref: "{{assisted}}", operation: session}
+instructions_ref: "{{context_perform}}"
+effects: {class: none, retry_class: never}
+result_schema_ref: "{{result}}"

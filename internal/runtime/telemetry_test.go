@@ -1379,7 +1379,8 @@ func TestTelemetrySamplesRecordedWithCommand(t *testing.T) {
 // that read linear: the population this build qualifies for must be answered
 // inside the bound a person waits at a terminal, not eventually.
 func TestTelemetryRegressionScansItsWholePopulation(t *testing.T) {
-	t.Parallel()
+	// This test measures a wall-clock contract. Run it before this package's
+	// parallel tests start competing with the measured query for CPU.
 	e, _, command := publicationFixture(t, nil)
 	base, _ := publicationRun(t, e, command)
 	// The scan is bounded by records and by bytes, and for Runs of a realistic

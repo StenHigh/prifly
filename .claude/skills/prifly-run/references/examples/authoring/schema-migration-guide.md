@@ -5,7 +5,7 @@
 Project требует профиль `/3` или новее для выбора миграции. Legacy `/2` отказывает до import, claim и Run.
 Минимальные контракты: migration `/1`, authority-packages `/2`, `core-state/45`, `core-read/45`; Project summary/start `/9` при явном выборе.
 Минимальная версия Core — `0.13.89`.
-[Released acceptance](https://github.com/StenHigh/prifly/blob/v0.13.99/openspec/changes/archive/2026-11-09-migrate-revoked-shared-schemas/evidence/released-v0.13.89/README.md)
+[Released acceptance](https://github.com/StenHigh/prifly/blob/f53b308fc2a17b4a3cd2c86437251145cca56fa4/openspec/changes/archive/2026-11-09-migrate-revoked-shared-schemas/evidence/released-v0.13.89/README.md)
 подтверждает generic scope. Private authority acceptance выполняется отдельно.
 
 Request передаётся в `package schema-migration prepare --request request.json`.

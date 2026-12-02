@@ -1,0 +1,4 @@
+id: example:context/prepare
+version: 1.0.0
+media_type: text/plain
+text: Request the allow decision. Write the boolean true in the allow output slot to exercise a conflicting worker echo.
