@@ -101,6 +101,16 @@ const branchStatus=runStatus({source:'authority',status:'failed',latest_descenda
 assert.match(branchStatus,/Этот Run/);assert.match(branchStatus,/Ошибка/);
 assert.match(branchStatus,/Последний производный Run/);assert.match(branchStatus,/Успешно/);
 assert.match(branchStatus,/href="#source=authority&amp;run=run%3Arecovery"/);
+{
+ const waiting={run_id:'run:waiting',status:'running',board:{category:'waiting',reasons:[{code:'host'}]}};
+ assert.match(runStatus(waiting),/catalogue-state-dot/);
+ assert.match(runStatus(waiting),/В работе · ждёт хоста/);
+ assert.doesNotMatch(runStatus(waiting),/data-host-taken|catalogue-work-dot/);
+ for(const row of [{...waiting,error:'offline'},{...waiting,status:'failed'},
+                    {...waiting,board:{category:'decision'}},{...waiting,status:'completed',outcome:'partial'}]){
+  assert.doesNotMatch(runStatus(row),/catalogue-state-dot/);
+ }
+}
 const issue40Status=runStatus({source:'authority',run_id:'run:original',status:'completed',outcome:'partial',branch_outcomes:[
  {run_id:'run:continued',status:'completed',outcome:'partial',run_count:2,rounds:6,review:{attempt:'attempt:fixed',final_step:'aif:step/fix',review_step:'aif:step/review',gate_schema:'aif:schema/gate-result',before_schema:'aif:schema/implementation',after_schema:'aif:schema/implementation'},reason:{code:'repeat_limit',text:'Достигнут лимит повторов',action:'workflow',stage_activation_id:'activation:limit',workflow_invocation_id:'invocation:batch'}}]});
 assert.match(issue40Status,/Частично/);assert.match(issue40Status,/2 Run.*6 раундов/s);
