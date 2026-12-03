@@ -18,5 +18,5 @@
 ## 4. Завершить сравнение и проверить выпуск
 
 - [ ] 4.1 Проверить итоговые входы командой `make ci-check-once CHECK_CONTEXT=<actual-profile>`. Запустить прямые `verify` и `qualify` для итогового SHA через `python3 -B scripts/ensure-release-checks.py --sha SHA --ref REF --wait --timeout 3600`.
-- [ ] 4.2 Сохранить итоговое сравнение в `evidence/results.md`. Указать время, ссылки, различия окружения и подтверждение полного состава. Проверить допуск точного SHA через `scripts/tag-release.py` в режиме `--dry-run`.
-- [ ] 4.3 Сверить diff реализации с её базой командой `git diff --exit-code BASE -- openspec/changes/archive`. Убедиться, что историческое evidence выпуска и опубликованные теги сохранили исходные данные. Выполнить `openspec validate parallelize-release-qualification --strict`.
+- [x] 4.2 Сохранить итоговое сравнение в `evidence/results.md`. Указать время, ссылки, различия окружения и подтверждение полного состава. Проверить допуск точного SHA через `scripts/tag-release.py` в режиме `--dry-run`.
+- [x] 4.3 Сверить diff реализации с её базой командой `git diff --exit-code BASE -- openspec/changes/archive`. Убедиться, что историческое evidence выпуска и опубликованные теги сохранили исходные данные. Выполнить `openspec validate parallelize-release-qualification --strict`.

@@ -39,3 +39,72 @@
 
 Исходный маршрут e2e на этом SHA успешно выполнил основной набор и обе
 проверки совместимости. Замер записан до правок маршрута e2e.
+
+## Этап 2. Параллельный e2e
+
+Проверенный SHA — `47d56753a04d6ed9cbe2ab88cbf0d64e8b506ddf`. Оба workflow выполнили полный набор на этом SHA. [verify 47210837831, попытка 1](https://github.com/StenHigh/prifly/actions/runs/47210837831) · [qualify 47210848152, попытка 1](https://github.com/StenHigh/prifly/actions/runs/47210848152)
+
+`verify` занял **2:51**. `qualify` занял **8:06** (486 с). Разница с исходным `qualify` — +1345 с экономии (+73.5%).
+Разница с предыдущим этапом — +144 с (+22.9%).
+
+| Задача | Задержка до runner, с | Длительность | Длительность, с |
+|---|---:|---:|---:|
+| [e2e build](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144627616002) | 2 | 0:55 | 55 |
+| [e2e compatibility](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144628215107) | 3 | 2:37 | 157 |
+| [e2e core](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144628215228) | 3 | 1:34 | 94 |
+| [e2e extension-points](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144628215110) | 3 | 1:12 | 72 |
+| [e2e unified](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144628215099) | 3 | 1:29 | 89 |
+| [e2e workflow-composition](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144628215222) | 3 | 3:34 | 214 |
+| [preflight](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144627529676) | 2 | 0:06 | 6 |
+| [race cmd/prifly 0/3](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144627616128) | 2 | 7:54 | 474 |
+| [race cmd/prifly 1/3](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144627616134) | 2 | 5:41 | 341 |
+| [race cmd/prifly 2/3](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144627616001) | 2 | 4:27 | 267 |
+| [race internal/runtime 0/3](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144627616148) | 2 | 5:09 | 309 |
+| [race internal/runtime 1/3](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144627616022) | 2 | 4:41 | 281 |
+| [race internal/runtime 2/3](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144627616041) | 2 | 4:05 | 245 |
+| [race other packages](https://github.com/StenHigh/prifly/actions/runs/47210848152/job/144627615943) | 3 | 2:10 | 130 |
+
+Сумма длительностей задач — **2734 с**. Самая долгая задача — `race cmd/prifly 0/3`, **7:54**. Задержку до runner считаем от создания задачи до её старта. Время пропущенных задач в таблицу не входит.
+
+| Задача | Образ runner | Go | Cache Actions |
+|---|---|---|---|
+| e2e build | ubuntu-26.04 20261129.15.1 | go1.27.4 | hit |
+| e2e compatibility | ubuntu-26.04 20261129.15.1 | go1.27.4 | — |
+| e2e core | ubuntu-26.04 20261129.15.1 | — | — |
+| e2e extension-points | ubuntu-26.04 20261129.15.1 | — | — |
+| e2e unified | ubuntu-26.04 20261129.15.1 | — | — |
+| e2e workflow-composition | ubuntu-26.04 20261129.15.1 | — | — |
+| race cmd/prifly 0/3 | ubuntu-26.04 20261122.9.1 | go1.27.4 | hit |
+| race cmd/prifly 1/3 | ubuntu-26.04 20261122.9.1 | go1.27.4 | hit |
+| race cmd/prifly 2/3 | ubuntu-26.04 20261129.15.1 | go1.27.4 | hit |
+| race internal/runtime 0/3 | ubuntu-26.04 20261122.9.1 | go1.27.4 | hit |
+| race internal/runtime 1/3 | ubuntu-26.04 20261129.15.1 | go1.27.4 | hit |
+| race internal/runtime 2/3 | ubuntu-26.04 20261129.15.1 | go1.27.4 | hit |
+| race other packages | ubuntu-26.04 20261129.15.1 | go1.27.4 | hit |
+
+Маршрут e2e от старта задачи сборки до завершения последней группы занял **4:32** (272 с). На первом этапе цельная задача e2e заняла **7:21**. Разница — +169 с. В логах подтверждены все 17 сценариев, сверка бинария во всех группах и две проверки совместимости.
+
+Во втором прогоне семь race-артефактов подтвердили те же 13 пакетов и все 1210
+тестов верхнего уровня двух разбитых пакетов. `tag-release.py --dry-run` принял
+точный SHA с прямыми `verify` и `qualify` в первой попытке.
+
+Самая долгая задача обоих прогонов — одна группа race для CLI. Изменение
+маршрута e2e сократило его собственное время. Разница полного qualify включает
+также разброс длительности race и условий runner, перечисленных в таблицах.
+
+### Локальные проверки
+
+`make release-ci-check`, `make scripts-check` и строгая проверка OpenSpec
+прошли. Новый тест ёмкости прошёл за 3,35 с. При добавленной ошибке в сценарии
+процесс завершился и освободил слот. Проверка общего бинария отклонила чужой
+SHA и файл с изменённой контрольной суммой.
+
+Первый локальный `ci-check-once` прошёл Go-тесты и остановился на системном
+Go 1.27.2 в дочернем `staticcheck`. Повтор с Go 1.27.4 в `PATH` достиг
+20-минутного предела тестов CLI. В runtime на этом хосте часть проверок также
+достигла своих пределов ожидания. Результаты локальных запусков относятся
+к той же версии исходников, которую CI проверил успешно.
+
+Первый полный местный `make e2e` прошёл core и extension-points. Сценарий
+композиции остановился на 60-секундном ожидании `run next`. Отдельный повтор
+композиции и unified выполняется с тем же бинарём.
