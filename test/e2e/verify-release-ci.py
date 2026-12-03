@@ -85,7 +85,29 @@ def main() -> int:
     if 'tags-ignore: ["**"]' not in verify:
         print("verify workflow must run for branches and skip release tags", file=sys.stderr)
         return 1
-    # The everyday gate is split into jobs; splitting must not drop a check.
+    verify_routing = (
+        "branches: [main]", "pull_request:", "fetch-depth: 0",
+        "pull_request) scope=$(python3 -B scripts/test-changed.py --ci-route pr --committed",
+        "push) scope=$(python3 -B scripts/test-changed.py --ci-route main --committed",
+        "workflow_dispatch) scope=full",
+        "if: steps.route.outputs.scope == 'full'",
+        "if: steps.route.outputs.scope == 'docs'",
+        'run: make check-fast CHECK_BASE="$DIFF_BASE" CHECK_COMMITTED=1',
+        "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+        "|| github.sha }}",
+    )
+    affected = job_section(verify, "affected")
+    final = job_section(verify, "checks")
+    if (any(item not in verify for item in verify_routing)
+        or "if: needs.preflight.outputs.scope == 'affected'" not in affected
+        or 'run: make check-fast CHECK_BASE="$DIFF_BASE" CHECK_COMMITTED=1' not in affected
+        or "if: always()" not in final
+        or "needs: [preflight, affected, static, engine, packages]" not in final
+        or 'affected:) expected="success:skipped:skipped:skipped"' not in final):
+        print("verify must route ordinary changes through the shared selector and preserve full release dispatch",
+              file=sys.stderr)
+        return 1
+    # The full gate is split into jobs; splitting must not drop a check.
     # Every target of ci-check runs in verify -- `test` as the engine shards
     # plus every other package -- and qualify runs race and the full e2e.
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
@@ -111,8 +133,9 @@ def main() -> int:
         return 1
     # Reuse may skip a batch only behind the exact-SHA evidence preflight.
     for name, workflow, jobs in (("verify", verify, ("static", "engine", "packages")), ("qualify", qualify, ("race", "e2e"))):
-        required = ("actions: read", "concurrency:", "group: ${{ github.workflow }}-${{ github.sha }}",
-                    "cancel-in-progress: false", "expected_sha:", "force:", "type: boolean")
+        required = ("actions: read", "concurrency:", "expected_sha:", "force:", "type: boolean")
+        if name == "qualify":
+            required += ("group: ${{ github.workflow }}-${{ github.sha }}", "cancel-in-progress: false")
         if any(item not in workflow for item in required):
             print(name+" lacks safe exact-SHA serialization/inputs", file=sys.stderr)
             return 1

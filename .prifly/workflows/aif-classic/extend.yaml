@@ -18,7 +18,7 @@ answers:
     plan_logging: minimal # the CLI has no logging: one final document on stdout
     gate_warnings: ignore
     gate_checks: |
-      make ci-check-once GO="$(go env GOROOT)/bin/go"
+      make check-fast GO="$(go env GOROOT)/bin/go"
       openspec validate --all --strict --no-interactive
       git diff --check
 settings:

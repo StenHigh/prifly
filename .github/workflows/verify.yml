@@ -1,12 +1,10 @@
 name: verify
 
-# The everyday gate, on every branch push and pull request: every test and every
-# static check, split into jobs that run at once. The race detector and the full
-# end-to-end suite are the pre-release qualification (qualify.yml). Release tags
-# never run either again: a tag is cut from a tree that already passed both.
+# PRs check affected inputs. Pushes to main check the product or documentation.
+# A manual dispatch runs the full release verify contract on the exact SHA.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
     tags-ignore: ["**"]
   pull_request:
   workflow_dispatch:
@@ -24,10 +22,10 @@ permissions:
   contents: read
   actions: read
 
-# Serialize this exact tested commit; a queued duplicate rechecks evidence.
+# Cancel obsolete PRs and serialize full batches on the exact SHA.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GOTOOLCHAIN: local
@@ -40,15 +38,66 @@ jobs:
     outputs:
       execute: ${{ steps.check.outputs.execute }}
       source_run: ${{ steps.check.outputs.source_run }}
+      scope: ${{ steps.route.outputs.scope }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select checks
+        id: route
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) scope=$(python3 -B scripts/test-changed.py --ci-route pr --committed --base "$DIFF_BASE") ;;
+            push) scope=$(python3 -B scripts/test-changed.py --ci-route main --committed --base "$DIFF_BASE") ;;
+            workflow_dispatch) scope=full ;;
+            *) exit 1 ;;
+          esac
+          case "$scope" in docs|affected|full) ;; *) exit 1 ;; esac
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          printf 'Selected checks: %s\n' "$scope" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check documentation
+        if: steps.route.outputs.scope == 'docs'
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: make check-fast CHECK_BASE="$DIFF_BASE" CHECK_COMMITTED=1
       - name: Existing full batch
         id: check
+        if: steps.route.outputs.scope == 'full'
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           FORCE_CHECKS: ${{ inputs.force }}
         run: python3 -B scripts/release_checks.py --preflight verify
+  affected:
+    needs: preflight
+    if: needs.preflight.outputs.scope == 'affected'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: prifly-go-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: prifly-go-${{ runner.os }}-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check affected inputs
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha }}
+        run: make check-fast CHECK_BASE="$DIFF_BASE" CHECK_COMMITTED=1 GO="$(go env GOROOT)/bin/go"
+
   static:
     needs: preflight
     if: needs.preflight.outputs.execute == 'true'
@@ -120,3 +169,30 @@ jobs:
           restore-keys: prifly-go-${{ runner.os }}-
       - name: Every package but the engine
         run: make test-rest GO="$(go env GOROOT)/bin/go"
+
+  checks:
+    name: Change checks
+    if: always()
+    needs: [preflight, affected, static, engine, packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PREFLIGHT: ${{ needs.preflight.result }}
+      SCOPE: ${{ needs.preflight.outputs.scope }}
+      EXECUTE: ${{ needs.preflight.outputs.execute }}
+      AFFECTED: ${{ needs.affected.result }}
+      STATIC: ${{ needs.static.result }}
+      ENGINE: ${{ needs.engine.result }}
+      PACKAGES: ${{ needs.packages.result }}
+    steps:
+      - name: Require the selected checks
+        run: |
+          test "$PREFLIGHT" = success
+          case "$SCOPE:$EXECUTE" in
+            docs:) expected="skipped:skipped:skipped:skipped" ;;
+            affected:) expected="success:skipped:skipped:skipped" ;;
+            full:true) expected="skipped:success:success:success" ;;
+            full:false) expected="skipped:skipped:skipped:skipped" ;;
+            *) exit 1 ;;
+          esac
+          test "$AFFECTED:$STATIC:$ENGINE:$PACKAGES" = "$expected"
