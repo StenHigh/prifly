@@ -9,19 +9,43 @@ const labels = {
  working:'В работе', ready:'Готова к запуску', opening_chat:'Создаётся чат', choosing_workflow:'Выбирается workflow',
  waiting_capacity:'Ждёт свободный слот', waiting_resource:'Ждёт ресурс', running:'Выполняется', waiting:'Ожидание',
  completed:'Завершён', started:'Запущен', terminal:'Завершён', admitted:'Допущен', pending:'Ожидает',
- idle:'Ожидает', stalled:'Приостановлен', abandoned:'Остановлен'
+ rejected:'Отклонён', partial:'Частично', idle:'Ожидает', stalled:'Приостановлен', abandoned:'Остановлен'
 };
 const chatLabels = {ready:'Доступен', unavailable:'Недоступен', opening:'Создаётся', unknown:'Нужна сверка'};
 const needsAction = new Set(['waiting_human','waiting_confirmation','waiting_retry','reconcile']);
 function tone(status) {
  if (needsAction.has(status) || ['unavailable','unknown','paused'].includes(status)) return 'attention';
- if (['failed','abandoned'].includes(status)) return 'bad';
+ if (['failed','abandoned','rejected'].includes(status)) return 'bad';
  if (['confirmed','succeeded','completed'].includes(status)) return 'good';
  if (['active','working','running','dispatching'].includes(status)) return 'active';
  return '';
 }
 function badge(status, text) {
- return '<span class="ep-status '+tone(status)+'">'+esc(text || labels[status] || status)+'</span>';
+ const color=tone(status);
+ const meter=color==='active'?'<span class="ep-meter" aria-hidden="true"><i></i><i></i><i></i></span>':'';
+ return '<span class="ep-status '+color+'">'+meter+esc(text || labels[status] || status)+'</span>';
+}
+// Only the task state column uses these glyphs. Chat and Run have separate lifecycles.
+const taskGlyphs = {
+ clock: '<circle cx="10" cy="10" r="7.2"/><path class="ep-hand" d="M10 5.7V10l3 1.8"/>',
+ retry: '<g class="ep-turn"><path d="M16.5 8a6.6 6.6 0 1 0-.5 5.4M16.5 3.8V8h-4.2"/></g>',
+ answer: '<g class="ep-ring"><path d="M4.5 13.5h11l-1.4-2.3V8a4.1 4.1 0 0 0-8.2 0v3.2zM8.4 16a1.8 1.8 0 0 0 3.2 0"/></g>',
+ review: '<circle cx="10" cy="10" r="7.2"/><path class="ep-emphasis" d="M10 6v4.6m0 3v.1"/>',
+ work: '<circle cx="10" cy="10" r="7.2" opacity=".25"/><path class="ep-spin" d="M10 2.8a7.2 7.2 0 0 1 7.2 7.2"/>',
+ done: '<circle cx="10" cy="10" r="7.2"/><path d="m6.3 10 2.6 2.7 4.9-5.3"/>',
+ error: '<circle cx="10" cy="10" r="7.2"/><path d="m7.7 7.7 4.6 4.6m0-4.6-4.6 4.6"/>'
+};
+function taskBadge(status) {
+ let glyph;
+ if(status==='waiting_retry')glyph='retry';
+ else if(status==='waiting_human')glyph='answer';
+ else if(needsAction.has(status))glyph='review';
+ else if(['blocked','waiting_capacity','waiting_resource','pending','waiting'].includes(status))glyph='clock';
+ else if(['working','running','dispatching','opening_chat','choosing_workflow'].includes(status))glyph='work';
+ else if(tone(status)==='good')glyph='done';
+ else if(tone(status)==='bad')glyph='error';
+ else return badge(status);
+ return '<span class="ep-status ep-task-state '+tone(status)+'"><svg aria-hidden="true" focusable="false" viewBox="0 0 20 20">'+taskGlyphs[glyph]+'</svg>'+esc(labels[status] || status)+'</span>';
 }
 function link(url, label) {return '<a href="'+esc(url)+'">'+esc(label)+'</a>';}
 function epicName(epic) {
@@ -117,51 +141,131 @@ function runState(t) {
  return status?badge(status):'<span class="muted">Нет статуса</span>';
 }
 function taskLink(id) {return link(route(sharedSource,detail.orchestrator_run_id,id),id);}
+// A long dependency gets an empty lane in each column it crosses.
 function dependencyMap(selectedTask) {
- const nodes = new Map(detail.tasks.map(t=>[t.definition.id,t]));
- const ranks=new Map(), positions=new Map(), counts=[];
- function rank(task) {
-  const id=task.definition.id;
-  if(!ranks.has(id)){
-   const parents=task.definition.depends_on || [];
-   ranks.set(id,parents.length?1+Math.max(...parents.map(p=>rank(nodes.get(p)))):0);
+ const tasks=detail.tasks;
+ if(!tasks.length)return '<p class="muted">В эпике пока нет задач.</p>';
+ const nodes=new Map(tasks.map(task=>[task.definition.id,{task,depth:0,parents:[],children:[]}]));
+ const edges=[];
+ for(const node of nodes.values()){
+  for(const id of node.task.definition.depends_on || []){
+   const parent=nodes.get(id);
+   if(!parent)return '<p class="muted">Часть зависимостей недоступна.</p>';
+   parent.children.push(node);node.parents.push(parent);
+   edges.push({from:parent,to:node});
   }
-  return ranks.get(id);
+  node.remaining=node.parents.length;
  }
- const boxWidth=155, boxHeight=40, column=195, row=56;
- for(const task of detail.tasks){
-  const depth=rank(task), lane=counts[depth] || 0;
-  positions.set(task.definition.id,{x:12+depth*column,y:10+lane*row});
-  counts[depth]=lane+1;
- }
- const width=Math.max(1,counts.length)*column-15, height=Math.max(1,...counts)*row+8;
- let paths='', boxes='';
- for(const task of detail.tasks) {
-  const id=task.definition.id, pos=positions.get(id), y=pos.y+boxHeight/2;
-  for(const parent of task.definition.depends_on || []) {
-   const start=positions.get(parent), fromX=start.x+boxWidth, fromY=start.y+boxHeight/2;
-   paths+='<path d="M'+fromX+' '+fromY+' C'+(fromX+20)+' '+fromY+' '+(pos.x-20)+' '+y+' '+pos.x+' '+y+'" marker-end="url(#ep-arrow)"/>';
+ const queue=[...nodes.values()].filter(n=>n.remaining===0);
+ for(let i=0;i<queue.length;i++){
+  const node=queue[i];
+  for(const child of node.children){
+   child.depth=Math.max(child.depth,node.depth+1);
+   if(--child.remaining===0)queue.push(child);
   }
-  const label=Array.from(id); const title=id+' · '+(labels[task.status]||task.status);
-  boxes+='<a class="ep-node '+tone(task.status)+'" href="'+esc(route(sharedSource,detail.orchestrator_run_id,id))+'" aria-label="'+esc(title)+'" aria-current="'+(task===selectedTask)+'"><title>'+esc(title)+'</title><rect x="'+pos.x+'" y="'+pos.y+'" width="'+boxWidth+'" height="'+boxHeight+'" rx="5"/><text x="'+(pos.x+10)+'" y="'+(y+4)+'">'+esc(label.length>17?label.slice(0,16).join('')+'…':id)+'</text></a>';
  }
- return '<details class="ep-subsection" id="ep-map"><summary>Граф зависимостей</summary><div class="ep-map"><svg role="group" aria-label="Связи между задачами эпика" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'"><defs><marker id="ep-arrow" viewBox="0 0 7 7" refX="6" refY="3.5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L7 3.5 L0 7Z"/></marker></defs><g class="ep-edges">'+paths+'</g>'+boxes+'</svg></div></details>';
+ if(queue.length!==nodes.size)return '<p class="muted">Граф содержит цикл. Связи указаны в списке задач.</p>';
+ const columns=[];
+ for(const node of nodes.values()){
+  (columns[node.depth]??=[]).push(node);
+  node.before=[];node.after=[];
+ }
+ const focused=edges.reduce((sum,e)=>sum+e.to.depth-e.from.depth,0)>2048 ? (selectedTask || tasks[0]) : null;
+ const visible=focused?edges.filter(e=>e.from.task===focused || e.to.task===focused):edges;
+ for(const edge of visible){
+  edge.path=[edge.from];
+  for(let d=edge.from.depth+1;d<edge.to.depth;d++){
+   const lane={depth:d,before:[],after:[]};
+   columns[d].push(lane);edge.path.push(lane);
+  }
+  edge.path.push(edge.to);
+  edge.path.slice(1).forEach((next,i)=>{
+   const prev=edge.path[i];prev.after.push(next);next.before.push(prev);
+  });
+ }
+ const order=col=>col.forEach((node,i)=>node.order=i);
+ columns.forEach(order);
+ function arrange(col,side){
+  for(const n of col)n.center=n[side].length?n[side].reduce((sum,v)=>sum+v.order,0)/n[side].length:n.order;
+  col.sort((a,b)=>a.center-b.center || a.order-b.order);order(col);
+ }
+ for(let i=1;i<columns.length;i++)arrange(columns[i],'before');
+ for(let i=columns.length-2;i>=0;i--)arrange(columns[i],'after');
+ const box=178, gap=72, nodeHeight=50, margin=18;
+ const spacing=n=>n.task?nodeHeight+16:18;
+ const heights=columns.map(col=>col.reduce((h,n)=>h+spacing(n),0));
+ const height=Math.max(...heights)+margin*2;
+ columns.forEach((col,d)=>{
+  let y=(height-heights[d])/2;
+  for(const n of col){
+   n.x=margin+d*(box+gap);n.y=y+spacing(n)/2;y+=spacing(n);
+  }
+ });
+ const port=(n,side,peer)=>{
+  if(!n.task)return n.y;
+  const neighbors=n[side];
+  return n.y+(neighbors.indexOf(peer)-(neighbors.length-1)/2)*Math.min(6,30/Math.max(1,neighbors.length-1));
+ };
+ for(const n of nodes.values()){
+  n.before.sort((a,b)=>a.y-b.y);n.after.sort((a,b)=>a.y-b.y);
+ }
+ const edgeHTML=visible.map(({from,to,path})=>{
+  let d='';
+  for(let i=1;i<path.length;i++){
+   const a=path[i-1],b=path[i],x=a.x+box,y=port(a,'after',b),end=port(b,'before',a);
+   d+=(i===1?'M':'L')+x+' '+y+' C'+(x+gap*.53)+' '+y+' '+(b.x-gap*.53)+' '+end+' '+b.x+' '+end;
+  }
+  return '<g class="ep-connection" data-from="'+esc(from.task.definition.id)+'" data-to="'+esc(to.task.definition.id)+'"><path class="ep-edge" pathLength="1" d="'+d+'" marker-end="url(#ep-arrow)"/><path class="ep-flow '+tone(to.task.status)+'" pathLength="1" d="'+d+'" aria-hidden="true"/></g>';
+ }).join('');
+ const width=columns.length*(box+gap)-gap+margin*2;
+ const boxes=[...nodes.values()].map(n=>{
+  const task=n.task,id=task.definition.id,chars=Array.from(id),status=labels[task.status]||task.status,title=id+' · '+status;
+  return '<a class="ep-node '+tone(task.status)+'" data-task="'+esc(id)+'" href="'+esc(route(sharedSource,detail.orchestrator_run_id,id))+'" aria-label="'+esc(title)+'" aria-current="'+(task===selectedTask)+'"><title>'+esc(title)+'</title><rect x="'+n.x+'" y="'+(n.y-nodeHeight/2)+'" width="'+box+'" height="'+nodeHeight+'" rx="7"/><text x="'+(n.x+12)+'" y="'+(n.y-3)+'">'+esc(chars.length>18?chars.slice(0,17).join('')+'…':id)+'</text><text class="ep-node-status" x="'+(n.x+12)+'" y="'+(n.y+15)+'">'+esc(status)+'</text></a>';
+ }).join('');
+ const note=focused?'<p class="ep-map-note">Показаны связи задачи '+esc(focused.definition.id)+'</p>':'';
+ return note+'<svg role="group" aria-label="Связи между задачами эпика" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'"><defs><marker id="ep-arrow" viewBox="0 0 7 7" refX="7" refY="3.5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L7 3.5 L0 7Z"/></marker><marker id="ep-arrow-selected" viewBox="0 0 7 7" refX="7" refY="3.5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L7 3.5 L0 7Z"/></marker></defs><g class="ep-edges">'+edgeHTML+'</g>'+boxes+'</svg>';
+}
+function highlightEdges(id){
+ const graph=byId('ep-map');
+ if(!graph)return;
+ for(const edge of graph.querySelectorAll('.ep-connection')){
+  const hit=edge.dataset.from===id || edge.dataset.to===id;
+  edge.classList.toggle('related',hit);
+  edge.firstElementChild.setAttribute('marker-end',hit?'url(#ep-arrow-selected)':'url(#ep-arrow)');
+ }
+ const current=graph.querySelector('.ep-connection.flowing');
+ if(!current?.classList.contains('related')){
+  current?.classList.remove('flowing');
+  graph.querySelector('.ep-connection.related')?.classList.add('flowing');
+ }
+}
+// A decorative trace beside the epic status, independent of task completion.
+function activityTrace() {
+ const line='M0 13h20l4-4 5 8 7-14 7 19 6-9h31';
+ return '<svg class="ep-trace" aria-hidden="true" viewBox="0 0 80 26"><path d="'+line+'"/><path class="ep-trace-light" pathLength="100" d="'+line+'"/></svg>';
 }
 function detailSummary() {
  const tasks=detail.tasks;
  const attention=tasks.filter(t=>needsAction.has(t.status));
  const count=tasks.filter(t=>t.state.confirmation).length;
  const id=detail.orchestrator_run_id;
- return '<div class="ep-heading"><h1>'+esc(epicName(detail))+'</h1>'+badge(detail.status)+'</div><div class="ep-facts"><b>'+esc(detail.project || detail.project_id)+'</b><span>Подтверждено задач <b>'+count+' / '+tasks.length+'</b></span><span>Лимит параллельных задач <b>'+detail.parallelism+'</b></span><span>Хост <b>'+esc(detail.host)+'</b></span>'+link(runURL(sharedSource,id),'Run координатора ↗')+'</div>'+
+ return '<div class="ep-heading"><h1>'+esc(epicName(detail))+'</h1><span class="ep-heading-state">'+(['active','cancelling'].includes(detail.status)?activityTrace():'')+badge(detail.status)+'</span></div><div class="ep-facts"><b>'+esc(detail.project || detail.project_id)+'</b><span>Подтверждено задач <b>'+count+' / '+tasks.length+'</b><progress class="ep-progress" aria-label="Подтверждено задач" value="'+count+'" max="'+Math.max(1,tasks.length)+'"></progress></span><span>Лимит параллельных задач <b>'+detail.parallelism+'</b></span><span>Хост <b>'+esc(detail.host)+'</b></span>'+link(runURL(sharedSource,id),'Run координатора ↗')+'</div>'+
  (attention.length?'<div class="ep-callout"><b>Требуют внимания</b><div class="ep-links">'+attention.map(t=>link(route(sharedSource,id,t.definition.id),t.definition.id+' · '+(labels[t.status]||t.status))).join('')+'</div></div>':'');
 }
 function taskDependencies(task){
  const blocked=new Set(task.blocked_by||[]);
  return (task.definition.depends_on||[]).map(id=>taskLink(id)+(blocked.has(id)?' (ожидается)':'')).join(', ')||'—';
 }
+function taskHeading(t){
+ const id=t.definition.id;
+ const firstParagraph=(t.definition.description || '').trim().split(/\r?\n\s*\r?\n/,1)[0];
+ const name=firstParagraph || id;
+ return '<a class="ep-task-link" href="'+esc(route(sharedSource,detail.orchestrator_run_id,id))+'"><span class="ep-task-name">'+esc(name)+'</span>'+
+  (name!==id?'<small class="ep-meta">'+esc(id)+'</small>':'')+'</a>';
+}
 function renderTasks(task) {
- return '<div class="ep-heading"><h2>Задачи эпика</h2></div><div class="ep-scroll"><table class="ep-table ep-task-table"><thead><tr><th scope="col">Задача</th><th scope="col">Состояние</th><th scope="col">Чат</th><th scope="col">Run</th><th scope="col" class="ep-dependency-cell">Зависит от</th></tr></thead><tbody>'+
- detail.tasks.map(t=>'<tr aria-current="'+(task===t)+'"><th scope="row">'+taskLink(t.definition.id)+'<small class="ep-description">'+esc(t.definition.description)+'</small></th><td data-label="Состояние">'+badge(t.status)+'</td><td data-label="Чат">'+chatState(t)+'</td><td data-label="Run">'+runState(t)+'</td><td data-label="Зависит от" class="ep-dependency-cell">'+taskDependencies(t)+'</td></tr>').join('')+'</tbody></table></div>'+dependencyMap(task);
+ return '<div class="ep-heading"><h2>Задачи эпика <span class="ep-count">'+detail.tasks.length+'</span></h2></div><div class="ep-scroll"><table class="ep-table ep-task-table"><thead><tr><th scope="col">Задача</th><th scope="col">Состояние</th><th scope="col">Чат</th><th scope="col">Run</th><th scope="col" class="ep-dependency-cell">Зависит от</th></tr></thead><tbody>'+
+ detail.tasks.map(t=>'<tr data-task="'+esc(t.definition.id)+'" data-status="'+esc(t.status)+'" aria-current="'+(task===t)+'"><th scope="row">'+taskHeading(t)+'</th><td data-label="Состояние">'+taskBadge(t.status)+'</td><td data-label="Чат">'+chatState(t)+'</td><td data-label="Run">'+runState(t)+'</td><td data-label="Зависит от" class="ep-dependency-cell">'+taskDependencies(t)+'</td></tr>').join('')+'</tbody></table></div>';
 }
 function reason(t) {
  if(t.pending_decision) return 'Нужен ответ на запрос '+t.pending_decision.decision_id+'. Откройте вопрос или ответьте в привязанном чате задачи.';
@@ -256,18 +360,48 @@ function renderDetail() {
  if(signature===displaySignature) return;
  displaySignature=signature;
  const focused=document.activeElement;
+ const focusArea=focused?.closest('#ep-map,#ep-task-list,#summary,#task-info')?.id;
  const focusedLink=focused?.closest('#summary a,#tasks a,#task-info a')?.getAttribute('href');
- const mapOpen=byId('ep-map')?.open;
+ const previousRows=new Map(Array.from(byId('tasks').querySelectorAll('tr[data-task]'),row=>[row.dataset.task,row.dataset.status]));
+ const previousTask=byId('task-reader').dataset.task;
+ const previousProgress=byId('summary').querySelector('progress')?.value;
+ const oldMap=byId('ep-map');
+ const mapOpen=oldMap?.open;
+ const mapScroll=oldMap?.querySelector('.ep-map')?.scrollLeft || 0;
  const tableScroll=byId('tasks').querySelector('.ep-scroll')?.scrollTop || 0;
  byId('summary').innerHTML=detailSummary();
- byId('tasks').innerHTML=renderTasks(task);
- byId('ep-map').open=Boolean(mapOpen);
+ let list=byId('ep-task-list');
+ if(!list){list=document.createElement('div');list.id='ep-task-list';byId('tasks').append(list);}
+ list.innerHTML=renderTasks(task);
+ const map=oldMap || document.createElement('details');
+ if(!oldMap){
+  map.id='ep-map';map.className='ep-subsection';
+  map.innerHTML='<summary>Граф зависимостей</summary><div class="ep-map" tabindex="0" aria-label="Граф зависимостей задач"></div>';
+  byId('tasks').append(map);
+ }
+ const surface=map.querySelector('.ep-map');
+ const graphKey=JSON.stringify(detail.tasks.map(t=>[t.definition.id,t.definition.depends_on,t.status]));
+ if(map.dataset.graph!==graphKey || (previousTask!==task?.definition.id && surface.querySelector('.ep-map-note'))){
+  surface.innerHTML=dependencyMap(task);map.dataset.graph=graphKey;
+ }
+ for(const node of surface.querySelectorAll('.ep-node'))node.setAttribute('aria-current',String(node.dataset.task===task?.definition.id));
+ highlightEdges(task?.definition.id);
+ map.open=Boolean(mapOpen);surface.scrollLeft=mapScroll;
+ const animate=(el,frames)=>{if(el && !document.hidden && document.documentElement.dataset.epMotion==='on')el.animate?.(frames,{duration:360,easing:'ease-out'});};
+ for(const row of byId('tasks').querySelectorAll('tr[data-task]')){
+  if(previousRows.has(row.dataset.task) && previousRows.get(row.dataset.task)!==row.dataset.status)
+   animate(row,[{backgroundColor:'var(--tint)'},{backgroundColor:'transparent'}]);
+ }
+ const progress=byId('summary').querySelector('progress');
+ if(progress && previousProgress!=null && previousProgress!==progress.value)animate(progress,[{opacity:.45},{opacity:1}]);
  byId('tasks').querySelector('.ep-scroll').scrollTop=tableScroll;
  byId('task-reader').hidden=!task;
- if(task){byId('task-reader').dataset.task=task.definition.id;renderTask(task);} else {
+ if(task){byId('task-reader').dataset.task=task.definition.id;renderTask(task);
+  if(previousTask!==task.definition.id)animate(byId('task-info'),[{opacity:.55,transform:'translateY(4px)'},{opacity:1,transform:'none'}]);
+ } else {
   byId('run-reader').replaceChildren(); byId('task-info').replaceChildren();
  }
- if(focusedLink && !focused.isConnected) Array.from(document.querySelectorAll('#detail a')).find(a=>a.getAttribute('href')===focusedLink)?.focus({preventScroll:true});
+ if(focusedLink && !focused.isConnected) Array.from((byId(focusArea)||byId('detail')).querySelectorAll('a')).find(a=>a.getAttribute('href')===focusedLink)?.focus({preventScroll:true});
  if(focusTask&&target){
   focusTask=false;
   const title=byId('selected-title');
@@ -283,9 +417,13 @@ async function loadDetail(source,id,signal) {
   if(signal.aborted) return;
   // Authority cut changes for unrelated commands. Only redraw when displayed facts change.
   delete data.cut;
+  byId('detail').toggleAttribute('data-live',data.status==='active' || data.status==='cancelling');
   detail=data; renderDetail();
  } catch(error) {
-  if(!signal.aborted) byId('detail-status').textContent='Не удалось обновить эпик. '+error.message;
+  if(!signal.aborted){
+   byId('detail').removeAttribute('data-live');
+   byId('detail-status').textContent='Не удалось обновить эпик. '+error.message;
+  }
  } finally {if(!signal.aborted) busy=false;}
 }
 function navigate(force=false) {
@@ -317,8 +455,47 @@ function navigate(force=false) {
  byId('detail-status').textContent='Чтение состояния эпика…'; loadDetail(source,id,request.signal);
 }
 if(typeof module!=='undefined')module.exports={route,runURL};
+function configureMotion() {
+ const media=window.matchMedia('(prefers-reduced-motion: reduce)');
+ const label=document.createElement('label');
+ label.className='ep-motion-picker';
+ label.innerHTML='Анимация <select><option value="system">Системная</option><option value="on">Включена</option><option value="off">Выключена</option></select>';
+ const select=label.querySelector('select');
+ try {
+  const saved=localStorage.getItem('epic-motion');
+  if(saved==='on' || saved==='off')select.value=saved;
+ } catch {}
+ const apply=()=>{document.documentElement.dataset.epMotion=select.value==='system'?(media.matches?'off':'on'):select.value;};
+ select.addEventListener('change',()=>{
+  apply();
+  try {localStorage.setItem('epic-motion',select.value);} catch {}
+ });
+ media.addEventListener('change',apply);
+ byId('monitor-menu').append(label);
+ apply();
+}
 if(typeof document!=='undefined'){
+ configureMotion();
  byId('copy-task-link').addEventListener('click',copyTaskAddress);
+ const tasks=byId('tasks');
+ // Send one pulse through the selected task's connections in turn.
+ tasks.addEventListener('animationiteration',event=>{
+  if(event.animationName!=='ep-direction')return;
+  const current=event.target.closest('.ep-connection');
+  const edges=Array.from(tasks.querySelectorAll('.ep-connection.related'));
+  const i=edges.indexOf(current);
+  if(i<0 || edges.length<2)return;
+  current.classList.remove('flowing');
+  edges[(i+1)%edges.length].classList.add('flowing');
+ });
+ const selectedNode=()=>tasks.querySelector('.ep-node[aria-current=true]')?.dataset.task;
+ for(const event of ['pointerover','focusin'])tasks.addEventListener(event,e=>{
+  const node=e.target.closest('.ep-node');
+  if(node)highlightEdges(node.dataset.task);
+ });
+ for(const event of ['pointerout','focusout'])tasks.addEventListener(event,e=>{
+  if(e.target.closest('.ep-node') && !e.relatedTarget?.closest?.('.ep-node'))highlightEdges(selectedNode());
+ });
  byId('refresh').addEventListener('click',()=>navigate(true));
  byId('search').addEventListener('input',showCatalogue);
  byId('status-filter').addEventListener('change',showCatalogue);
