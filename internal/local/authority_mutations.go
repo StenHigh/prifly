@@ -20,15 +20,15 @@ type authorityWrite struct {
 	data    json.RawMessage
 }
 
-func validateAuthorityMutations(command Command) error {
+func validateAuthorityMutations(mutations []AuthorityMutation, primaryKey string) error {
 	seen := map[string]bool{StorageBudgetKey: true}
-	if command.Control != nil {
-		seen[command.Control.Key] = true
+	if primaryKey != "" {
+		seen[primaryKey] = true
 	}
-	if len(command.AuthorityMutations) > 8 {
+	if len(mutations) > 8 {
 		return errors.New("too many authority mutations")
 	}
-	for _, mutation := range command.AuthorityMutations {
+	for _, mutation := range mutations {
 		if !validAuthorityKey(mutation.Key) || seen[mutation.Key] || mutation.Transform == nil {
 			return errors.New("invalid or duplicate authority mutation")
 		}

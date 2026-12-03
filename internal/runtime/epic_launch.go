@@ -110,7 +110,11 @@ func (e *Engine) ReserveEpicLaunch(ctx context.Context, commandID string, bindin
 func (e *Engine) EpicRunBinding(ctx context.Context, runID string) (*EpicRunBinding, error) {
 	snapshot, err := e.Store.ReadAuthority(ctx, epicRunKey(runID))
 	if errors.Is(err, local.ErrNotFound) {
-		return nil, nil
+		link, err := e.epicLinkedRun(ctx, runID)
+		if link == nil || err != nil {
+			return nil, err
+		}
+		return &EpicRunBinding{OrchestratorID: link.OrchestratorID, TaskID: link.TaskID, ChatID: link.ChatID, Host: link.Host}, nil
 	}
 	if err != nil {
 		return nil, err

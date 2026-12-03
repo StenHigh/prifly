@@ -296,6 +296,7 @@ project queue reconcile QUEUE_SELECTION --intent-id ID --resolution not_started|
 `project questionnaire --prepare` и `project start` принимают связку `--epic-run RUN_ID --epic-task TASK --epic-chat CHAT --host HOST`.
 Для Git-запуска в worktree обе команды принимают `--workspace-commit COMMIT` с полным ID коммита.
 У связанного запуска обязательны стабильный `--command-id ID` и `--expected-launch-digest DIGEST`.
+Действие `bind-run` передаётся как `epic-command/2`. Оно требует текущий Run, выбранный связанный Run, версию эпика и стабильный ID команды.
 Формы и восстановление показаны в [справочнике эпика](epics.md).
 
 ## Значения и ограничения

@@ -605,6 +605,7 @@ var documentContracts = []struct {
 	{"schema-migration", "generate explicit shared schema migration contracts", schemaMigrationSchema},
 	{"launch-schema-migration", "generate saved launch migration choice contracts", launchSchemaMigrationSchema},
 	{"epic-orchestration", "generate epic orchestration and launch contracts", epicOrchestrationSchema},
+	{"epic-command-v2", "generate the linked Run binding command contract", epicCommandV2Schema},
 	{"project-schema-migration", "generate Project selected migration contracts", projectSchemaMigrationSchema},
 	{"project-owned-naming", "generate project-owned naming inputs contracts", projectOwnedNamingSchema},
 	{"worktree-naming", "generate opt-in Project worktree naming contracts", worktreeNamingSchema},

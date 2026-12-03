@@ -74,7 +74,7 @@
 | `wait` | `kind: wait` с корреляцией | workflow |
 | `run_chat_link` | Записанная хостом ссылка для всей команды | [Передача адреса](authoring/epic-plan-guide.md#чат-и-ответ-в-full) |
 | `monitor_decision_answer` | Ответ на текущий вопрос в Full | [Ответ через хост](authoring/epic-plan-guide.md#чат-и-ответ-в-full) |
-| `epic_orchestration` | Явный граф `epic-plan/1` и совместимый хост `epic-host/1` | [Граф эпика](authoring/epic-plan-guide.md) |
+| `epic_orchestration` | Граф `epic-plan/1`, хост `epic-host/1` и привязка связанного Run через `epic-command/2` | [Граф эпика](authoring/epic-plan-guide.md), [результат связанного Run](authoring/epic-plan-guide.md#результат-связанного-run) |
 | `epic_resource_wait` | Ресурсы стадий в `extend.yaml` и работающий хост связанного Run | [Ожидание ресурса](authoring/epic-plan-guide.md#ожидание-ресурса) |
 | `schedule` | `schedule` у ожидания; отдельной публичной команды schedule в этой сборке нет | workflow |
 | `live_guards` | объявляется при создании Run, не в графе | — |

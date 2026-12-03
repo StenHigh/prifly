@@ -210,11 +210,14 @@ var launchSchemaMigrationPublicContracts []byte
 //go:embed epic-orchestration.schema.json
 var epicOrchestrationPublicContracts []byte
 
+//go:embed epic-command-v2.schema.json
+var epicCommandV2Contracts []byte
+
 //go:embed attachments.schema.json
 var attachmentContracts []byte
 
 func publicBundles() [][]byte {
-	return append(historicalPublicBundles(), choiceDecisionV2Contracts, workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts, ownerAttemptContracts, attachmentContracts, runRetirementContracts)
+	return append(historicalPublicBundles(), choiceDecisionV2Contracts, workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts, epicCommandV2Contracts, ownerAttemptContracts, attachmentContracts, runRetirementContracts)
 }
 
 func historicalPublicBundles() [][]byte {

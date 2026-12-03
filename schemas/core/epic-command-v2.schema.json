@@ -1,0 +1,61 @@
+{
+  "$defs": {
+    "EpicCommandV2": {
+      "$ref": "#/$defs/runtime_EpicBindRunCommand"
+    },
+    "runtime_EpicBindRunCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "bind-run"
+        },
+        "command_id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9._:/-]{0,127}$",
+          "type": "string"
+        },
+        "expected_version": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "orchestrator_run_id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9._:/-]{0,127}$",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "epic-command/2"
+        },
+        "source_run_id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9._:/-]{0,127}$",
+          "type": "string"
+        },
+        "target_run_id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9._:/-]{0,127}$",
+          "type": "string"
+        },
+        "task_id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9._:/-]{0,127}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "command_id",
+        "expected_version",
+        "orchestrator_run_id",
+        "schema_version",
+        "source_run_id",
+        "target_run_id",
+        "task_id"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:prifly:epic-command:2",
+  "$ref": "#/$defs/EpicCommandV2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pri-Fly epic Run binding command",
+  "x-prifly-contracts": [
+    "EpicCommandV2"
+  ]
+}

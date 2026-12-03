@@ -9,6 +9,24 @@ import (
 	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
 
+func epicCommandV2Schema() ([]byte, error) {
+	const name = "EpicCommandV2"
+	const definition = "runtime_EpicBindRunCommand"
+	g := generator{defs: map[string]any{}}
+	g.defs[name] = g.schema(reflect.TypeFor[prifly.EpicBindRunCommand]())
+	g.property(definition, "schema_version", map[string]any{"const": prifly.EpicBindRunVersion})
+	g.property(definition, "action", map[string]any{"const": prifly.EpicBindRunAction})
+	g.property(definition, "expected_version", map[string]any{"type": "integer", "minimum": 1, "maximum": 9007199254740991})
+	for _, field := range []string{"command_id", "orchestrator_run_id", "task_id", "source_run_id", "target_run_id"} {
+		g.property(definition, field, map[string]any{"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9._:/-]{0,127}$"})
+	}
+	return schemaBytes(map[string]any{
+		"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:prifly:epic-command:2",
+		"title": "Pri-Fly epic Run binding command", "$ref": "#/$defs/" + name,
+		"$defs": g.defs, "x-prifly-contracts": []string{name},
+	})
+}
+
 func epicOrchestrationSchema() ([]byte, error) {
 	base, err := prifly.PublicSchema("ProjectLaunchSummaryV10")
 	if err != nil {

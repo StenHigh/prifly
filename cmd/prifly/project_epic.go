@@ -76,12 +76,7 @@ func (c *cli) projectEpic(ctx context.Context, args []string) error {
 		result, err := engine.OpenEpic(ctx, *commandID, plan)
 		return c.emitEpicReceipt(result, err)
 	case "command":
-		var command prifly.EpicCommand
-		if err := readEpicJSON(root, *file, &command); err != nil {
-			return err
-		}
-		result, err := engine.ApplyEpic(ctx, command)
-		return c.emitEpicReceipt(result, err)
+		return c.applyEpicCommand(ctx, engine, root, *file)
 	case "answer":
 		var answer prifly.EpicAnswer
 		if err := readEpicJSON(root, *file, &answer); err != nil {
@@ -122,6 +117,36 @@ func (c *cli) projectEpic(ctx context.Context, args []string) error {
 	}
 }
 
+func (c *cli) applyEpicCommand(ctx context.Context, engine *prifly.Engine, root, file string) error {
+	var data json.RawMessage
+	if err := readEpicJSON(root, file, &data); err != nil {
+		return err
+	}
+	var version struct {
+		SchemaVersion string `json:"schema_version"`
+	}
+	if err := json.Unmarshal(data, &version); err != nil {
+		return refusal("epic_command_invalid", err.Error())
+	}
+	if version.SchemaVersion == prifly.EpicBindRunVersion {
+		if err := prifly.ValidatePublicSchema("EpicCommandV2", data); err != nil {
+			return refusal("epic_command_invalid", err.Error())
+		}
+		var command prifly.EpicBindRunCommand
+		if err := decodeEpicJSON(data, &command); err != nil {
+			return err
+		}
+		result, err := engine.BindEpicRun(ctx, command)
+		return c.emitEpicReceipt(result, err)
+	}
+	var command prifly.EpicCommand
+	if err := decodeEpicJSON(data, &command); err != nil {
+		return err
+	}
+	result, err := engine.ApplyEpic(ctx, command)
+	return c.emitEpicReceipt(result, err)
+}
+
 func readEpicJSON(root, file string, value any) error {
 	if file == "" {
 		return usageError("an epic plan or command requires --file")
@@ -130,6 +155,10 @@ func readEpicJSON(root, file string, value any) error {
 	if err != nil {
 		return err
 	}
+	return decodeEpicJSON(data, value)
+}
+
+func decodeEpicJSON(data []byte, value any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(value); err != nil {
