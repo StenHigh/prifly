@@ -77,9 +77,10 @@ binary: `npm install -g @fission-ai/openspec@1.11.0`. После установ�
 `openspec status` показывает активные changes. Архивированный change сохраняет
 историю планирования в `openspec/changes/archive/`.
 
-Пока `reuse-unchanged-verification-results` активен, его delta уточняет
-локальное повторное использование и exact-SHA release gates для source sets
-`quality-and-acceptance` и `release-distribution`; ownership не переносится.
+Пока `reuse-unchanged-verification-results` активен, его delta задаёт выбор
+затронутых проверок локально и в CI, правила reuse и релизные ворота на
+точном SHA. Source sets сохраняются в `quality-and-acceptance` и
+`release-distribution`.
 
 Authority storage budget и owner recovery включены в main source sets
 `runtime-resources`, `cli-protocol`, `published-contracts` и

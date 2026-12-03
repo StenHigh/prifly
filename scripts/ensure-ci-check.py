@@ -228,18 +228,42 @@ def execute(root, go, target, log, env):
             p.stdout.close()
 
 
-def ensure(root, go, context, force=False, for_commit=False, env=None):
+def check_affected_commit(root, go, env, receipt):
+    head = run(root, "git", "rev-parse", "HEAD")
+    before = source_snapshot(root)
+    command = [sys.executable, "-B", "test/e2e/go_test_environment.py", sys.executable, "-B",
+               "scripts/test-changed.py", "--staged", "--verify", "--go", go]
+    try:
+        status = subprocess.run(command, cwd=root, env=env).returncode
+        if not status:
+            stable = (staged_matches(root) and before == source_snapshot(root)
+                      and head == run(root, "git", "rev-parse", "HEAD"))
+            if not stable:
+                print("check-commit: inputs changed during verification", file=sys.stderr)
+                status = 2
+        if status:
+            receipt.unlink(missing_ok=True)
+        return status
+    except BaseException:
+        receipt.unlink(missing_ok=True)
+        raise
+
+
+def ensure(root, go, context, force=False, for_commit=False, env=None, *, affected=False):
     root=Path(root).resolve();env=dict(os.environ if env is None else env)
     for control in ('CHECK_CONTEXT','CHECK_FORCE','CHECK_FOR_COMMIT'):env.pop(control,None)
     env.update(GOCACHE=str(root/'.cache/go-build'),GOMODCACHE=str(root/'.cache/go-mod'),GOTOOLCHAIN='local',GOTELEMETRY='off')
     cache=root/'.cache/verification';cache.mkdir(parents=True,exist_ok=True)
     with (cache/'lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        saltfile=cache/'salt'
-        if not saltfile.exists():saltfile.write_bytes(os.urandom(32));saltfile.chmod(0o600)
-        salt=saltfile.read_bytes();receipt=cache/'success.json'
+        receipt=cache/'success.json'
         if for_commit and not staged_matches(root):
             print('ci-check: Git index differs from working source inputs',file=sys.stderr);return 2
+        if affected:
+            return check_affected_commit(root, go, env, receipt)
+        saltfile=cache/'salt'
+        if not saltfile.exists():saltfile.write_bytes(os.urandom(32));saltfile.chmod(0o600)
+        salt=saltfile.read_bytes()
         reason='no applicable evidence';key=None
         try:key=fingerprint(root,go,context,env,salt)
         except (OSError,ValueError,subprocess.SubprocessError) as err:reason='execute-only: '+str(err)
@@ -280,8 +304,12 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--go',required=True);p.add_argument('--context',default=os.environ.get('CHECK_CONTEXT',''))
     p.add_argument('--force',action='store_true');p.add_argument('--for-commit',action='store_true')
-    a=p.parse_args();root=Path(run(Path.cwd(),'git','rev-parse','--show-toplevel'))
-    return ensure(root,a.go,a.context,a.force,a.for_commit)
+    p.add_argument('--affected', action='store_true', help='check affected staged inputs without recording full evidence')
+    a=p.parse_args()
+    if a.affected and (not a.for_commit or a.force):
+        p.error('--affected requires --for-commit and cannot be combined with --force')
+    root=Path(run(Path.cwd(),'git','rev-parse','--show-toplevel'))
+    return ensure(root,a.go,a.context,a.force,a.for_commit,affected=a.affected)
 
 
 if __name__=='__main__':

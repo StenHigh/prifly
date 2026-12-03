@@ -22,3 +22,9 @@
 - [x] 4.1 На disposable repo воспроизвести implement → verify → commit без правок, затем repair с правкой одного input, смену Go/context и документа. Проверка: counted fixtures дают один полный batch для неизменных входов и новый при invalidation; приёмка helper дополняет содержательные проверки самого плана, а не подменяет их.
 - [x] 4.2 На одном зафиксированном implementation candidate SHA наблюдать настоящий полный `verify` и один `qualify`, затем повторный запрос helper и контролируемый duplicate dispatch с preflight reuse. Проверка: run URLs/job steps подтверждают одно полное исполнение каждого batch и проверенный direct source; ещё работающий qualify не дублируется, `tag-release.py --dry-run` разрешает только этот SHA. Force/error/new-SHA ветви проверить fixtures без повторного дорогостоящего batch; теги и release не создавать в рамках этой приёмки.
 - [x] 4.3 Выполнить targeted checks, `openspec validate --all --strict --no-interactive` и `git diff --check`; для итогового implementation снимка получить один успешный полный локальный состав через helper. Проверка: отчёт разделяет executed/reused/pending/failed и называет fingerprints/run IDs. Сравнить с исходным HEAD protected `openspec/changes/archive`, `schemas`, `internal/flow/protocol.schema.json` и прежнее release evidence: исторические файлы не изменены. Claude follow-up остаётся открытым; document checks не объявляют релиз или roadmap qualification.
+
+## 5. Выбор затронутых проверок
+
+- [x] 5.1 Добавить общий выбор для документации и затронутых пакетов. Проверить переименование, удаление, смешанный набор и неизвестный вход.
+- [x] 5.2 Подключить выбор к PR, push в main и локальному коммиту. Проверить, что ручной verify и qualify сохраняют полный состав на точном SHA.
+- [x] 5.3 Согласовать команды разработки с OpenSpec. Выполнить скриптовые тесты, проверку workflow и строгую валидацию change.

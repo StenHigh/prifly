@@ -29,6 +29,15 @@ class Contract(unittest.TestCase):
         self.assertEqual(self.check(),1)
     def test_lost_shard_fails(self):
         self.mutate('.github/workflows/verify.yml','shard: [0, 1, 2]','shard: [0, 1]');self.assertEqual(self.check(),1)
+    def test_manual_verify_cannot_choose_docs(self):
+        self.mutate('.github/workflows/verify.yml', 'workflow_dispatch) scope=full', 'workflow_dispatch) scope=docs')
+        self.assertEqual(self.check(), 1)
+    def test_pr_must_run_affected_check(self):
+        self.mutate('.github/workflows/verify.yml', 'affected:) expected="success:', 'affected:) expected="skipped:')
+        self.assertEqual(self.check(), 1)
+    def test_branch_pushes_do_not_duplicate_pr_checks(self):
+        self.mutate('.github/workflows/verify.yml', 'branches: [main]', 'branches: ["**"]')
+        self.assertEqual(self.check(), 1)
     def test_full_e2e_and_race_stay_required(self):
         self.mutate('.github/workflows/qualify.yml','make e2e','make test-changed');self.assertEqual(self.check(),1)
     def test_sha_binding_and_serialization_cannot_disappear(self):

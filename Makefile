@@ -5,24 +5,27 @@ GOFMT ?= $(dir $(GO))gofmt
 GO_TEST_ENV := python3 -B test/e2e/go_test_environment.py
 TEST_TIMEOUT ?= 20m
 RACE_TIMEOUT ?= 60m
+CHECK_BASE ?= origin/main
+CHANGE_CHECK := $(GO_TEST_ENV) python3 -B scripts/test-changed.py --go "$(GO)" --timeout "$(TEST_TIMEOUT)" --base "$(CHECK_BASE)" $(if $(filter 1,$(CHECK_COMMITTED)),--committed)
 export GOTOOLCHAIN := local
 export GOTELEMETRY := off
 export GOCACHE := $(CURDIR)/.cache/go-build
 export GOMODCACHE := $(CURDIR)/.cache/go-mod
 
-.PHONY: build test ui-check race vet check ci-check ci-check-once check-fast test-changed test-shard test-rest shard-check scripts-check qualify fmt schemas schemas-check release-ci-check staticcheck-check vuln-check e2e examples release
+.PHONY: build test ui-check race vet check ci-check ci-check-once check-commit check-fast test-changed test-shard test-rest shard-check scripts-check qualify fmt schemas schemas-check release-ci-check staticcheck-check vuln-check e2e examples release
 build:
 	$(GO) build -trimpath -buildvcs=false -o bin/prifly ./cmd/prifly
 test:
 	$(GO_TEST_ENV) $(GO) test -timeout $(TEST_TIMEOUT) ./...
 race:
 	$(GO_TEST_ENV) $(GO) test -race -timeout $(RACE_TIMEOUT) ./...
-# While developing: the packages an edit can affect, the ones that import them,
-# and the tests that read the edited files by path. Never a substitute for
-# ci-check before a commit leaves the machine, nor for qualify before a release.
+# Use the same selection for development, staged commits and PRs.
 test-changed:
-	$(GO_TEST_ENV) python3 scripts/test-changed.py --go "$(GO)"
-check-fast: test-changed fmt-check refusal-check
+	$(CHANGE_CHECK)
+check-fast:
+	$(CHANGE_CHECK) --verify
+check-commit:
+	python3 -B scripts/ensure-ci-check.py --go "$(GO)" --for-commit --affected
 # CI splits the engine's tests across parallel jobs. Each test is in exactly one
 # shard; shard-check proves it, so a test that fell out of every shard fails the
 # build instead of passing unrun.
