@@ -39,7 +39,7 @@ class Contract(unittest.TestCase):
         self.mutate('.github/workflows/verify.yml', 'branches: [main]', 'branches: ["**"]')
         self.assertEqual(self.check(), 1)
     def test_full_e2e_and_race_stay_required(self):
-        self.mutate('.github/workflows/qualify.yml','make e2e','make test-changed');self.assertEqual(self.check(),1)
+        self.mutate('.github/workflows/qualify.yml','sh test/e2e/run.sh','make test-changed');self.assertEqual(self.check(),1)
     def test_race_matrix_cannot_lose_a_shard(self):
         self.mutate('.github/workflows/qualify.yml','shard: [0, 1, 2]','shard: [0, 1]');self.assertEqual(self.check(),1)
     def test_race_rest_cannot_be_skipped(self):
@@ -48,6 +48,10 @@ class Contract(unittest.TestCase):
         self.mutate('.github/workflows/qualify.yml','shell: bash','shell: sh');self.assertEqual(self.check(),1)
     def test_e2e_compatibility_remains_required(self):
         self.mutate('.github/workflows/qualify.yml','Resume accepted owner attempts recorded by Core v0.13.107','Other check');self.assertEqual(self.check(),1)
+    def test_e2e_group_matrix_cannot_lose_a_group(self):
+        self.mutate('.github/workflows/qualify.yml','workflow-composition, unified','workflow-composition');self.assertEqual(self.check(),1)
+    def test_e2e_group_must_check_shared_binary(self):
+        self.mutate('.github/workflows/qualify.yml','sha256sum -c binary.sha256','true');self.assertEqual(self.check(),1)
     def test_sha_binding_and_serialization_cannot_disappear(self):
         self.mutate('.github/workflows/qualify.yml','EXPECTED_SHA: ${{ inputs.expected_sha }}','EXPECTED_SHA: ignored');self.assertEqual(self.check(),1)
     def test_release_never_repeats_product_tests(self):

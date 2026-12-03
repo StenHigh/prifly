@@ -71,7 +71,7 @@ class Selector(unittest.TestCase):
                 self.assertIn(result[0]['name'], self.choice()['reason'])
     def test_compatibility_step_failure_names_the_step(self):
         result = jobs('qualify')
-        step = next(job for job in result if job['name'] == 'e2e')['steps'][-1]
+        step = next(job for job in result if job['name'] == 'e2e compatibility')['steps'][-1]
         step['conclusion'] = 'failure'
         self.client.job_data[1] = result
         self.assertEqual(self.choice()['state'], 'missing')

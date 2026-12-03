@@ -9,7 +9,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 sys.path.insert(0, str(ROOT / "scripts"))
-from release_checks import E2E_STEPS, RACE_PACKAGES, RACE_SHARDS, RACE_STEP
+sys.path.insert(0, str(ROOT / "test" / "e2e"))
+from release_checks import (E2E_BINARY_STEP, E2E_BUILD_STEP, E2E_CHECK_STEP,
+                            E2E_COMPATIBILITY_STEPS, E2E_GROUPS, RACE_PACKAGES, RACE_SHARDS, RACE_STEP)
+from run import GROUPS
 
 
 def job_section(text: str, name: str) -> str:
@@ -149,14 +152,27 @@ def main() -> int:
         or any(f"- name: {RACE_STEP}\n        shell: bash" not in block for block in (race, race_rest))):
         print("qualify must execute all race shards and remaining packages with failure propagation", file=sys.stderr)
         return 1
+    e2e_build = job_section(qualify, "e2e-build")
     e2e = job_section(qualify, "e2e")
-    if 'run: make e2e GO="$(go env GOROOT)/bin/go"' not in e2e or any(
-        f"- name: {step}\n" not in e2e for step in E2E_STEPS
-    ):
-        print("qualify must execute the whole e2e suite and both compatibility checks", file=sys.stderr)
+    compatibility = job_section(qualify, "e2e-compatibility")
+    artifact = "name: e2e-binary-${{ github.sha }}-${{ github.run_attempt }}"
+    built = ("name: e2e build", f"- name: {E2E_BUILD_STEP}", "make build", artifact,
+             "actions/upload-artifact@v4", "sha256sum prifly > binary.sha256", '"$GITHUB_SHA" > commit')
+    consumed = (artifact, "actions/download-artifact@v4", f"- name: {E2E_BINARY_STEP}",
+                'test "$(cat commit)" = "$GITHUB_SHA"', "sha256sum -c binary.sha256")
+    e2e_steps = ("name: e2e ${{ matrix.group }}", f"group: [{', '.join(E2E_GROUPS)}]",
+                 f"- name: {E2E_CHECK_STEP}", 'sh test/e2e/run.sh "$RUNNER_TEMP/e2e-binary/prifly" --group ${{ matrix.group }}')
+    if (tuple(GROUPS) != E2E_GROUPS
+        or any(item not in e2e_build for item in built)
+        or any(item not in block for block in (e2e, compatibility) for item in consumed)
+        or any(item not in e2e for item in e2e_steps)
+        or "name: e2e compatibility" not in compatibility
+        or any(f"- name: {step}\n" not in compatibility for step in E2E_COMPATIBILITY_STEPS)):
+        print("qualify must execute all e2e groups and both compatibility checks with the shared binary", file=sys.stderr)
         return 1
     # Reuse may skip a batch only behind the exact-SHA evidence preflight.
-    for name, workflow, jobs in (("verify", verify, ("static", "engine", "packages")), ("qualify", qualify, ("race", "race-rest", "e2e"))):
+    for name, workflow, jobs in (("verify", verify, ("static", "engine", "packages")),
+                                 ("qualify", qualify, ("race", "race-rest", "e2e-build", "e2e", "e2e-compatibility"))):
         required = ("actions: read", "concurrency:", "expected_sha:", "force:", "type: boolean")
         if name == "qualify":
             required += ("group: ${{ github.workflow }}-${{ github.sha }}", "cancel-in-progress: false")
@@ -171,7 +187,8 @@ def main() -> int:
                 return 1
         for job in jobs:
             block = job_section(workflow, job)
-            if "needs: preflight" not in block or "if: needs.preflight.outputs.execute == 'true'" not in block:
+            needs = "needs: [preflight, e2e-build]" if job in ("e2e", "e2e-compatibility") else "needs: preflight"
+            if needs not in block or "if: needs.preflight.outputs.execute == 'true'" not in block:
                 print(name+" has an unguarded or disabled batch job: "+job, file=sys.stderr)
                 return 1
     if "make verify" in release or "make race" in release or "make e2e" in release or "make ci-check" in release:

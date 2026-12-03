@@ -6,11 +6,9 @@ second Run and the machine: one authority drives one Run at a time, and it
 admits a bounded number of attempts. The first is what a reader actually hits,
 and its refusal carried no message at all until this check was written.
 
-The fixture's shell step is rebound to a script that sleeps, so a local Run
-holds the driver and its admission slot long enough to collide with. No assisted
-host is involved — which is also why `capacity_conflict` itself is out of scope
-here: reaching it needs an outstanding attempt with no live driver, and only an
-assisted step leaves one.
+The fixture's shell step holds its admission slot until the test signals it.
+The fixture uses a native worker and observes how another Run meets a full
+authority while the first worker is still running.
 
 Requires an explicitly built binary. Pass --target to keep the project for inspection.
 """
@@ -19,6 +17,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -26,7 +25,8 @@ import time
 
 from fixture_environment import cli_environment, scratch_root
 
-HOLD_SECONDS = 12
+READY_TIMEOUT_SECONDS = 30
+WORKER_TIMEOUT_SECONDS = 120
 STATE_REFUSAL, USAGE_REFUSAL = 3, 2
 
 
@@ -45,10 +45,13 @@ def main():
     fixture = Path(__file__).resolve().parents[2] / "test/fixtures/foundation/create-demo.py"
     subprocess.run([sys.executable, "-B", str(fixture), "--binary", str(binary), "--target", str(target)], check=True, timeout=120, stdout=subprocess.PIPE)
 
+    signal = target / "release-holder"
     (target / "scripts/slow-step.sh").write_text(f"""#!/bin/sh
 set -eu
 cat >/dev/null
-sleep {HOLD_SECONDS}
+while [ ! -f {shlex.quote(str(signal))} ]; do
+  sleep 0.05
+done
 printf '{{"schema_version":"1","run_id":"%s","step_instance_id":"%s","attempt_id":"%s","envelope_digest":"%s","verdict":"pass","outputs":{{}},"evidence_refs":[],"effect_receipt_refs":[],"summary":"Slow process completed."}}\\n' \\
   "$PRIFLY_RUN_ID" "$PRIFLY_STEP_ID" "$PRIFLY_ATTEMPT_ID" "$PRIFLY_ENVELOPE_DIGEST" >&3
 """)
@@ -57,7 +60,7 @@ printf '{{"schema_version":"1","run_id":"%s","step_instance_id":"%s","attempt_id
     executor = settings["configuration"]["executors"]["demo:step/shell"]
     executor["args"] = ["slow-step.sh"]
     executor["files"] = {"slow-step.sh": "scripts/slow-step.sh"}
-    executor["timeout_ms"] = (HOLD_SECONDS + 30) * 1000
+    executor["timeout_ms"] = WORKER_TIMEOUT_SECONDS * 1000
     settings_path.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
 
     def cli(*arguments, expect=0, timeout=120):
@@ -78,8 +81,10 @@ printf '{{"schema_version":"1","run_id":"%s","step_instance_id":"%s","attempt_id
                                "--brief", "brief.json", "--command-id", "command:capacity-holder", "--drive"],
                               env=cli_environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        deadline, held = time.monotonic() + HOLD_SECONDS, {}
+        deadline, held = time.monotonic() + READY_TIMEOUT_SECONDS, {}
         while time.monotonic() < deadline:
+            if holder.poll() is not None:
+                break
             held = cli("capacity", "show")["held"]
             if held:
                 break
@@ -104,8 +109,14 @@ printf '{{"schema_version":"1","run_id":"%s","step_instance_id":"%s","attempt_id
         assert "was created and keeps its place in the admission queue" in detail, detail
         assert "flock" not in detail and "resource temporarily unavailable" not in detail.lower(), f"the cause's own text leaked: {detail}"
     finally:
-        holder.wait(timeout=HOLD_SECONDS + 60)
-    assert holder.returncode == 0, f"the holding Run failed: {holder.stderr.read()[:300]}"
+        try:
+            signal.touch()
+            _, stderr = holder.communicate(timeout=WORKER_TIMEOUT_SECONDS + 10)
+        except (OSError, subprocess.TimeoutExpired):
+            holder.kill()
+            holder.communicate()
+            raise
+    assert holder.returncode == 0, f"the holding Run failed: {stderr[:300]}"
     freed = cli("capacity", "show")
     assert freed["held"] == {}, "a settled attempt kept its slot"
     assert freed["available"] == 1 and freed["would_refuse"] == "", f"a freed slot still reads as refused: {freed}"
@@ -117,7 +128,7 @@ printf '{{"schema_version":"1","run_id":"%s","step_instance_id":"%s","attempt_id
     cli("capacity", "set", "--capacity", "2", "--reason", "verification: two attempts side by side")
     assert cli("capacity", "show")["capacity"] == 2, "the raised bound was not recorded"
 
-    report = {"binary_sha256": binary_digest, "project": str(target), "hold_seconds": HOLD_SECONDS, "outcome": "passed"}
+    report = {"binary_sha256": binary_digest, "project": str(target), "release": "signal", "outcome": "passed"}
     results = target / "verification"
     results.mkdir()
     (results / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")

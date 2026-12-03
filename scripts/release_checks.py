@@ -14,16 +14,22 @@ MAX_AGE = 86400
 RACE_PACKAGES = ('cmd/prifly', 'internal/runtime')
 RACE_SHARDS = 3
 RACE_STEP = 'Race detector suite'
-E2E_STEPS = ('End-to-end checks',
-             'Qualify reviewed retirement and attachments across the cutover',
-             'Resume accepted owner attempts recorded by Core v0.13.107')
+E2E_GROUPS = ('core', 'extension-points', 'workflow-composition', 'unified')
+E2E_BUILD_STEP = 'Build e2e binary'
+E2E_BINARY_STEP = 'Verify e2e binary'
+E2E_CHECK_STEP = 'End-to-end checks'
+E2E_COMPATIBILITY_STEPS = ('Qualify reviewed retirement and attachments across the cutover',
+                           'Resume accepted owner attempts recorded by Core v0.13.107')
 REQUIRED = {
     'verify': {'static checks': ('Static gates',), 'engine tests 0/3': ('Engine shard',),
                'engine tests 1/3': ('Engine shard',), 'engine tests 2/3': ('Engine shard',),
                'other packages': ('Every package but the engine',)},
     'qualify': {**{f'race {package} {shard}/{RACE_SHARDS}': (RACE_STEP,)
                   for package in RACE_PACKAGES for shard in range(RACE_SHARDS)},
-                'race other packages': (RACE_STEP,), 'e2e': E2E_STEPS},
+                'race other packages': (RACE_STEP,),
+                'e2e build': (E2E_BUILD_STEP,),
+                **{f'e2e {group}': (E2E_BINARY_STEP, E2E_CHECK_STEP) for group in E2E_GROUPS},
+                'e2e compatibility': (E2E_BINARY_STEP, *E2E_COMPATIBILITY_STEPS)},
 }
 
 
