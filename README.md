@@ -443,3 +443,5 @@ openspec validate my-change --strict
 минимальные версии показаны в [справочнике профиля](examples/authoring/project-profile-authoring-reference.yaml).
 `complete` означает локальное завершение обработки. Неизвестный dispatch требует
 явного reconcile; таймер или повтор команды не разрешает второй запуск.
+
+<!-- Temporary CI documentation route probe. -->
