@@ -8,6 +8,12 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "test" / "e2e"))
+from release_checks import (E2E_BINARY_STEP, E2E_BUILD_STEP, E2E_CHECK_STEP,
+                            E2E_COMPATIBILITY_STEPS, E2E_GROUPS, RACE_COVERAGE_STEP, RACE_PACKAGES,
+                            RACE_SHARDS, RACE_STEP)
+from run import GROUPS
 
 
 def job_section(text: str, name: str) -> str:
@@ -23,6 +29,38 @@ def job_section(text: str, name: str) -> str:
             break
         body.append(line)
     return "\n".join(body)
+
+
+def step_section(job: str, name: str) -> str:
+    marker = f"\n      - name: {name}\n"
+    return job.partition(marker)[2].split("\n      - ", 1)[0]
+
+
+def step_commands(job: str, name: str) -> list[str]:
+    """Read the commands from a required step's inline or literal run value."""
+    step = step_section(job, name)
+    run = re.search(r"(?m)^        run: (.+)$", step)
+    if not run or re.search(r"(?m)^        (if|continue-on-error):", step):
+        return []
+    if run[1] not in ("|", "|-"):
+        return [run[1].strip()]
+
+    commands = []
+    pending = ""
+    for line in step[run.end():].splitlines():
+        if not line.strip():
+            continue
+        if not line.startswith("          "):
+            break
+        line = line.strip()
+        if not pending and line.startswith("#"):
+            continue
+        if line.endswith("\\"):
+            pending += line[:-1]
+            continue
+        commands.append(pending + line)
+        pending = ""
+    return commands
 
 
 def main() -> int:
@@ -128,11 +166,61 @@ def main() -> int:
         print("verify workflow drops everyday checks:", *missing, sep="\n- ", file=sys.stderr)
         return 1
     qualify = (WORKFLOWS / "qualify.yml").read_text(encoding="utf-8")
-    if "workflow_dispatch:" not in qualify or "push:" in qualify or "make race" not in qualify or "make e2e" not in qualify:
+    if "workflow_dispatch:" not in qualify or "push:" in qualify:
         print("qualify workflow must be dispatched by hand and run the race detector and the full e2e", file=sys.stderr)
         return 1
+    race = job_section(qualify, "race")
+    race_rest = job_section(qualify, "race-rest")
+    race_commands = (
+        f"name: race ${{{{ matrix.package }}}} ${{{{ matrix.shard }}}}/{RACE_SHARDS}",
+        f"package: [{', '.join(RACE_PACKAGES)}]",
+        f"shard: [{', '.join(map(str, range(RACE_SHARDS)))}]",
+    )
+    run_race = (f'make race-shard GO="$(go env GOROOT)/bin/go" SHARDS={RACE_SHARDS} '
+                'SHARD=${{ matrix.shard }} RACE_PACKAGE=${{ matrix.package }} | tee "$RUNNER_TEMP/race.jsonl"')
+    coverage = (f'make race-shard-check GO="$(go env GOROOT)/bin/go" SHARDS={RACE_SHARDS} '
+                'SHARD=${{ matrix.shard }} RACE_PACKAGE=${{ matrix.package }} RACE_LOG="$RUNNER_TEMP/race.jsonl"')
+    make_coverage = re.search(r'(?m)^race-shard-check:\n\t([^\n]+)', makefile)
+    flags = ' --race --shards $(SHARDS) --shard $(SHARD) --check-log "$(RACE_LOG)"'
+    if ('$(GO_TEST_ENV) $(GO) test -race -timeout $(RACE_TIMEOUT) ./...' not in makefile
+        or 'RACE_TEST := $(GO_TEST_ENV) $(GO) test -race -timeout $(RACE_TIMEOUT) -count=1 -json\n' not in makefile
+        or f"RACE_SHARDED_PACKAGES := {' '.join(RACE_PACKAGES)}\n" not in makefile
+        or not make_coverage or flags not in make_coverage[1]
+        or any(item not in race for item in race_commands)
+        or run_race not in step_commands(race, RACE_STEP)
+        or coverage not in step_commands(race, RACE_COVERAGE_STEP)
+        or "name: race other packages" not in race_rest
+        or 'make race-rest GO="$(go env GOROOT)/bin/go" | tee "$RUNNER_TEMP/race.jsonl"' not in step_commands(race_rest, RACE_STEP)
+        or any(f"- name: {RACE_STEP}\n        shell: bash" not in block for block in (race, race_rest))):
+        print("qualify must execute all race shards and remaining packages with failure propagation", file=sys.stderr)
+        return 1
+    e2e_build = job_section(qualify, "e2e-build")
+    e2e = job_section(qualify, "e2e")
+    compatibility = job_section(qualify, "e2e-compatibility")
+    artifact = "name: e2e-binary-${{ github.sha }}-${{ github.run_attempt }}"
+    built = ("name: e2e build", f"- name: {E2E_BUILD_STEP}", "make build", artifact,
+             "actions/upload-artifact@v4", "sha256sum prifly > binary.sha256", '"$GITHUB_SHA" > commit')
+    consumed = (artifact, "actions/download-artifact@v4", f"- name: {E2E_BINARY_STEP}",
+                'test "$(cat commit)" = "$GITHUB_SHA"', "sha256sum -c binary.sha256")
+    e2e_steps = ("name: e2e ${{ matrix.group }}", f"group: [{', '.join(E2E_GROUPS)}]")
+    run_e2e = 'sh test/e2e/run.sh "$RUNNER_TEMP/e2e-binary/prifly" --group ${{ matrix.group }}'
+    attachments = ('PRIFLY_PRESTABLE_BINARY="$RUNNER_TEMP/prifly-prestable" python3 -B test/e2e/fixture_environment.py '
+                   'python3 "$PWD/test/e2e/verify-attachments.py" "$RUNNER_TEMP/e2e-binary/prifly"')
+    owner_attempts = ('python3 -B test/e2e/fixture_environment.py python3 "$PWD/test/e2e/verify-owner-attempt-recovery.py" '
+                      '--binary "$RUNNER_TEMP/e2e-binary/prifly" --source-binary "$baseline/prifly"')
+    if (tuple(GROUPS) != E2E_GROUPS
+        or any(item not in e2e_build for item in built)
+        or any(item not in block for block in (e2e, compatibility) for item in consumed)
+        or any(item not in e2e for item in e2e_steps)
+        or run_e2e not in step_commands(e2e, E2E_CHECK_STEP)
+        or "name: e2e compatibility" not in compatibility
+        or attachments not in step_commands(compatibility, E2E_COMPATIBILITY_STEPS[0])
+        or owner_attempts not in step_commands(compatibility, E2E_COMPATIBILITY_STEPS[1])):
+        print("qualify must execute all e2e groups and both compatibility checks with the shared binary", file=sys.stderr)
+        return 1
     # Reuse may skip a batch only behind the exact-SHA evidence preflight.
-    for name, workflow, jobs in (("verify", verify, ("static", "engine", "packages")), ("qualify", qualify, ("race", "e2e"))):
+    for name, workflow, jobs in (("verify", verify, ("static", "engine", "packages")),
+                                 ("qualify", qualify, ("race", "race-rest", "e2e-build", "e2e", "e2e-compatibility"))):
         required = ("actions: read", "concurrency:", "expected_sha:", "force:", "type: boolean")
         if name == "qualify":
             required += ("group: ${{ github.workflow }}-${{ github.sha }}", "cancel-in-progress: false")
@@ -147,7 +235,8 @@ def main() -> int:
                 return 1
         for job in jobs:
             block = job_section(workflow, job)
-            if "needs: preflight" not in block or "if: needs.preflight.outputs.execute == 'true'" not in block:
+            needs = "needs: [preflight, e2e-build]" if job in ("e2e", "e2e-compatibility") else "needs: preflight"
+            if needs not in block or "if: needs.preflight.outputs.execute == 'true'" not in block:
                 print(name+" has an unguarded or disabled batch job: "+job, file=sys.stderr)
                 return 1
     if "make verify" in release or "make race" in release or "make e2e" in release or "make ci-check" in release:

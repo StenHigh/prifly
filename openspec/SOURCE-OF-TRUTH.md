@@ -84,6 +84,9 @@ binary: `npm install -g @fission-ai/openspec@1.11.0`. После установ�
 точном SHA. Source sets сохраняются в `quality-and-acceptance` и
 `release-distribution`.
 
+Change `parallelize-release-qualification` уточняет требования к полному
+результату групп `qualify` в source set `release-distribution`.
+
 Authority storage budget и owner recovery включены в main source sets
 `runtime-resources`, `cli-protocol`, `published-contracts` и
 `specification-governance`; storage-only migration не меняет saved Run contracts.
