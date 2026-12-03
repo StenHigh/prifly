@@ -13,10 +13,10 @@
 
 - [x] 3.1 Выделить независимые группы e2e. Проверить, что весь исходный набор и обе проверки совместимости выполняются по одному разу. Проверить дайджест общего бинария и изоляцию временных каталогов.
 - [x] 3.2 Заменить `sleep 12` в `verify-capacity` на сигнал от теста. Запустить сценарий через `test/e2e/fixture_environment.py` и проверить завершение первого процесса при успехе и отказе проверки.
-- [ ] 3.3 Включить группы e2e в точную проверку релизного evidence. Выполнить `make release-ci-check`, `make scripts-check` и проверить полный локальный маршрут `make e2e`.
+- [x] 3.3 Включить группы e2e в точную проверку релизного evidence. Выполнить `make release-ci-check`, `make scripts-check` и проверить полный локальный маршрут `make e2e`.
 
 ## 4. Завершить сравнение и проверить выпуск
 
-- [ ] 4.1 Проверить итоговые входы командой `make ci-check-once CHECK_CONTEXT=<actual-profile>`. Запустить прямые `verify` и `qualify` для итогового SHA через `python3 -B scripts/ensure-release-checks.py --sha SHA --ref REF --wait --timeout 3600`.
+- [x] 4.1 Проверить итоговые входы командой `make ci-check-once CHECK_CONTEXT=<actual-profile>`. Запустить прямые `verify` и `qualify` для итогового SHA через `python3 -B scripts/ensure-release-checks.py --sha SHA --ref REF --wait --timeout 3600`.
 - [x] 4.2 Сохранить итоговое сравнение в `evidence/results.md`. Указать время, ссылки, различия окружения и подтверждение полного состава. Проверить допуск точного SHA через `scripts/tag-release.py` в режиме `--dry-run`.
 - [x] 4.3 Сверить diff реализации с её базой командой `git diff --exit-code BASE -- openspec/changes/archive`. Убедиться, что историческое evidence выпуска и опубликованные теги сохранили исходные данные. Выполнить `openspec validate parallelize-release-qualification --strict`.
