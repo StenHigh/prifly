@@ -22,6 +22,7 @@ def main(binary):
     for name in ("authoring", "cli", "core", "context", "parallel-worktrees", "monitor", "capacity"):
         run(f"verify-{name}.py", "--binary", binary)
     run("verify-decision-choice.py", "--binary", binary, "--target", root / "decision-choice")
+    run(here.parents[1] / "examples/workflows/epic-merge-request/bind_run.py", binary)
     target = root / "progress"
     run("verify-progress.py", "--binary", binary, "--target", target)
     assert target.is_dir(), "--target must retain the explicitly requested fixture"

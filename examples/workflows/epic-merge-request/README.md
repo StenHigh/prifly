@@ -8,6 +8,8 @@ python3 -B examples/workflows/epic-merge-request/demo.py /tmp/prifly-epic
 python3 -B examples/workflows/epic-merge-request/demo.py /tmp/prifly-epic --decline
 ```
 
+Для проверки привязки Run выполните `python3 -B examples/workflows/epic-merge-request/bind_run.py /tmp/prifly-epic` с Core, который публикует `EpicCommandV2`. Пример возобновляет публикацию с принятыми артефактами, привязывает готовый Draft MR и проверяет допуск после `confirm`.
+
 ```text
      ┌─ B ──── проверка → слияние ──────────────────┐
 A ───┤                                              ├── D от точного коммита

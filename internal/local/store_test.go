@@ -103,6 +103,76 @@ func TestAuthorityControlStateIsAtomicAndDeduplicated(t *testing.T) {
 	}
 }
 
+func TestAuthorityMutationCommitsWithPrimaryAndFencesCompetitors(t *testing.T) {
+	t.Parallel()
+	s, _ := testStore(t)
+	ctx := context.Background()
+	zero := int64(0)
+	const link = "test:run_link"
+	bind := AuthorityCommand{Key: "test:task", Actor: "owner", ID: "command:bind",
+		Payload: json.RawMessage(`{"action":"bind"}`), ExpectedVersion: &zero,
+		AuthorityMutations: []AuthorityMutation{{
+			Key: link, Transform: func(snapshot AuthoritySnapshot) (json.RawMessage, error) {
+				if snapshot.Version > 0 {
+					return nil, Reject("binding_conflict", "the Run is already bound")
+				}
+				return json.RawMessage(`{"task":"test:task"}`), nil
+			},
+		}},
+	}
+	retry := AuthorityCommand{Key: bind.Key, Actor: "owner", ID: "command:retry",
+		Payload: json.RawMessage(`{"action":"retry"}`), ExpectedVersion: &zero}
+	type outcome struct {
+		command AuthorityCommand
+		result  AuthorityApplyResult
+		err     error
+	}
+	writes := make(chan outcome, 2)
+	begin := make(chan struct{})
+	for _, command := range []AuthorityCommand{bind, retry} {
+		go func() {
+			<-begin
+			result, err := s.ApplyAuthority(ctx, command, func(AuthoritySnapshot) (AuthorityChange, error) {
+				return AuthorityChange{Data: command.Payload, Result: command.Payload}, nil
+			})
+			writes <- outcome{command, result, err}
+		}()
+	}
+	close(begin)
+	successes := 0
+	for range 2 {
+		out := <-writes
+		if out.err != nil {
+			t.Fatal(out.err)
+		}
+		replay, err := s.ApplyAuthority(ctx, out.command, func(AuthoritySnapshot) (AuthorityChange, error) {
+			t.Fatal("replayed a completed mutation")
+			return AuthorityChange{}, nil
+		})
+		if err != nil || !replay.Duplicate || !reflect.DeepEqual(replay.Receipt, out.result.Receipt) {
+			t.Fatalf("receipt was not replayed: %+v %v", replay, err)
+		}
+		if out.result.Receipt.Rejection != nil {
+			if out.result.Receipt.Rejection.Code != "version_conflict" {
+				t.Fatal(out.result.Receipt.Rejection)
+			}
+			continue
+		}
+		successes++
+		snapshot, err := s.ReadAuthority(ctx, link)
+		if out.command.ID == bind.ID {
+			if err != nil || snapshot.Cut+1 != out.result.Receipt.Cut || snapshot.Version != 1 {
+				t.Fatalf("link did not commit immediately before the task: %+v %v", snapshot, err)
+			}
+		} else if !errors.Is(err, ErrNotFound) {
+			t.Fatalf("refused binding left a link: %+v %v", snapshot, err)
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("%d commands used the same version", successes)
+	}
+}
+
 // A decision that depends on which Runs exist is refused if one appeared
 // after it was counted, before its reducer runs; the count matching lets it
 // through.

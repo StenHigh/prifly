@@ -1,0 +1,15 @@
+authoring: prifly-step/2
+id: example:step/epic-publication-publish
+version: 1.0.0
+kind: worker
+repository_workspace: read_only
+inputs: {commit: {schema_ref: "{{schema_epic-report}}"}}
+outputs: {report: {schema_ref: "{{schema_epic-report}}", required_for: [pass]}}
+executor: {adapter_ref: "{{adapter}}", operation: session}
+instructions_ref: "{{context_epic-publication}}"
+effects: {class: external_write, retry_class: never}
+external_write:
+  system: local-gitlab-fixture
+  operations: [git.push, merge-request.create]
+  target: Only the temporary fixture Git repository and its Draft MR record.
+result_schema_ref: "{{result}}"

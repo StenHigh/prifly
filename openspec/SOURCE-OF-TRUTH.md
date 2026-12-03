@@ -55,6 +55,8 @@ Private authority acceptance не выполнялась и сохраняет �
 
 ## Как вести изменение
 
+Активный change `bind-successful-continuation-to-epic-task` добавляет правила привязки в `epic-orchestration`, `cli-protocol` и `published-contracts`. Владение этими источниками сохраняется.
+
 До archive `add-workflow-component-imports-and-layers` его deltas задают opt-in
 folder `/2`, extension `/3` и compile-time composition. Остальные правила
 workflow-and-context, CLI и published contracts сохраняют указанный выше source set.

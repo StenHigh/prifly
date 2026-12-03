@@ -149,8 +149,9 @@ type AuthorityCommand struct {
 	ExpectedRuns *int64
 	// RunPins are facts read by runtime, not caller-requested semantics. They
 	// are checked at commit but do not change a command's retry identity.
-	RunPins         []RunPin
-	AuthorityGuards []AuthorityGuard
+	RunPins            []RunPin
+	AuthorityGuards    []AuthorityGuard
+	AuthorityMutations []AuthorityMutation
 	// AbsentCommandID fences the caller actor's original Run command namespace.
 	AbsentCommandID string
 }
@@ -1551,6 +1552,9 @@ func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transf
 	if s.info.ReadOnly {
 		return out, ErrReadOnly
 	}
+	if err := validateAuthorityMutations(cmd.AuthorityMutations, cmd.Key); err != nil {
+		return out, err
+	}
 	digest, err := authorityCommandDigest(cmd)
 	if err != nil {
 		return out, err
@@ -1661,6 +1665,13 @@ func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transf
 			return out, budgetErr
 		}
 	}
+	var authorityWrites []authorityWrite
+	if rejection == nil {
+		authorityWrites, err = prepareAuthorityWrites(ctx, conn, cmd.AuthorityMutations, 0, 0)
+		if err != nil && !errors.As(err, &rejection) {
+			return out, err
+		}
+	}
 	budgetChange := rejection == nil && change.SetStorageBudget != nil
 	if budgetChange {
 		if _, err := conn.ExecContext(ctx, "SAVEPOINT budget_setting"); err != nil {
@@ -1727,6 +1738,14 @@ func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transf
 						return out, err
 					}
 				}
+			}
+		}
+	}
+	if rejection == nil {
+		for _, write := range authorityWrites {
+			cut++
+			if err := write.apply(ctx, conn, cut); err != nil {
+				return out, err
 			}
 		}
 	}
@@ -1838,7 +1857,11 @@ func commandDigest(cmd Command) (string, error) {
 	if _, err := orderedAuthorityGuards(cmd.AuthorityGuards); err != nil {
 		return "", err
 	}
-	if err := validateAuthorityMutations(cmd); err != nil {
+	primaryKey := ""
+	if cmd.Control != nil {
+		primaryKey = cmd.Control.Key
+	}
+	if err := validateAuthorityMutations(cmd.AuthorityMutations, primaryKey); err != nil {
 		return "", err
 	}
 	// Hash all protected request fields, not merely the business payload. Extra

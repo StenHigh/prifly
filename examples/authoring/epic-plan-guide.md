@@ -50,6 +50,12 @@
 
 [Справочник оператора](../operations/epics.md) описывает ответы, восстановление и команды.
 
+## Результат связанного Run
+
+В `epic-plan/1` закрепите `result.output`, точную ссылку `result.schema` и `result.verifier`. Оба Workflow должны требовать этот типизированный выход при `succeeded`. Для возобновления тем же Workflow смотрите `resumable` в [WorkflowRevision 8](../workflows/epic-merge-request/publication/workflow.yaml).
+
+С `EpicCommandV2` оператор может [привязать успешный связанный Run](../operations/epics.md#epic-bind-run). Публикация черновика сохраняет результат. Объявленный проверяющий подтверждает слияние и точный выход через `confirm`.
+
 ## Чат и ответ в Full
 
 При создании обычного Run хост может передать адрес беседы в переменной окружения `PRIFLY_CHAT_URL`. Используйте адрес HTTPS без учётных данных или `codex://threads/THREAD_ID`. При запуске через `project start` с хостом `codex-app` или `codex-cli` Pri-Fly также распознаёт `CODEX_THREAD_ID`. Явная ссылка имеет приоритет. Для общей команды передайте адрес, который открывается у её участников. Pri-Fly сохраняет адрес в необязательном поле `chat_url` события `run.created` версии 1. Для эпика адрес задаёт поле `chat_url` ответа хоста `epic-host/1` для задачи. Поле `answerers` в `epic-plan/1` определяет разрешённых участников. Ответ монитора требует capability `monitor_decision_answer` и совместимый адаптер. Движок проверяет `decision-answer/1`, а для эпика также `epic-answer/1`.
