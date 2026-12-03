@@ -38,6 +38,7 @@ func epicOrchestrationSchema() ([]byte, error) {
 		defs[name] = g.schema(typ)
 		names = append(names, name)
 	}
+	delete(defs["runtime_Epic"].(map[string]any)["properties"].(map[string]any), "parallelism")
 	for name, version := range map[string]string{
 		"runtime_EpicPlan":             prifly.EpicPlanVersion,
 		"runtime_Epic":                 prifly.EpicStateVersion,
@@ -67,6 +68,34 @@ func epicOrchestrationSchema() ([]byte, error) {
 	names = append(names, "ProjectLaunchSummaryV11", "ProjectStartV11")
 	slices.Sort(names)
 	bundle["$id"], bundle["title"], bundle["x-prifly-contracts"] = "urn:prifly:epic-orchestration:1", "Pri-Fly epic orchestration", names
+	delete(bundle, "$ref")
+	pruneMigrationDefinitions(bundle)
+	return schemaBytes(bundle)
+}
+
+func epicParallelismSchema() ([]byte, error) {
+	base, err := prifly.PublicSchema("EpicStateV1")
+	if err != nil {
+		return nil, err
+	}
+	var bundle map[string]any
+	if err := json.Unmarshal(base, &bundle); err != nil {
+		return nil, err
+	}
+	defs := bundle["$defs"].(map[string]any)
+	g := generator{defs: defs}
+	defs["EpicStateV2"] = defs["EpicStateV1"]
+	defs["EpicParallelismCommandV1"] = g.schema(reflect.TypeFor[prifly.EpicParallelismCommand]())
+	g.property("runtime_Epic", "schema_version", map[string]any{"const": prifly.EpicStateVersionV2})
+	g.property("runtime_EpicParallelismCommand", "schema_version", map[string]any{"const": prifly.EpicParallelismCommandVersion})
+	for _, name := range []string{"runtime_Epic", "runtime_EpicParallelismCommand"} {
+		g.property(name, "parallelism", map[string]any{"type": "integer", "minimum": 1, "maximum": 256})
+	}
+	g.property("runtime_EpicParallelismCommand", "expected_version", map[string]any{"type": "integer", "minimum": 1})
+	state := defs["runtime_Epic"].(map[string]any)
+	state["required"] = epicContractFields(state["required"].([]any), "parallelism")
+	bundle["$id"], bundle["title"] = "urn:prifly:epic-parallelism:1", "Pri-Fly epic parallelism"
+	bundle["x-prifly-contracts"] = []string{"EpicParallelismCommandV1", "EpicStateV2"}
 	delete(bundle, "$ref")
 	pruneMigrationDefinitions(bundle)
 	return schemaBytes(bundle)

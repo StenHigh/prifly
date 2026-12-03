@@ -1,0 +1,462 @@
+{
+  "$defs": {
+    "ArtifactRef": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "revision",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "Digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "EpicParallelismCommandV1": {
+      "$ref": "#/$defs/runtime_EpicParallelismCommand"
+    },
+    "EpicStateV2": {
+      "$ref": "#/$defs/runtime_Epic"
+    },
+    "Identifier": {
+      "pattern": "^[A-Za-z][A-Za-z0-9._:/-]{0,127}$",
+      "type": "string"
+    },
+    "ImmutableRef": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "version": {
+          "$ref": "#/$defs/Version"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "Version": {
+      "maxLength": 64,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.-]+)?$",
+      "type": "string"
+    },
+    "flow_Ref": {
+      "$ref": "#/$defs/ImmutableRef"
+    },
+    "runtime_ArtifactRef": {
+      "$ref": "#/$defs/ArtifactRef"
+    },
+    "runtime_Epic": {
+      "additionalProperties": false,
+      "properties": {
+        "authority_id": {
+          "type": "string"
+        },
+        "parallelism": {
+          "maximum": 256,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "plan": {
+          "$ref": "#/$defs/runtime_EpicPlan"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "epic-state/2"
+        },
+        "status": {
+          "type": "string"
+        },
+        "tasks": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/runtime_EpicTaskState"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "authority_id",
+        "plan",
+        "project_id",
+        "schema_version",
+        "status",
+        "tasks",
+        "parallelism"
+      ],
+      "type": "object"
+    },
+    "runtime_EpicChat": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "operation_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "status"
+      ],
+      "type": "object"
+    },
+    "runtime_EpicConfirmation": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence": {},
+        "result": {
+          "$ref": "#/$defs/runtime_ArtifactRef"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "verifier": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence",
+        "result",
+        "run_id",
+        "verifier"
+      ],
+      "type": "object"
+    },
+    "runtime_EpicInput": {
+      "additionalProperties": false,
+      "properties": {
+        "dependency": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": [],
+      "type": "object"
+    },
+    "runtime_EpicLaunch": {
+      "additionalProperties": false,
+      "properties": {
+        "command_digest": {
+          "type": "string"
+        },
+        "command_id": {
+          "type": "string"
+        },
+        "launch": {
+          "type": "string"
+        },
+        "review_digest": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "command_digest",
+        "command_id",
+        "launch",
+        "review_digest",
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "runtime_EpicParallelismCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "command_id": {
+          "type": "string"
+        },
+        "expected_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "orchestrator_run_id": {
+          "type": "string"
+        },
+        "parallelism": {
+          "maximum": 256,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "epic-parallelism-command/1"
+        }
+      },
+      "required": [
+        "command_id",
+        "expected_version",
+        "orchestrator_run_id",
+        "parallelism",
+        "schema_version"
+      ],
+      "type": "object"
+    },
+    "runtime_EpicPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "answerers": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "approved_by": {
+          "type": "string"
+        },
+        "completion_stage": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "orchestrator_run_id": {
+          "type": "string"
+        },
+        "parallelism": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "epic-plan/1"
+        },
+        "tasks": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/runtime_EpicTaskDefinition"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "answerers",
+        "approved_by",
+        "completion_stage",
+        "host",
+        "orchestrator_run_id",
+        "parallelism",
+        "schema_version",
+        "tasks"
+      ],
+      "type": "object"
+    },
+    "runtime_EpicResultContract": {
+      "additionalProperties": false,
+      "properties": {
+        "output": {
+          "type": "string"
+        },
+        "schema": {
+          "$ref": "#/$defs/flow_Ref"
+        },
+        "verifier": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "output",
+        "schema",
+        "verifier"
+      ],
+      "type": "object"
+    },
+    "runtime_EpicTaskDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "depends_on": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/runtime_EpicInput"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "launches": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result": {
+          "$ref": "#/$defs/runtime_EpicResultContract"
+        }
+      },
+      "required": [
+        "depends_on",
+        "description",
+        "id",
+        "launches",
+        "result"
+      ],
+      "type": "object"
+    },
+    "runtime_EpicTaskState": {
+      "additionalProperties": false,
+      "properties": {
+        "chat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/runtime_EpicChat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chat_history": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/runtime_EpicChat"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closed_reason": {
+          "type": "string"
+        },
+        "confirmation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/runtime_EpicConfirmation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "launch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/runtime_EpicLaunch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_history": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "wait_reason": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    }
+  },
+  "$id": "urn:prifly:epic-parallelism:1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pri-Fly epic parallelism",
+  "x-prifly-contracts": [
+    "EpicParallelismCommandV1",
+    "EpicStateV2"
+  ]
+}

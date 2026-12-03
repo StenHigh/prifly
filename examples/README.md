@@ -69,6 +69,7 @@
 | `wait` | `kind: wait` с корреляцией | workflow |
 | `epic_orchestration` | Явный граф `epic-plan/1` и совместимый хост `epic-host/1` | [Граф эпика](authoring/epic-plan-guide.md) |
 | `epic_resource_wait` | Ресурсы стадий в `extend.yaml` и работающий хост связанного Run | [Ожидание ресурса](authoring/epic-plan-guide.md#ожидание-ресурса) |
+| `epic_parallelism_control` | Начальный `parallelism` в `epic-plan/1`, смена лимита через `epic-parallelism-command/1` | [Начальный лимит](authoring/epic-plan-guide.md#начальный-лимит) |
 | `schedule` | `schedule` у ожидания; отдельной публичной команды schedule в этой сборке нет | workflow |
 | `live_guards` | объявляется при создании Run, не в графе | — |
 | `reported_cost` | `reported_costs` в отчёте хоста | — |

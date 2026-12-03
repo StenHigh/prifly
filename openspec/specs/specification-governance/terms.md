@@ -326,6 +326,8 @@ intent identity конкретного Run. Продолжения сохран�
 
 Сохраняемая связь одного Run оркестратора с утверждённым графом задач в одной Authority. Эпик хранит текущие связи, их историю и подтверждения результатов. Граф закрепляет зависимости, допустимые Project launches и правила передачи входов.
 
+`parallelism` в плане задаёт начальный лимит занятых слотов. Состояние эпика версии `epic-state/2` хранит действующий лимит отдельно. Поле `parallelism` в представлении эпика показывает действующий лимит.
+
 <a id="epic-task"></a>
 ### Epic task — Задача эпика
 
@@ -1729,6 +1731,9 @@ P2-04 вводит state/read/next/preview v3 для нового Run, если 
 |---|---|---|---|
 | [Epic](#epic) | `internal/runtime/epic_graph.go` | `runtime.Epic.Plan` | `plan` |
 | [Epic](#epic) | `internal/runtime/epic_graph.go` | `runtime.EpicPlan.OrchestratorRunID` | `orchestrator_run_id` |
+| [Epic](#epic) | `internal/runtime/epic_graph.go` | `runtime.EpicPlan.Parallelism` | `parallelism` |
+| [Epic](#epic) | `internal/runtime/epic_graph.go` | `runtime.Epic.Parallelism` | `parallelism` |
+| [Epic](#epic) | `internal/runtime/epic.go` | `runtime.EpicView.Parallelism` | `parallelism` |
 | [Epic task](#epic-task) | `internal/runtime/epic_graph.go` | `runtime.EpicTaskState.RunID` | `run_id` |
 | [Epic task](#epic-task) | `internal/runtime/epic_launch.go` | `runtime.EpicRunBinding.TaskID` | `task_id` |
 | [Epic host](#epic-host) | `internal/runtime/epic_host.go` | `runtime.EpicHostRequest.Action` | `action` |

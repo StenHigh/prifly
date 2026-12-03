@@ -19,7 +19,7 @@ def main(binary):
                    pass_fds=(lease,))
     run("test_examples.py")
     run("test_fixture_environment.py", "--binary", binary)
-    for name in ("authoring", "cli", "core", "context", "parallel-worktrees", "monitor", "capacity"):
+    for name in ("authoring", "cli", "core", "context", "parallel-worktrees", "monitor", "capacity", "epic-parallelism"):
         run(f"verify-{name}.py", "--binary", binary)
     target = root / "progress"
     run("verify-progress.py", "--binary", binary, "--target", target)

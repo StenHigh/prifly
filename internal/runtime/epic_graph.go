@@ -13,6 +13,7 @@ import (
 const (
 	EpicPlanVersion    = "epic-plan/1"
 	EpicStateVersion   = "epic-state/1"
+	EpicStateVersionV2 = "epic-state/2"
 	EpicReadVersion    = "epic-read/1"
 	EpicHostVersion    = "epic-host/1"
 	EpicCommandVersion = "epic-command/1"
@@ -58,6 +59,14 @@ type Epic struct {
 	Plan          EpicPlan                  `json:"plan"`
 	Status        string                    `json:"status"`
 	Tasks         map[string]*EpicTaskState `json:"tasks"`
+	Parallelism   int                       `json:"parallelism,omitempty"` // Present from epic-state/2.
+}
+
+func (epic Epic) parallelism() int {
+	if epic.SchemaVersion == EpicStateVersionV2 {
+		return epic.Parallelism
+	}
+	return epic.Plan.Parallelism
 }
 
 type EpicTaskState struct {
