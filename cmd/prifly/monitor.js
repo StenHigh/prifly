@@ -2700,7 +2700,7 @@ async function refreshList(g){
  }
 }
 const detailRequests=new Map();
-const unavailableNames={brief:'название задачи',capacity:'допуск и ресурсы',progress:'ход исполнения',output:'вывод программы',journal:'журнал'};
+const unavailableNames={attachments:'вложения',brief:'название задачи',capacity:'допуск и ресурсы',progress:'ход исполнения',output:'вывод программы',journal:'журнал'};
 function renderReadState(){
  updateMessage($('connection'),selectedRead.stale?'Чтение Run прервано':selectedRead.at?'Run прочитан':'Чтение Run…');
  const error=selectedRead.stale?readStatus(!!state,'прогон'):detailAux.size?'Прогон прочитан. Недоступно: '+[...detailAux].map(name=>unavailableNames[name]).join(', ')+'.':'';
