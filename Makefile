@@ -12,7 +12,7 @@ export GOTELEMETRY := off
 export GOCACHE := $(CURDIR)/.cache/go-build
 export GOMODCACHE := $(CURDIR)/.cache/go-mod
 
-.PHONY: build test ui-check race vet check ci-check ci-check-once check-commit check-fast test-changed test-shard test-rest shard-check scripts-check qualify fmt schemas schemas-check release-ci-check staticcheck-check vuln-check e2e examples release
+.PHONY: build test ui-check race race-shard race-rest vet check ci-check ci-check-once check-commit check-fast test-changed test-shard test-rest shard-check scripts-check qualify fmt schemas schemas-check release-ci-check staticcheck-check vuln-check e2e examples release
 build:
 	$(GO) build -trimpath -buildvcs=false -o bin/prifly ./cmd/prifly
 test:
@@ -32,6 +32,19 @@ check-commit:
 SHARDS ?= 3
 SHARD ?= 0
 RUNTIME_PACKAGE := ./internal/runtime
+RACE_SHARDED_PACKAGES := cmd/prifly internal/runtime
+RACE_TEST := $(GO_TEST_ENV) $(GO) test -race -timeout $(RACE_TIMEOUT) -count=1 -json
+race-shard:
+	@set -eu; \
+	pattern=$$($(GO_TEST_ENV) python3 -B scripts/test-shard.py --go "$(GO)" --package "./$(RACE_PACKAGE)" --race --shards $(SHARDS) --shard $(SHARD)); \
+	$(RACE_TEST) -run "$$pattern" "./$(RACE_PACKAGE)"
+race-rest:
+	@set -eu; \
+	all=$$($(GO) list -race ./...); \
+	sharded=$$($(GO) list -race $(addprefix ./,$(RACE_SHARDED_PACKAGES))); \
+	rest=$$(printf '%s\n' "$$all" | grep -Fxv -e "$$(printf '%s' "$$sharded")"); \
+	test -n "$$rest"; \
+	$(RACE_TEST) $$rest
 test-shard:
 	$(GO_TEST_ENV) $(GO) test -timeout $(TEST_TIMEOUT) -run "$$(python3 scripts/test-shard.py --go "$(GO)" --package $(RUNTIME_PACKAGE) --shards $(SHARDS) --shard $(SHARD))" $(RUNTIME_PACKAGE)
 test-rest:

@@ -14,12 +14,15 @@ import subprocess
 import sys
 
 
-def tests(package, go):
-    out = subprocess.run([go, "test", "-list", ".", package], check=True, capture_output=True, text=True).stdout
-    names = [line for line in out.split() if re.fullmatch(r"(Test|Fuzz|Example)\w*", line)]
+def tests(package, go, race):
+    flags = ["-race"] if race else []
+    result = subprocess.run([go, "test", *flags, "-list", ".", package], stdout=subprocess.PIPE, check=True, text=True)
+    names = [line for line in result.stdout.splitlines() if re.fullmatch(r"(Test|Fuzz|Example)\w*", line)]
     if not names:
         sys.exit(f"test-shard: {package} lists no tests; a split of nothing checks nothing")
-    return sorted(set(names))
+    if len(names) != len(set(names)):
+        sys.exit(f"test-shard: {package} lists duplicate test names")
+    return sorted(names)
 
 
 def shard_of(name, shards):
@@ -34,6 +37,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--package", default="./internal/runtime")
     parser.add_argument("--go", default="go")
+    parser.add_argument("--race", action="store_true", help="enumerate with the race build tag")
     parser.add_argument("--shards", type=int, required=True)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--shard", type=int, help="print the -run pattern of this shard (0-based)")
@@ -42,19 +46,20 @@ def main():
     if args.shards < 1:
         sys.exit("test-shard: --shards must be at least 1")
 
-    names = tests(args.package, args.go)
+    names = tests(args.package, args.go, args.race)
     buckets = [[] for _ in range(args.shards)]
     for name in names:
         buckets[shard_of(name, args.shards)].append(name)
 
-    if args.check:
-        covered = [name for bucket in buckets for name in bucket]
-        matched = {name for index, bucket in enumerate(buckets) for name in names if bucket and re.fullmatch(pattern(bucket), name)}
-        if sorted(covered) != names or matched != set(names):
-            missing = sorted(set(names) - matched)
-            sys.exit(f"test-shard: {len(missing)} tests of {args.package} fall in no shard: {', '.join(missing[:10])}")
+    if args.check or args.race:
+        patterns = [re.compile(pattern(bucket)) for bucket in buckets if bucket]
+        invalid = [name for name in names if sum(bool(regex.fullmatch(name)) for regex in patterns) != 1]
+        if invalid:
+            sys.exit(f"test-shard: {args.package} tests must match exactly one shard: {', '.join(invalid[:10])}")
         sizes = ", ".join(str(len(bucket)) for bucket in buckets)
-        print(f"test-shard: {len(names)} tests of {args.package} in {args.shards} shards ({sizes}), each exactly once")
+        print(f"test-shard: {len(names)} tests of {args.package} in {args.shards} shards ({sizes}), each exactly once",
+              file=sys.stdout if args.check else sys.stderr)
+    if args.check:
         return 0
 
     if not 0 <= args.shard < args.shards:

@@ -8,6 +8,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
+sys.path.insert(0, str(ROOT / "scripts"))
+from release_checks import E2E_STEPS, RACE_PACKAGES, RACE_SHARDS, RACE_STEP
 
 
 def job_section(text: str, name: str) -> str:
@@ -128,11 +130,33 @@ def main() -> int:
         print("verify workflow drops everyday checks:", *missing, sep="\n- ", file=sys.stderr)
         return 1
     qualify = (WORKFLOWS / "qualify.yml").read_text(encoding="utf-8")
-    if "workflow_dispatch:" not in qualify or "push:" in qualify or "make race" not in qualify or "make e2e" not in qualify:
+    if "workflow_dispatch:" not in qualify or "push:" in qualify:
         print("qualify workflow must be dispatched by hand and run the race detector and the full e2e", file=sys.stderr)
         return 1
+    race = job_section(qualify, "race")
+    race_rest = job_section(qualify, "race-rest")
+    race_commands = (
+        f"name: race ${{{{ matrix.package }}}} ${{{{ matrix.shard }}}}/{RACE_SHARDS}",
+        f"package: [{', '.join(RACE_PACKAGES)}]",
+        f"shard: [{', '.join(map(str, range(RACE_SHARDS)))}]",
+        f'make race-shard GO="$(go env GOROOT)/bin/go" SHARDS={RACE_SHARDS} SHARD=${{{{ matrix.shard }}}} RACE_PACKAGE=${{{{ matrix.package }}}} | tee',
+    )
+    if ('$(GO_TEST_ENV) $(GO) test -race -timeout $(RACE_TIMEOUT) ./...' not in makefile
+        or f"RACE_SHARDED_PACKAGES := {' '.join(RACE_PACKAGES)}\n" not in makefile
+        or any(item not in race for item in race_commands)
+        or "name: race other packages" not in race_rest
+        or 'make race-rest GO="$(go env GOROOT)/bin/go" | tee' not in race_rest
+        or any(f"- name: {RACE_STEP}\n        shell: bash" not in block for block in (race, race_rest))):
+        print("qualify must execute all race shards and remaining packages with failure propagation", file=sys.stderr)
+        return 1
+    e2e = job_section(qualify, "e2e")
+    if 'run: make e2e GO="$(go env GOROOT)/bin/go"' not in e2e or any(
+        f"- name: {step}\n" not in e2e for step in E2E_STEPS
+    ):
+        print("qualify must execute the whole e2e suite and both compatibility checks", file=sys.stderr)
+        return 1
     # Reuse may skip a batch only behind the exact-SHA evidence preflight.
-    for name, workflow, jobs in (("verify", verify, ("static", "engine", "packages")), ("qualify", qualify, ("race", "e2e"))):
+    for name, workflow, jobs in (("verify", verify, ("static", "engine", "packages")), ("qualify", qualify, ("race", "race-rest", "e2e"))):
         required = ("actions: read", "concurrency:", "expected_sha:", "force:", "type: boolean")
         if name == "qualify":
             required += ("group: ${{ github.workflow }}-${{ github.sha }}", "cancel-in-progress: false")
