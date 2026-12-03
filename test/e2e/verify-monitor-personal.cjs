@@ -30,8 +30,15 @@ async function verifyPersonal(browser,base,materialRun,resourceRun) {
   const blocked=await (await phone.request.get(base+'/api/runs?view=flat&q='+encodeURIComponent(resourceRun))).json();
   const waiting=blocked.runs?.[0]||blocked.items?.[0];
   assert.equal(waiting?.run_id,resourceRun);
-  await page.goto(base+'/#'+new URLSearchParams({source:waiting.source,run:resourceRun}));
-  await page.locator('.detail-primary').getByText(/По данным о ресурсах занято:/).waitFor({timeout:7000});
+  const attachmentListing=url=>url.pathname==='/api/attachments';
+  await page.route(attachmentListing,route=>route.fulfill({status:403}));
+  const detailError=page.locator('#detail-error');
+  try {
+   await page.goto(base+'/#'+new URLSearchParams({source:waiting.source,run:resourceRun}));
+   await page.locator('.detail-primary').getByText(/По данным о ресурсах занято:/).waitFor({timeout:7000});
+   await detailError.filter({hasText:'Прогон прочитан. Недоступно: вложения.'}).waitFor({timeout:7000});
+  }finally{await page.unroute(attachmentListing);}
+  await detailError.waitFor({state:'hidden',timeout:7000});
   assert.equal(await page.locator('#overview-metadata').isVisible(),false);
   const api=await (await phone.request.get(base+'/api/runs?view=flat&q='+encodeURIComponent(materialRun))).json();
   const row=api.runs?.[0]||api.items?.[0];assert.ok(row?.run_id,'fixture Run for a notification');
