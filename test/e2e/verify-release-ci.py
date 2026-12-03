@@ -36,6 +36,33 @@ def step_section(job: str, name: str) -> str:
     return job.partition(marker)[2].split("\n      - ", 1)[0]
 
 
+def step_commands(job: str, name: str) -> list[str]:
+    """Read the commands from a required step's inline or literal run value."""
+    step = step_section(job, name)
+    run = re.search(r"(?m)^        run: (.+)$", step)
+    if not run or re.search(r"(?m)^        (if|continue-on-error):", step):
+        return []
+    if run[1] not in ("|", "|-"):
+        return [run[1].strip()]
+
+    commands = []
+    pending = ""
+    for line in step[run.end():].splitlines():
+        if not line.strip():
+            continue
+        if not line.startswith("          "):
+            break
+        line = line.strip()
+        if not pending and line.startswith("#"):
+            continue
+        if line.endswith("\\"):
+            pending += line[:-1]
+            continue
+        commands.append(pending + line)
+        pending = ""
+    return commands
+
+
 def main() -> int:
     release = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
     verify = (WORKFLOWS / "verify.yml").read_text(encoding="utf-8")
@@ -148,8 +175,9 @@ def main() -> int:
         f"name: race ${{{{ matrix.package }}}} ${{{{ matrix.shard }}}}/{RACE_SHARDS}",
         f"package: [{', '.join(RACE_PACKAGES)}]",
         f"shard: [{', '.join(map(str, range(RACE_SHARDS)))}]",
-        f'make race-shard GO="$(go env GOROOT)/bin/go" SHARDS={RACE_SHARDS} SHARD=${{{{ matrix.shard }}}} RACE_PACKAGE=${{{{ matrix.package }}}} | tee',
     )
+    run_race = (f'make race-shard GO="$(go env GOROOT)/bin/go" SHARDS={RACE_SHARDS} '
+                'SHARD=${{ matrix.shard }} RACE_PACKAGE=${{ matrix.package }} | tee "$RUNNER_TEMP/race.jsonl"')
     coverage = (f'make race-shard-check GO="$(go env GOROOT)/bin/go" SHARDS={RACE_SHARDS} '
                 'SHARD=${{ matrix.shard }} RACE_PACKAGE=${{ matrix.package }} RACE_LOG="$RUNNER_TEMP/race.jsonl"')
     make_coverage = re.search(r'(?m)^race-shard-check:\n\t([^\n]+)', makefile)
@@ -159,9 +187,10 @@ def main() -> int:
         or f"RACE_SHARDED_PACKAGES := {' '.join(RACE_PACKAGES)}\n" not in makefile
         or not make_coverage or flags not in make_coverage[1]
         or any(item not in race for item in race_commands)
-        or coverage not in step_section(race, RACE_COVERAGE_STEP)
+        or run_race not in step_commands(race, RACE_STEP)
+        or coverage not in step_commands(race, RACE_COVERAGE_STEP)
         or "name: race other packages" not in race_rest
-        or 'make race-rest GO="$(go env GOROOT)/bin/go" | tee' not in race_rest
+        or 'make race-rest GO="$(go env GOROOT)/bin/go" | tee "$RUNNER_TEMP/race.jsonl"' not in step_commands(race_rest, RACE_STEP)
         or any(f"- name: {RACE_STEP}\n        shell: bash" not in block for block in (race, race_rest))):
         print("qualify must execute all race shards and remaining packages with failure propagation", file=sys.stderr)
         return 1
@@ -173,18 +202,20 @@ def main() -> int:
              "actions/upload-artifact@v4", "sha256sum prifly > binary.sha256", '"$GITHUB_SHA" > commit')
     consumed = (artifact, "actions/download-artifact@v4", f"- name: {E2E_BINARY_STEP}",
                 'test "$(cat commit)" = "$GITHUB_SHA"', "sha256sum -c binary.sha256")
-    e2e_steps = ("name: e2e ${{ matrix.group }}", f"group: [{', '.join(E2E_GROUPS)}]",
-                 f"- name: {E2E_CHECK_STEP}", 'sh test/e2e/run.sh "$RUNNER_TEMP/e2e-binary/prifly" --group ${{ matrix.group }}')
-    attachments = step_section(compatibility, E2E_COMPATIBILITY_STEPS[0])
-    owner_attempts = step_section(compatibility, E2E_COMPATIBILITY_STEPS[1])
+    e2e_steps = ("name: e2e ${{ matrix.group }}", f"group: [{', '.join(E2E_GROUPS)}]")
+    run_e2e = 'sh test/e2e/run.sh "$RUNNER_TEMP/e2e-binary/prifly" --group ${{ matrix.group }}'
+    attachments = ('PRIFLY_PRESTABLE_BINARY="$RUNNER_TEMP/prifly-prestable" python3 -B test/e2e/fixture_environment.py '
+                   'python3 "$PWD/test/e2e/verify-attachments.py" "$RUNNER_TEMP/e2e-binary/prifly"')
+    owner_attempts = ('python3 -B test/e2e/fixture_environment.py python3 "$PWD/test/e2e/verify-owner-attempt-recovery.py" '
+                      '--binary "$RUNNER_TEMP/e2e-binary/prifly" --source-binary "$baseline/prifly"')
     if (tuple(GROUPS) != E2E_GROUPS
         or any(item not in e2e_build for item in built)
         or any(item not in block for block in (e2e, compatibility) for item in consumed)
         or any(item not in e2e for item in e2e_steps)
+        or run_e2e not in step_commands(e2e, E2E_CHECK_STEP)
         or "name: e2e compatibility" not in compatibility
-        or '"$PWD/test/e2e/verify-attachments.py" "$RUNNER_TEMP/e2e-binary/prifly"' not in attachments
-        or '"$PWD/test/e2e/verify-owner-attempt-recovery.py"' not in owner_attempts
-        or '--binary "$RUNNER_TEMP/e2e-binary/prifly" --source-binary "$baseline/prifly"' not in owner_attempts):
+        or attachments not in step_commands(compatibility, E2E_COMPATIBILITY_STEPS[0])
+        or owner_attempts not in step_commands(compatibility, E2E_COMPATIBILITY_STEPS[1])):
         print("qualify must execute all e2e groups and both compatibility checks with the shared binary", file=sys.stderr)
         return 1
     # Reuse may skip a batch only behind the exact-SHA evidence preflight.
