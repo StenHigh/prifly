@@ -176,3 +176,5 @@ func packageVars(t *testing.T, dir string) map[string]bool {
 	varCache[dir] = vars
 	return vars
 }
+
+// Temporary CI probe for the affected package route.
