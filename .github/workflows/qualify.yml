@@ -98,3 +98,16 @@ jobs:
         run: |
           go -C prestable-core build -o "$RUNNER_TEMP/prifly-prestable" ./cmd/prifly
           PRIFLY_PRESTABLE_BINARY="$RUNNER_TEMP/prifly-prestable" python3 -B test/e2e/fixture_environment.py python3 "$PWD/test/e2e/verify-attachments.py" "$PWD/bin/prifly"
+      - name: Resume accepted owner attempts recorded by Core v0.13.107
+        run: |
+          archive="$RUNNER_TEMP/prifly-0.13.107-linux-amd64.tar.gz"
+          baseline="$RUNNER_TEMP/prifly-0.13.107"
+          mkdir -p "$baseline"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/StenHigh/prifly/releases/download/v0.13.107/prifly-linux-amd64.tar.gz \
+            --output "$archive"
+          printf '%s  %s\n' ee6e9eb9c2ff1a49819208879984c578e1c93c756235a3b06aea59f604b96c65 "$archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$baseline" prifly
+          python3 -B test/e2e/fixture_environment.py python3 \
+            "$PWD/test/e2e/verify-owner-attempt-recovery.py" \
+            --binary "$PWD/bin/prifly" --source-binary "$baseline/prifly"

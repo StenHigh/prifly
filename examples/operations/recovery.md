@@ -47,6 +47,12 @@ Original inputs берутся из source Run. Не передавайте но
 `--from-stage STAGE` выбирает более раннюю принятую корневую стадию, включая inherited prefix; nested stage не является legal root.
 Prepare показывает recovery frontier, reused stages и дерево. Снова проверьте digest перед start.
 Повторная цепочка resume переносит inherited и local accepted stages вместе.
+Завершённый `owner_attempt` в принятом префиксе сохраняет вложенные результаты и выходы.
+Связь решения с запросом, целью и отчётом остаётся в исходном Run.
+Если выбрана более ранняя стадия и контроллер выполняется снова, он запросит новое решение.
+
+`recover_topology_unsupported` означает, что Core не может перенести форму истории Run.
+Принятый `blocked` с сообщением программы называет условие, которое нужно выполнить перед повтором.
 
 Source должен быть текущим держателем claim. Не возвращайтесь к старому ancestor и не reset-ите его tree.
 `resume_prefix_empty` означает реально пустой reviewed prefix; dirty bytes сначала сохраняются по решению владельца.
