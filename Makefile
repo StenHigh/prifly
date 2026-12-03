@@ -12,7 +12,7 @@ export GOTELEMETRY := off
 export GOCACHE := $(CURDIR)/.cache/go-build
 export GOMODCACHE := $(CURDIR)/.cache/go-mod
 
-.PHONY: build test ui-check race race-shard race-rest vet check ci-check ci-check-once check-commit check-fast test-changed test-shard test-rest shard-check scripts-check qualify fmt schemas schemas-check release-ci-check staticcheck-check vuln-check e2e examples release
+.PHONY: build test ui-check race race-shard race-shard-check race-rest vet check ci-check ci-check-once check-commit check-fast test-changed test-shard test-rest shard-check scripts-check qualify fmt schemas schemas-check release-ci-check staticcheck-check vuln-check e2e examples release
 build:
 	$(GO) build -trimpath -buildvcs=false -o bin/prifly ./cmd/prifly
 test:
@@ -38,6 +38,8 @@ race-shard:
 	@set -eu; \
 	pattern=$$($(GO_TEST_ENV) python3 -B scripts/test-shard.py --go "$(GO)" --package "./$(RACE_PACKAGE)" --race --shards $(SHARDS) --shard $(SHARD)); \
 	$(RACE_TEST) -run "$$pattern" "./$(RACE_PACKAGE)"
+race-shard-check:
+	$(GO_TEST_ENV) python3 -B scripts/test-shard.py --go "$(GO)" --package "./$(RACE_PACKAGE)" --race --shards $(SHARDS) --shard $(SHARD) --check-log "$(RACE_LOG)"
 race-rest:
 	@set -eu; \
 	all=$$($(GO) list -race ./...); \

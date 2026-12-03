@@ -42,12 +42,18 @@ class Contract(unittest.TestCase):
         self.mutate('.github/workflows/qualify.yml','sh test/e2e/run.sh','make test-changed');self.assertEqual(self.check(),1)
     def test_race_matrix_cannot_lose_a_shard(self):
         self.mutate('.github/workflows/qualify.yml','shard: [0, 1, 2]','shard: [0, 1]');self.assertEqual(self.check(),1)
+    def test_race_recipe_cannot_drop_race_instrumentation(self):
+        self.mutate('Makefile','test -race -timeout $(RACE_TIMEOUT) -count=1','test -timeout $(RACE_TIMEOUT) -count=1');self.assertEqual(self.check(),1)
+    def test_race_coverage_must_use_the_matrix_shard(self):
+        self.mutate('.github/workflows/qualify.yml','RACE_LOG="$RUNNER_TEMP/race.jsonl"','RACE_LOG=/dev/null');self.assertEqual(self.check(),1)
     def test_race_rest_cannot_be_skipped(self):
         self.mutate('.github/workflows/qualify.yml','make race-rest','make test-rest');self.assertEqual(self.check(),1)
     def test_race_pipeline_propagates_failure(self):
         self.mutate('.github/workflows/qualify.yml','shell: bash','shell: sh');self.assertEqual(self.check(),1)
     def test_e2e_compatibility_remains_required(self):
         self.mutate('.github/workflows/qualify.yml','Resume accepted owner attempts recorded by Core v0.13.107','Other check');self.assertEqual(self.check(),1)
+    def test_e2e_compatibility_step_must_invoke_the_scenario(self):
+        self.mutate('.github/workflows/qualify.yml','test/e2e/verify-owner-attempt-recovery.py','test/e2e/noop.py');self.assertEqual(self.check(),1)
     def test_e2e_group_matrix_cannot_lose_a_group(self):
         self.mutate('.github/workflows/qualify.yml','workflow-composition, unified','workflow-composition');self.assertEqual(self.check(),1)
     def test_e2e_group_must_check_shared_binary(self):

@@ -14,6 +14,7 @@ MAX_AGE = 86400
 RACE_PACKAGES = ('cmd/prifly', 'internal/runtime')
 RACE_SHARDS = 3
 RACE_STEP = 'Race detector suite'
+RACE_COVERAGE_STEP = 'Verify race shard coverage'
 E2E_GROUPS = ('core', 'extension-points', 'workflow-composition', 'unified')
 E2E_BUILD_STEP = 'Build e2e binary'
 E2E_BINARY_STEP = 'Verify e2e binary'
@@ -24,7 +25,7 @@ REQUIRED = {
     'verify': {'static checks': ('Static gates',), 'engine tests 0/3': ('Engine shard',),
                'engine tests 1/3': ('Engine shard',), 'engine tests 2/3': ('Engine shard',),
                'other packages': ('Every package but the engine',)},
-    'qualify': {**{f'race {package} {shard}/{RACE_SHARDS}': (RACE_STEP,)
+    'qualify': {**{f'race {package} {shard}/{RACE_SHARDS}': (RACE_STEP, RACE_COVERAGE_STEP)
                   for package in RACE_PACKAGES for shard in range(RACE_SHARDS)},
                 'race other packages': (RACE_STEP,),
                 'e2e build': (E2E_BUILD_STEP,),

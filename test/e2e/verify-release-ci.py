@@ -11,7 +11,8 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "test" / "e2e"))
 from release_checks import (E2E_BINARY_STEP, E2E_BUILD_STEP, E2E_CHECK_STEP,
-                            E2E_COMPATIBILITY_STEPS, E2E_GROUPS, RACE_PACKAGES, RACE_SHARDS, RACE_STEP)
+                            E2E_COMPATIBILITY_STEPS, E2E_GROUPS, RACE_COVERAGE_STEP, RACE_PACKAGES,
+                            RACE_SHARDS, RACE_STEP)
 from run import GROUPS
 
 
@@ -28,6 +29,11 @@ def job_section(text: str, name: str) -> str:
             break
         body.append(line)
     return "\n".join(body)
+
+
+def step_section(job: str, name: str) -> str:
+    marker = f"\n      - name: {name}\n"
+    return job.partition(marker)[2].split("\n      - ", 1)[0]
 
 
 def main() -> int:
@@ -144,9 +150,16 @@ def main() -> int:
         f"shard: [{', '.join(map(str, range(RACE_SHARDS)))}]",
         f'make race-shard GO="$(go env GOROOT)/bin/go" SHARDS={RACE_SHARDS} SHARD=${{{{ matrix.shard }}}} RACE_PACKAGE=${{{{ matrix.package }}}} | tee',
     )
+    coverage = (f'make race-shard-check GO="$(go env GOROOT)/bin/go" SHARDS={RACE_SHARDS} '
+                'SHARD=${{ matrix.shard }} RACE_PACKAGE=${{ matrix.package }} RACE_LOG="$RUNNER_TEMP/race.jsonl"')
+    make_coverage = re.search(r'(?m)^race-shard-check:\n\t([^\n]+)', makefile)
+    flags = ' --race --shards $(SHARDS) --shard $(SHARD) --check-log "$(RACE_LOG)"'
     if ('$(GO_TEST_ENV) $(GO) test -race -timeout $(RACE_TIMEOUT) ./...' not in makefile
+        or 'RACE_TEST := $(GO_TEST_ENV) $(GO) test -race -timeout $(RACE_TIMEOUT) -count=1 -json\n' not in makefile
         or f"RACE_SHARDED_PACKAGES := {' '.join(RACE_PACKAGES)}\n" not in makefile
+        or not make_coverage or flags not in make_coverage[1]
         or any(item not in race for item in race_commands)
+        or coverage not in step_section(race, RACE_COVERAGE_STEP)
         or "name: race other packages" not in race_rest
         or 'make race-rest GO="$(go env GOROOT)/bin/go" | tee' not in race_rest
         or any(f"- name: {RACE_STEP}\n        shell: bash" not in block for block in (race, race_rest))):
@@ -162,12 +175,16 @@ def main() -> int:
                 'test "$(cat commit)" = "$GITHUB_SHA"', "sha256sum -c binary.sha256")
     e2e_steps = ("name: e2e ${{ matrix.group }}", f"group: [{', '.join(E2E_GROUPS)}]",
                  f"- name: {E2E_CHECK_STEP}", 'sh test/e2e/run.sh "$RUNNER_TEMP/e2e-binary/prifly" --group ${{ matrix.group }}')
+    attachments = step_section(compatibility, E2E_COMPATIBILITY_STEPS[0])
+    owner_attempts = step_section(compatibility, E2E_COMPATIBILITY_STEPS[1])
     if (tuple(GROUPS) != E2E_GROUPS
         or any(item not in e2e_build for item in built)
         or any(item not in block for block in (e2e, compatibility) for item in consumed)
         or any(item not in e2e for item in e2e_steps)
         or "name: e2e compatibility" not in compatibility
-        or any(f"- name: {step}\n" not in compatibility for step in E2E_COMPATIBILITY_STEPS)):
+        or '"$PWD/test/e2e/verify-attachments.py" "$RUNNER_TEMP/e2e-binary/prifly"' not in attachments
+        or '"$PWD/test/e2e/verify-owner-attempt-recovery.py"' not in owner_attempts
+        or '--binary "$RUNNER_TEMP/e2e-binary/prifly" --source-binary "$baseline/prifly"' not in owner_attempts):
         print("qualify must execute all e2e groups and both compatibility checks with the shared binary", file=sys.stderr)
         return 1
     # Reuse may skip a batch only behind the exact-SHA evidence preflight.
