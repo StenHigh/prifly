@@ -52,6 +52,7 @@ Global: --project DIR  --json  --format text|json|csv
   project compile --repository DIR --package NAME [--host codex-cli|codex-app|claude-code] --output DIR [--value NAME=JSON]
                                    Seal one declared YAML package; import remains a separate owner decision
   project start --repository DIR --launch ID [--host codex-cli|codex-app|claude-code] [--brief FILE] [--input PORT=FILE] [--input-ref PORT=REF.json] [--workspace worktree|checkout]
+                [--run-name NAME] [--epic-id ID [--epic-number NUMBER]]
                 [--package-profile NAME] [--preflight-answer ID=JSON] [--decision-policy attended|autonomous] [--expected-decision-catalog-digest DIGEST]
                 [--runtime-answer ID=JSON] [--allow-execution] [--expected-launch-digest DIGEST]
                                    A runtime answer is sealed before the Run starts: the step that raises that decision gets this value and does not wait
@@ -541,6 +542,9 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `--epic-run` | строка | `""` | Run оркестратора для reviewed launch задачи эпика |
 | `--epic-task` | строка | `""` | ID задачи в утверждённом графе эпика |
 | `--epic-chat` | строка | `""` | ID текущего чата задачи эпика |
+| `--run-name` | строка | `""` | Явное имя нового Run |
+| `--epic-id` | строка | `""` | Исходный ID эпика для имени Run оркестратора |
+| `--epic-number` | строка | `""` | Номер эпика для имени Run при ID другого формата. Требует `--epic-id` |
 | `--brief` | строка | `""` | confirmed RunBrief JSON file |
 | `--workspace` | строка | `""` | explicit worktree or checkout for assisted repository writes |
 | `--allow-execution` | boolean | `false` | approve the selected workflow programs, arguments and supporting files |

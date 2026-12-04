@@ -17,6 +17,8 @@ const MonitorMaxRuns = 200
 // RunSummary is the compact local monitor projection. Recorded fields retain
 // their meaning; Board derives presentation categories from one authority cut.
 type RunSummary struct {
+	RunName         string                `json:"run_name,omitempty"`
+	NameVersion     int64                 `json:"-"`
 	StagePosition   *MonitorStagePosition `json:"stage_position,omitempty"`
 	ParentStages    []string              `json:"parent_stages,omitempty"`
 	Branch          *MonitorBranchFacts   `json:"branch_facts,omitempty"`
@@ -119,6 +121,10 @@ func (e *Engine) MonitorSummary(ctx context.Context, id string) (RunSummary, err
 	if err != nil {
 		return RunSummary{}, err
 	}
+	name, err := decodeRunName(view.RunName)
+	if err != nil {
+		return RunSummary{}, err
+	}
 	snapshot := view.Snapshot
 	var brief Brief
 	if r.Brief != (ArtifactRef{}) {
@@ -205,7 +211,7 @@ func (e *Engine) MonitorSummary(ctx context.Context, id string) (RunSummary, err
 			}
 		}
 	}
-	return RunSummary{StagePosition: monitorStagePosition(r, board), ParentStages: parentStages, Branch: branch, Board: board, Subject: brief.Subject, ProjectTitle: r.ProjectTitle, ForkSourceRunID: sourceRunID, ForkReason: forkReason, Executors: executors,
+	return RunSummary{RunName: name, NameVersion: view.RunName.Version, StagePosition: monitorStagePosition(r, board), ParentStages: parentStages, Branch: branch, Board: board, Subject: brief.Subject, ProjectTitle: r.ProjectTitle, ForkSourceRunID: sourceRunID, ForkReason: forkReason, Executors: executors,
 		SchemaVersion: r.SchemaVersion, ID: r.ID, WorkflowID: r.WorkflowRef.ID, Profile: r.Profile,
 		Status: r.Status, Outcome: r.Outcome, Created: r.Created.UTC, LastObserved: r.LastObserved.UTC,
 		Steps: len(r.Steps), Attempts: len(r.Attempts), Invocations: len(r.Invocations),
@@ -219,6 +225,7 @@ func (e *Engine) MonitorSummary(ctx context.Context, id string) (RunSummary, err
 // The ordinary public View keeps its existing redaction and wire behavior.
 type MonitorRunView struct {
 	RunView
+	RunName              string                            `json:"run_name,omitempty"`
 	LaunchHost           string                            `json:"launch_host,omitempty"`
 	ProgramExecutors     map[string]MonitorProgramExecutor `json:"program_executors,omitempty"`
 	ChatURL              string                            `json:"chat_url,omitempty"`
@@ -280,7 +287,11 @@ func (e *Engine) MonitorViewAt(ctx context.Context, id string, cut int64) (Monit
 	if err != nil {
 		return MonitorRunView{}, err
 	}
-	view := MonitorRunView{RunView: RunView{SchemaVersion: readVersionFor(r.SchemaVersion, r.Profile), RunVersion: read.Snapshot.Version, EventSequence: read.Snapshot.EventSeq, Cut: read.Cut, AsOf: asOf, DriverLive: live, Run: r, Timing: timing}, Choices: choices, InputValues: inputValues, ProgramExecutors: programExecutors, SchemaVersion: "local-run-monitor/1", ReadVersion: readVersionFor(r.SchemaVersion, r.Profile)}
+	name, err := e.readRunName(ctx, id)
+	if err != nil {
+		return MonitorRunView{}, err
+	}
+	view := MonitorRunView{RunName: name, RunView: RunView{SchemaVersion: readVersionFor(r.SchemaVersion, r.Profile), RunVersion: read.Snapshot.Version, EventSequence: read.Snapshot.EventSeq, Cut: read.Cut, AsOf: asOf, DriverLive: live, Run: r, Timing: timing}, Choices: choices, InputValues: inputValues, ProgramExecutors: programExecutors, SchemaVersion: "local-run-monitor/1", ReadVersion: readVersionFor(r.SchemaVersion, r.Profile)}
 	err = e.monitorChat(ctx, &view, cut == -1)
 	return view, err
 }

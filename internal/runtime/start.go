@@ -32,6 +32,7 @@ func startGrantRefs(grantID string) []any {
 }
 
 type StartOptions struct {
+	RunName string // Optional initial name, stored outside the Run snapshot.
 	// ChatURL is navigation metadata supplied by the launch host.
 	ChatURL string
 	// LaunchHost records the selected project host on first creation. Like a
@@ -710,6 +711,17 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 	if e.ReadOnly {
 		return local.ApplyResult{}, local.ErrReadOnly
 	}
+	var runNameData json.RawMessage
+	if options.RunName != "" {
+		name, err := NormalizeRunName(options.RunName)
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+		runNameData, err = canonical(name)
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+	}
 	chatURL := options.ChatURL
 	if options.EpicTask == nil && chatURL != "" && !ValidRunChatURL(chatURL) {
 		return local.ApplyResult{}, fault("run_chat_url_invalid", "expected an HTTPS chat URL or a Codex thread link")
@@ -1338,7 +1350,7 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 	if claimBinding != nil {
 		ownershipCut = claimBinding.ReadCut
 	}
-	var epicWrites []local.AuthorityMutation
+	var admissionWrites []local.AuthorityMutation
 	if binding := options.EpicTask; binding != nil {
 		if plan.Profile != flow.CoreProfile || options.QueueTask != nil || sourceID != "" {
 			return local.ApplyResult{}, fault("epic_launch_incompatible", "epic tasks require an independent reviewed Core launch")
@@ -1347,13 +1359,13 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 			return local.ApplyResult{}, err
 		}
 		startPayload = map[string]any{"start": startPayload, "epic_task": binding}
-		epicWrites = e.epicAdmissionWrites(*binding, options.CommandID, runID)
+		admissionWrites = e.epicAdmissionWrites(*binding, options.CommandID, runID)
 		chatURL, err = e.boundRunChat(ctx, binding)
 		if err != nil {
 			return local.ApplyResult{}, err
 		}
 	} else if options.EpicContinuation != nil {
-		epicWrites, err = e.epicContinuationAdmission(ctx, options, fork, plan.Workflow, runID)
+		admissionWrites, err = e.epicContinuationAdmission(ctx, options, fork, plan.Workflow, runID)
 		if err != nil {
 			return local.ApplyResult{}, err
 		}
@@ -1361,6 +1373,15 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 		startPayload = map[string]any{"start": startPayload, "epic_continuation_replay": options.EpicContinuation.Replay, "chat_url": chatURL}
 	} else if chatURL != "" {
 		startPayload = map[string]any{"start": startPayload, "chat_url": chatURL}
+	}
+	if runNameData != nil {
+		startPayload = map[string]any{"start": startPayload, "run_name": runNameData}
+		admissionWrites = append(admissionWrites, local.AuthorityMutation{
+			Key: local.RunNameKey(runID),
+			Transform: func(local.AuthoritySnapshot) (json.RawMessage, error) {
+				return runNameData, nil
+			},
+		})
 	}
 	attachmentRoot := options.AttachmentRoot
 	if options.WorkspaceClaim != nil {
@@ -1396,7 +1417,7 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 		links = append(links, records...)
 		truncated = truncated || more
 	}
-	epicWrites = append(epicWrites, attachmentWrite(Run{ID: runID}, links, truncated, false))
+	admissionWrites = append(admissionWrites, attachmentWrite(Run{ID: runID}, links, truncated, false))
 	return e.applyWithReadCut(ctx, ownershipCut, pin, pins, sourcePin, controlMutation, queueGuards, e.owner, options.CommandID, runID, "run.created", startPayload, &zero, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		if blocked != nil {
 			return local.Change{}, blocked
@@ -1664,7 +1685,7 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 			}
 		}
 		return change, nil
-	}, epicWrites...)
+	}, admissionWrites...)
 }
 
 // startRunID derives a Run's identity from who asked and which command asked.

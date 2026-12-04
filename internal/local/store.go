@@ -110,10 +110,11 @@ type Store struct {
 }
 
 type Snapshot struct {
-	RunID    string          `json:"run_id"`
-	Version  int64           `json:"run_version"`
-	EventSeq int64           `json:"event_seq"`
-	Data     json.RawMessage `json:"data"`
+	NameVersion int64           `json:"-"` // Mutable display metadata for monitor revision pages.
+	RunID       string          `json:"run_id"`
+	Version     int64           `json:"run_version"`
+	EventSeq    int64           `json:"event_seq"`
+	Data        json.RawMessage `json:"data"`
 }
 
 // AuthoritySnapshot is control-plane state that does not belong to a Run.
@@ -1725,6 +1726,9 @@ func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transf
 				return out, err
 			}
 			for id := range change.PruneRuns {
+				if _, err := conn.ExecContext(ctx, "DELETE FROM authority_states WHERE state_key=?", RunNameKey(id)); err != nil {
+					return out, err
+				}
 				if _, err := conn.ExecContext(ctx, "DELETE FROM authority_states WHERE state_key GLOB 'attachments:*' AND json_extract(data,'$.run_id')=?", id); err != nil {
 					return out, err
 				}

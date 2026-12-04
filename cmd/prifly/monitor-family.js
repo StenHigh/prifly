@@ -116,7 +116,8 @@ const monitorFamilies = (() => {
   let active=null,session=null,flight=null,stamp='',model=null,layout=null,frame=0,restore=false,showMatches=false,pollAnchor=null;
   const idText=id=>'#'+(model?.nodes.get(id)?.short || short(id).slice(0,7) || id);
   const link=(url,text,focus,cls='',attrs='')=>`<a href="${esc(url)}" class="${cls}" data-focus="${esc(focus)}" ${attrs}>${text}</a>`;
-  const rootName=run=>run.subject || 'Название задачи не записано';
+  const titleOf=run=>run.run_name || run.subject;
+  const rootName=run=>titleOf(run) || 'Название задачи не записано';
   function timeHTML(value,compact=false){
    if(!Number.isFinite(Date.parse(value)))return '<span class="family-date">Время не записано</span>';
    return `<time datetime="${esc(value)}" title="${esc(date(value))}">${esc(compact?clock.format(new Date(value)):date(value))}</time>`;
@@ -163,7 +164,7 @@ const monitorFamilies = (() => {
 
   function rowHTML(node,more,dayHeading){
    const r=node.row,id=r.run_id,trace=!!active.path,root=node===model.root;
-   const name=root?relation(r):(r.subject && r.subject!==model.root.row.subject?r.subject:relation(r));
+   const name=root?relation(r):(titleOf(r) && titleOf(r)!==titleOf(model.root.row)?titleOf(r):relation(r));
    const meta='<span>'+esc(idText(id))+'</span>'+timeHTML(r.created,true)+stateHTML(r)+stagePositionHTML(r.stage_position)+stagePositionHTML({kind:'parent',stages:r.parent_stages});
    const title=link(runHash(active.source,id),'<b>'+esc(name)+'</b><span class="family-meta">'+meta+'</span>','run:'+id,'family-row-link','title="'+esc(rootName(r)+' · '+id+' · '+date(r.created))+'"');
    const origin=node.parent && !trace?link(address(active.source,active.root,id),'<span>из</span>'+esc(idText(node.parent.row.run_id)),'path:'+id,'family-origin','aria-label="'+esc('Путь к '+id+' через родителя '+node.parent.row.run_id)+'"'):'';
@@ -421,10 +422,10 @@ const monitorFamilies = (() => {
    const q=$('family-query').value.trim().replace(/^#/,'').toLocaleLowerCase('ru');
    const hits=model.chronological.filter(({row:r})=>{
     if(!q)return !onlyMatches || r.matched;
-    return [r.run_id,r.subject,r.status,label(r.status),r.outcome,label(r.outcome),r.outcome==='succeeded'?'Успешно':'',relation(r),r.reason?.question?'Нужен ответ':''].join(' ').toLocaleLowerCase('ru').includes(q);
+    return [r.run_id,r.run_name,r.subject,r.status,label(r.status),r.outcome,label(r.outcome),r.outcome==='succeeded'?'Успешно':'',relation(r),r.reason?.question?'Нужен ответ':''].join(' ').toLocaleLowerCase('ru').includes(q);
    });
    $('family-search-count').textContent=hits.length?'Найдено · '+hits.length:'Совпадений нет';
-   const links=hits.slice(0,searchLimit).map(({row:r})=>'<li>'+link(address(active.source,active.root,r.run_id),'<b>'+esc(r.subject || relation(r))+'</b><span class="family-meta">'+esc(idText(r.run_id))+' '+esc(relation(r))+' '+stateHTML(r)+'</span>','find:'+r.run_id,'family-hit')+'</li>').join('');
+   const links=hits.slice(0,searchLimit).map(({row:r})=>'<li>'+link(address(active.source,active.root,r.run_id),'<b>'+esc(titleOf(r) || relation(r))+'</b><span class="family-meta">'+esc(idText(r.run_id))+' '+esc(relation(r))+' '+stateHTML(r)+'</span>','find:'+r.run_id,'family-hit')+'</li>').join('');
    preserve($('family-hits'),links);
    $('family-find-more').hidden=hits.length<=searchLimit;
   }

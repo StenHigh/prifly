@@ -2769,6 +2769,7 @@ Global: --project DIR  --json  --format text|json|csv
   project epic host --run RUN_ID [--watch] [--adapter ABSOLUTE_PATH --allow-execution] [--repository DIR]
                                    Observe an epic and resume eligible existing Runs; an approved adapter handles chats
   project start --repository DIR --launch ID [--host codex-cli|codex-app|claude-code] [--brief FILE] [--input PORT=FILE] [--input-ref PORT=REF.json] [--workspace worktree|checkout]
+                [--run-name NAME] [--epic-id ID [--epic-number NUMBER]]
                 [--package-profile NAME] [--preflight-answer ID=JSON] [--decision-policy attended|autonomous] [--expected-decision-catalog-digest DIGEST]
                 [--runtime-answer ID=JSON] [--allow-execution] [--expected-launch-digest DIGEST]
                                    A runtime answer is sealed before the Run starts: the step that raises that decision gets this value and does not wait

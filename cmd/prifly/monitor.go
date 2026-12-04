@@ -65,13 +65,7 @@ var monitorGolosLicense []byte
 //go:embed monitor-theme.js
 var monitorThemeJS []byte
 
-// The monitor is a window, not a second control plane. It serves what the read
-// model already returns and offers no command: a page cannot start, stop or
-// approve anything, so nothing here needs to answer "who did that".
-//
-// It listens on the loopback interface only. Any address reachable from another
-// machine would publish sealed plans, skill bytes and results to that machine,
-// and this build has no way to say who is asking.
+// The loopback monitor uses the local authority for reads and operator actions.
 // monitorAuthorityCheckInterval is how often a project-bound monitor confirms
 // its authority still exists; a variable so a test need not wait five seconds.
 var monitorAuthorityCheckInterval = 5 * time.Second
@@ -203,6 +197,7 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 	}
 	monitorMaintenance(mux, catalog)
 	monitorDecisionAnswer(mux, catalog, publicOrigin)
+	monitorRunName(mux, catalog, publicOrigin)
 	write := func(w http.ResponseWriter, value any, err error) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -582,7 +577,7 @@ func monitorHost(listen string) func(http.Handler) http.Handler {
 				_ = json.NewEncoder(w).Encode(map[string]string{"error": "this monitor answers only for the address it listens on"})
 				return
 			}
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (r.URL.Path == "/api/maintenance" || r.URL.Path == "/api/decision-answer" || r.URL.Path == personalPath)) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (r.URL.Path == "/api/maintenance" || r.URL.Path == "/api/decision-answer" || r.URL.Path == monitorRunNamePath || r.URL.Path == personalPath)) {
 				w.Header().Set("Allow", "GET, HEAD")
 				http.Error(w, "read-only monitor", http.StatusMethodNotAllowed)
 				return

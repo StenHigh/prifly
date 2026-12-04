@@ -13,6 +13,7 @@ type monitorFamilyRow struct {
 	ParentStages  []string                    `json:"parent_stages,omitempty"`
 	Parent        string                      `json:"fork_source_run_id,omitempty"`
 	ForkReason    string                      `json:"fork_reason,omitempty"`
+	RunName       string                      `json:"run_name,omitempty"`
 	Subject       string                      `json:"subject,omitempty"`
 	Created       string                      `json:"created,omitempty"`
 	Matched       bool                        `json:"matched"`
@@ -39,7 +40,7 @@ func monitorFamily(all map[string]monitorRun, matched []monitorRun, source, id s
 		node, run := index[key], all[key]
 		row := monitorFamilyRow{
 			monitorBranchTip: monitorBranchTip{StagePosition: run.StagePosition, ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved},
-			ParentStages:     run.ParentStages, Parent: run.ForkSourceRunID, ForkReason: run.ForkReason, Subject: run.Subject, Created: run.Created,
+			ParentStages:     run.ParentStages, Parent: run.ForkSourceRunID, ForkReason: run.ForkReason, Subject: run.Subject, RunName: run.RunName, Created: run.Created,
 			Matched: node.matched, MissingParent: node.parent == "" && run.ForkSourceRunID != "",
 		}
 		if run.Branch != nil {

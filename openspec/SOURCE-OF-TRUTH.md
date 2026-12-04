@@ -59,6 +59,10 @@ Private authority acceptance не выполнялась и сохраняет �
 допуска в `epic-orchestration`, `cli-protocol` и `published-contracts`.
 Владение спецификациями сохраняется. Запись `epic-state/2` хранит лимит отдельно от плана.
 
+Активный change `name-runs-and-epic-coordinators` добавляет правила имени Run
+в `local-run-monitor`, `runtime-resources`, `epic-orchestration` и
+`cli-protocol`. Владение источниками сохраняется.
+
 Активный change `bind-successful-continuation-to-epic-task` добавляет правила привязки в `epic-orchestration`, `cli-protocol` и `published-contracts`. Владение этими источниками сохраняется.
 
 Активный change `track-epic-task-continuation` уточняет привязку живого продолжения
