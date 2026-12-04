@@ -122,6 +122,7 @@ func (e *Engine) bindEpicRun(ctx context.Context, request EpicBindRunCommand, co
 		}
 		task.RunHistory = append(task.RunHistory, task.RunID)
 		task.RunID = request.TargetRunID
+		task.Chat.Status = "ready"
 		return task, nil
 	})
 }
@@ -131,8 +132,9 @@ func checkEpicBindingTask(epic Epic, task *EpicTaskState, sourceID string) error
 		return local.Reject("epic_task_unknown", "task is not in the approved graph")
 	}
 	if epic.Status != "active" || task.RunID != sourceID || task.Confirmation != nil || task.ClosedReason != "" ||
-		task.WaitReason != "" || task.Launch != nil || task.Chat == nil || task.Chat.Status != "ready" {
-		return local.Reject("epic_binding_conflict", "the named Run must still belong to an active task with a ready chat")
+		task.WaitReason != "" || task.Launch != nil || task.Chat == nil ||
+		(task.Chat.Status != "ready" && task.Chat.Status != "waiting_capacity") {
+		return local.Reject("epic_binding_conflict", "the named Run must still belong to an active task with an available chat")
 	}
 	return nil
 }

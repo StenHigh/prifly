@@ -32,7 +32,7 @@ func (e *Engine) AcceptedEpicContinuation(ctx context.Context, commandID, finger
 		return nil, "", err
 	}
 	if receipt.Rejection != nil {
-		return nil, "", receipt.Rejection
+		return nil, "", nil
 	}
 	var result struct {
 		Replay *EpicContinuationReplay `json:"epic_continuation_replay"`

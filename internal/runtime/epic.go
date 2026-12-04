@@ -340,11 +340,14 @@ func epicRetryReason(run Run) string {
 	if run.Fork == nil {
 		return fallback
 	}
-	for i := len(run.Diagnostics) - 1; i >= 0; i-- {
-		diagnostic := run.Diagnostics[i]
-		if diagnostic.Severity == "error" && diagnostic.Message != "" {
-			return diagnostic.Message
+	if run.Status == "failed" {
+		for i := len(run.Diagnostics) - 1; i >= 0; i-- {
+			diagnostic := run.Diagnostics[i]
+			if diagnostic.Severity == "error" && diagnostic.Message != "" {
+				return diagnostic.Message
+			}
 		}
+		return fallback
 	}
 	var latest *Attempt
 	for _, attempt := range run.Attempts {

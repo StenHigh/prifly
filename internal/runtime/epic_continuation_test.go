@@ -29,6 +29,7 @@ func TestEpicContinuationShowsCurrentDecisionAndTerminalReason(t *testing.T) {
 	}
 	run.PendingDecision = nil
 	run.Status = "completed"
+	run.Diagnostics = []Diagnostic{{Severity: "error", Message: "A previous technical retry recovered"}}
 	run.Attempts = map[string]*Attempt{
 		"prior": {AdmittedVersion: 2, Accepted: &Result{Verdict: "needs_revision", Summary: "Earlier report"}},
 		"final": {AdmittedVersion: 4, Accepted: &Result{Verdict: "fail", Summary: "Last report"}},
@@ -108,5 +109,23 @@ func TestEpicContinuationAdmitsOneRunIntoLastSlot(t *testing.T) {
 		if ready := current.Tasks[binding.TaskID].Chat.Status == "ready"; ready != allowed[i] {
 			t.Fatalf("%s: restored admission = %t, want %t", binding.TaskID, ready, allowed[i])
 		}
+	}
+}
+
+func TestEpicContinuationCanReplaceCancelledSourceBeforeSlotAdmission(t *testing.T) {
+	t.Parallel()
+	epic := newEpic(exampleEpicPlan(), "authority", "project")
+	task := epic.Tasks["a"]
+	task.Chat = &EpicChat{ID: "chat:a", Status: "waiting_capacity"}
+	task.RunID = "run:cancelled"
+	source := Run{ID: task.RunID, Status: "cancelled"}
+	if status, _ := epicTaskStatus(epic, task, source, nil); status != "waiting_retry" {
+		t.Fatalf("cancelled Run status = %q", status)
+	}
+	if err := checkEpicBindingSettlement(source); err != nil {
+		t.Fatalf("cancelled Run should be settled: %v", err)
+	}
+	if err := checkEpicBindingTask(epic, task, source.ID); err != nil {
+		t.Fatalf("the same chat should accept another continuation: %v", err)
 	}
 }

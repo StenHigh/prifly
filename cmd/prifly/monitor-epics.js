@@ -278,7 +278,11 @@ function reason(t) {
 function decisionURL(source,t) {
  const pending=t.pending_decision, run=t.state.run_id;
  if(!run || !pending) return '';
- return './#'+new URLSearchParams({source,run,tab:'facts',decision:pending.decision_id,...(pending.owner_target?{decision_activation:pending.owner_target.stage_activation_id,decision_record:String(pending.owner_target.record_number)}:{decision_attempt:pending.attempt_id}),decision_digest:pending.definition_digest,focus:'1'});
+ const owner=pending.owner_target;
+ // Session requests can recur in the same Attempt. The live Run resolves the
+ // current ledger record, including its number, when the operator opens Facts.
+ if(!owner) return runURL(source,run,'facts');
+ return './#'+new URLSearchParams({source,run,tab:'facts',decision:pending.decision_id,decision_activation:owner.stage_activation_id,decision_record:String(owner.record_number),decision_digest:pending.definition_digest,focus:'1'});
 }
 function renderTask(t) {
  const state=t.state, def=t.definition;
