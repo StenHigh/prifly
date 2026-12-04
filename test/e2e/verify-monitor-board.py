@@ -2,7 +2,7 @@
 """Replay Full in Chromium over saved CLI/runtime authorities and isolated Runs.
 
 Requires a built binary, Go for the opt-in fixture generators, and an existing
-Playwright module/Chromium. Nothing is installed. All mutations affect this
+Playwright module/Chromium. The answers replay also uses Nginx and OpenSSL. Nothing is installed. All mutations affect this
 replay's copied fixtures only; ordinary host authorities are outside its HOME.
 """
 import argparse
@@ -175,7 +175,7 @@ def stop_process(process):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--scenario', choices=('board', 'observe', 'chat'), default='board')
+    parser.add_argument('--scenario', choices=('board', 'observe', 'chat', 'answers'), default='board')
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--target', type=Path, help='absent or empty directory; observe requires a target outside Git checkouts')
     parser.add_argument('--fixtures', type=Path, help='existing exported fixtures to copy instead of generating')
@@ -190,7 +190,11 @@ def main():
         parser.error('target must be absent or empty')
     target.mkdir(parents=True, exist_ok=True)
     fixtures = target / 'authorities'
-    if args.fixtures:
+    if args.scenario == 'answers':
+        from monitor_answer_fixtures import prepare_answers
+        fixtures.mkdir()
+        prepare_answers(binary, fixtures)
+    elif args.fixtures:
         shutil.copytree(args.fixtures, fixtures)
     else:
         fixtures.mkdir()
@@ -213,6 +217,11 @@ def main():
     start = subprocess.run([str(binary), '--json', '--project', str(live), 'run', 'start', '--workflow', 'workflows/shell.json', '--brief', 'brief.json', '--command-id', 'command:board-live'], check=True, capture_output=True, text=True, timeout=30, env=start_env)
     run_id = json.loads(start.stdout)['receipt']['run_id']
     (fixtures / 'live-fixture.json').write_text(json.dumps({'run_id': run_id}))
+    public = None
+    if args.scenario == 'answers':
+        from monitor_answer_proxy import proxy_origin, verify_proxy
+        public = proxy_origin()
+        env['PRIFLY_MONITOR_PUBLIC_ORIGIN'] = public
     observations = prepare_observation(binary, target, fixtures, live, env) if args.scenario == 'observe' else []
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -229,7 +238,7 @@ def main():
                 try:
                     with urllib.request.urlopen(base + '/api/runs?view=board', timeout=10) as response:
                         listing = json.load(response)
-                    if listing['total'] >= 260:
+                    if listing['total'] >= (4 if args.scenario == 'answers' else 260):
                         break
                 except (urllib.error.URLError, OSError):
                     pass
@@ -270,12 +279,13 @@ def main():
                     owned.callback(stop_process, driver)
                     drivers.append(driver)
                 script = {'board': 'verify-monitor-board.cjs', 'observe': 'verify-monitor-observation.cjs',
-                          'chat': 'verify-monitor-chat.cjs'}[args.scenario]
+                          'chat': 'verify-monitor-chat.cjs', 'answers': 'verify-monitor-answers.cjs'}[args.scenario]
                 # Board also walks the history and nested graph at two viewport sizes.
                 # Each browser action retains its own timeout.
                 replay_timeout = 600 if args.scenario == 'board' else 180
                 subprocess.run(['node', str(root / 'test/e2e' / script), base, str(target), str(binary),
                                 args.playwright_module, args.chromium, light_base], check=True, timeout=replay_timeout, env=env)
+                proxy_report = verify_proxy(root, target, base, public) if public else None
                 for driver in drivers:
                     driver.wait(timeout=15)
                     if driver.returncode not in (0, 1, 4):
@@ -284,6 +294,8 @@ def main():
             stop_process(process)
     report = json.loads((target / 'browser.json').read_text())
     report.update(binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), fixture_boundary='Saved CLI/runtime fixtures on this source tree; no release/remote host qualification claim.')
+    if proxy_report:
+        report['proxy'] = proxy_report
     if observations:
         report['fixture_boundary'] = 'Two simultaneous native program Runs in temporary authorities; only the browser read failure is simulated.'
         report['owned_processes_exited'] = all(p.poll() is not None for p in [process, light, *drivers])
