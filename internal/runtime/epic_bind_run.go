@@ -25,8 +25,8 @@ type EpicBindRunCommand struct {
 
 const epicRunLinkVersion = "epic-run-link/1"
 
-// This record is written after a successful Run. A reviewed launch has a
-// different binding, which was written before any work was allowed.
+// This record links a continuation to its task. An initial reviewed launch
+// keeps its own binding with the reserved launch identity.
 type epicRunLink struct {
 	SchemaVersion  string `json:"schema_version"`
 	OrchestratorID string `json:"orchestrator_run_id"`

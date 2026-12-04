@@ -299,6 +299,7 @@ project queue reconcile QUEUE_SELECTION --intent-id ID --resolution not_started|
 У связанного запуска обязательны стабильный `--command-id ID` и `--expected-launch-digest DIGEST`.
 Действие `bind-run` передаётся как `epic-command/2`. Оно требует текущий Run, выбранный связанный Run, версию эпика и стабильный ID команды.
 Формы и восстановление показаны в [справочнике эпика](epics.md).
+При передаче рабочей копии из привязанного чата действует [привязка продолжения задачи эпика](epics.md#epic-continue).
 
 ## Значения и ограничения
 

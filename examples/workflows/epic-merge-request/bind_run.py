@@ -3,10 +3,12 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
 import tempfile
+from unittest.mock import patch
 
 from demo import ARTIFACTS, HERE, git, prepare_repository, scratch_root, shared
 
@@ -37,10 +39,10 @@ def take(demo, run):
     return task
 
 
-def submit(demo, task, verdict, report=None):
+def submit(demo, task, verdict, report=None, summary="Local publication fixture"):
     form = demo.call("session", "submit", "--template", "--run", task["run_id"], "--attempt", task["attempt_id"])
     result = form["result"]
-    result.update(verdict=verdict, summary="Local publication fixture", outputs={})
+    result.update(verdict=verdict, summary=summary, outputs={})
     ref = None
     if report is not None:
         data = json.dumps(report, sort_keys=True, separators=(",", ":")).encode()
@@ -96,7 +98,7 @@ class PublicationFixture:
         return mr
 
 
-def run_case(binary, root, depth=1):
+def prepare_case(binary, root, chat_url=None):
     demo = shared.Demo(binary, root)
     prepare_repository(demo)
     install_publication(demo)
@@ -104,8 +106,17 @@ def run_case(binary, root, depth=1):
     task = shared.task_descriptor(contract, "A")
     task["launches"] = ["publication"]
     task["result"]["verifier"] = "gitlab-merge"
-    demo.open([task, shared.task_descriptor(demo.result_schema(), "B", ["A"])])
-    demo.tick()
+    report_schema = demo.result_schema()
+    tasks = [task, shared.task_descriptor(report_schema, "B", ["A"])]
+    if chat_url:
+        tasks.append(shared.task_descriptor(report_schema, "C"))
+        demo.open(tasks, parallelism=1)
+        demo.command("open-chat", "A", operation_id="fixture:open-a")
+        demo.command("chat-created", "A", operation_id="fixture:open-a",
+                     chat_id="fixture:a", chat_url=chat_url)
+    else:
+        demo.open(tasks)
+        demo.tick()
     original = demo.launch("A")
     source = original["run_id"]
 
@@ -123,6 +134,13 @@ def run_case(binary, root, depth=1):
     assert waiting["status"] == "waiting_retry"
     assert waiting["state"]["run_id"] == source
 
+    return demo, original, waiting, review, committed, commit
+
+
+def run_case(binary, root, depth=1):
+    demo, original, waiting, review, committed, commit = prepare_case(binary, root)
+    source = original["run_id"]
+    workspace = Path(original["workspace_path"])
     parent = source
     origins = {"review": review, "commit": committed}
     for hop in range(depth):
@@ -222,7 +240,65 @@ def run_case(binary, root, depth=1):
     print(f"bind-run ({depth} continuation hops): carried artifacts, both journals, stable chat, single Draft MR, confirmed dependency")
 
 
+def run_live_case(binary, root):
+    chat_url = "codex://threads/fixture-a"
+    demo, original, waiting, *_ = prepare_case(binary, root, chat_url)
+    source = original["run_id"]
+    demo.command("open-chat", "C", operation_id="fixture:open-c")
+    demo.command("chat-created", "C", operation_id="fixture:open-c", chat_id="fixture:c")
+    args = ("project", "continue", "--source-run", source, "--launch", "publication", "--host", "codex-cli",
+            "--command-id", "fixture:continue-a")
+    with patch.dict(os.environ, {"PRIFLY_CHAT_URL": "codex://threads/foreign"}):
+        foreign_review = demo.call(*args, "--prepare", project=True)
+        assert not foreign_review.get("epic_task")
+        assert demo.task("A")["state"]["run_id"] == source
+
+    with patch.dict(os.environ, {"PRIFLY_CHAT_URL": chat_url}):
+        prepared = demo.call(*args, "--prepare", project=True)
+        assert prepared["epic_task"]["task_id"] == "A"
+        start = (*args, "--expected-launch-digest", prepared["review_digest"], "--allow-execution")
+        continuation = demo.call(*start, project=True)
+        current = continuation["run_id"]
+        assert continuation["workspace_path"] == original["workspace_path"]
+        queued = demo.task("A")
+        assert queued["state"]["run_id"] == current and queued["state"]["run_history"] == [source]
+        assert queued["state"]["chat"]["id"] == waiting["state"]["chat"]["id"]
+        assert queued["status"] == "waiting_capacity", queued
+        demo.call("run", "drive", current)
+        assert demo.task("A")["status"] == "waiting_capacity"
+        assert demo.call("run", "status", current)["run"]["attempts"] == {}
+        assert demo.call(*start, project=True)["run_id"] == current
+        demo.expect_problem("command_conflict", *start, "--allow-duplicate-continuation", project=True)
+        assert demo.task("A")["state"]["run_history"] == [source]
+
+        demo.command("close-task", "C", reason="Free the occupied slot")
+        demo.tick()
+        assert demo.task("A")["status"] == "working"
+        submit(demo, take(demo, current), "blocked", summary="The second attempt stopped at publication")
+        retry = demo.task("A")
+        assert retry["status"] == "waiting_retry" and retry["run_outcome"] == "partial"
+        assert retry["state"]["run_id"] == current and retry["reason"] == "The second attempt stopped at publication", retry
+
+        args = ("project", "continue", "--source-run", current, "--launch", "publication", "--host", "codex-cli",
+                "--command-id", "fixture:continue-a-again")
+        prepared = demo.call(*args, "--prepare", project=True)
+        last = demo.call(*args, "--expected-launch-digest", prepared["review_digest"], "--allow-execution", project=True)
+        last_id = last["run_id"]
+        submit(demo, take(demo, last_id), "pass", {"name": "accepted-publication"})
+        completed = demo.task("A")
+        assert completed["status"] == "waiting_confirmation" and completed["state"]["run_id"] == last_id
+        assert completed["state"]["run_history"] == [source, current]
+        assert demo.task("B")["status"] == "blocked"
+        run_id, result, _ = demo.result("A")
+        demo.command("confirm", "A", confirmation={
+            "run_id": run_id, "result": result, "verifier": "gitlab-merge", "evidence": {"checked": True}})
+        assert demo.task("A")["status"] == "confirmed" and demo.task("B")["status"] == "ready"
+    print("epic continuation: bound chat, same worktree, slot, idempotent start, retry cause and confirmation")
+
+
 if __name__ == "__main__":
     for hops in (1, 2):
         with tempfile.TemporaryDirectory(prefix="prifly-bind-run-", dir=scratch_root()) as directory:
             run_case(sys.argv[1], Path(directory), hops)
+    with tempfile.TemporaryDirectory(prefix="prifly-live-continuation-", dir=scratch_root()) as directory:
+        run_live_case(sys.argv[1], Path(directory))

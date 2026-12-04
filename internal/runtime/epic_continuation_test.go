@@ -1,0 +1,112 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"testing"
+
+	"github.com/stenhigh/prifly/internal/flow"
+	"github.com/stenhigh/prifly/internal/local"
+)
+
+func TestEpicContinuationShowsCurrentDecisionAndTerminalReason(t *testing.T) {
+	t.Parallel()
+	plan := exampleEpicPlan()
+	epic := newEpic(plan, "authority", "project")
+	task := epic.Tasks["a"]
+	task.Chat = &EpicChat{ID: "chat:a", Status: "ready"}
+	task.RunID = "run:latest"
+	task.RunHistory = []string{"run:original"}
+	run := Run{ID: task.RunID, Fork: &ForkProvenance{SourceRunID: "run:original"}, Status: "ready"}
+
+	if status, _ := epicTaskStatus(epic, task, run, nil); status != "working" {
+		t.Fatalf("active continuation is %s", status)
+	}
+	run.PendingDecision = &DecisionRequest{}
+	if status, _ := epicTaskStatus(epic, task, run, nil); status != "waiting_human" {
+		t.Fatalf("continuation with a decision is %s", status)
+	}
+	run.PendingDecision = nil
+	run.Status = "completed"
+	run.Attempts = map[string]*Attempt{
+		"prior": {AdmittedVersion: 2, Accepted: &Result{Verdict: "needs_revision", Summary: "Earlier report"}},
+		"final": {AdmittedVersion: 4, Accepted: &Result{Verdict: "fail", Summary: "Last report"}},
+	}
+	for _, outcome := range []string{"partial", "rejected"} {
+		run.Outcome = &outcome
+		if status, reason := epicTaskStatus(epic, task, run, nil); status != "waiting_retry" || reason != "Last report" {
+			t.Fatalf("%s continuation has %q, %q", outcome, status, reason)
+		}
+	}
+	outcome := "succeeded"
+	run.Outcome = &outcome
+	if status, _ := epicTaskStatus(epic, task, run, nil); status != "waiting_confirmation" {
+		t.Fatalf("successful continuation is %s", status)
+	}
+}
+
+func TestEpicContinuationAdmitsOneRunIntoLastSlot(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := artifactEngine(t)
+	plan := exampleEpicPlan()
+	plan.Parallelism = 1
+	epic := newEpic(plan, e.Installation.ID, e.Config.ID)
+	var runs [2]Run
+	var bindings [2]EpicRunBinding
+	for i, id := range []string{"a", "b"} {
+		run := Run{ID: "run:" + id, AuthorityID: e.Installation.ID, ProjectID: e.Config.ID,
+			SchemaVersion: StateVersion, Profile: flow.Profile, Status: "ready"}
+		data, err := canonical(run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seed, err := e.Store.Apply(ctx, local.Command{ID: "seed:" + id, Actor: e.owner, RunID: run.ID,
+			Payload: json.RawMessage(`{}`), Mode: local.CommandCAS, ExpectedVersion: new(int64)}, func(local.Snapshot) (local.Change, error) {
+			return local.Change{Data: data, Events: []local.EventInput{{Type: "run.created", Data: json.RawMessage(`{}`)}}}, nil
+		})
+		if err != nil || seed.Receipt.Rejection != nil {
+			t.Fatalf("seed Run %s: %+v, %v", id, seed.Receipt, err)
+		}
+		task := epic.Tasks[id]
+		task.Chat = &EpicChat{ID: "chat:" + id, Status: "waiting_capacity"}
+		task.RunID = run.ID
+		runs[i] = run
+		bindings[i] = EpicRunBinding{OrchestratorID: plan.OrchestratorRunID, TaskID: id, ChatID: task.Chat.ID, Host: plan.Host}
+	}
+	data, err := canonical(epic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := e.Store.ApplyAuthority(ctx, local.AuthorityCommand{
+		ID: "seed:epic", Actor: e.owner, Key: epicKey(plan.OrchestratorRunID), Payload: json.RawMessage(`{}`),
+	}, func(local.AuthoritySnapshot) (local.AuthorityChange, error) {
+		return local.AuthorityChange{Data: data}, nil
+	})
+	if err != nil || seed.Receipt.Rejection != nil {
+		t.Fatalf("seed epic: %+v, %v", seed.Receipt, err)
+	}
+
+	var allowed [2]bool
+	var failures [2]error
+	var drivers sync.WaitGroup
+	for i := range runs {
+		drivers.Go(func() {
+			allowed[i], failures[i] = e.admitEpicContinuation(ctx, bindings[i], runs[i])
+		})
+	}
+	drivers.Wait()
+	if failures[0] != nil || failures[1] != nil || allowed[0] == allowed[1] {
+		t.Fatalf("one continuation may take the slot: allowed %v, errors %v", allowed, failures)
+	}
+	current, _, err := e.readEpic(ctx, plan.OrchestratorRunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, binding := range bindings {
+		if ready := current.Tasks[binding.TaskID].Chat.Status == "ready"; ready != allowed[i] {
+			t.Fatalf("%s: restored admission = %t, want %t", binding.TaskID, ready, allowed[i])
+		}
+	}
+}

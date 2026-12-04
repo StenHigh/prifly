@@ -698,6 +698,22 @@ assert.equal(safeArtifactURL('https://gitlab.com/project/-/merge_requests/1'),'h
 }
 console.log('monitor parallel branches: graph, timeline, inspector and snapshot timing passed');
 
+// A decision and retry detail both belong to the current continuation.
+{
+ const {decisionURL,reason}=require('./monitor-epics.js');
+ const task={state:{run_id:'run:new',run_history:['run:old']},status:'waiting_human',
+  pending_decision:{decision_id:'publish',attempt_id:'attempt:new',definition_digest:'sha256:exact'}};
+ const target=new URL(decisionURL('authority',task),'http://local/');
+ const params=new URLSearchParams(target.hash.slice(1));
+ assert.equal(params.get('run'),'run:new');
+ assert.equal(params.get('decision_attempt'),'attempt:new');
+ assert.equal(params.get('decision_digest'),'sha256:exact');
+ delete task.pending_decision;
+ task.status='waiting_retry';
+ task.reason='Publication stopped on the current attempt';
+ assert.equal(decisionURL('authority',task),'');
+ assert.equal(reason(task),task.reason);
+}
 // The epic URL pins the selected child and its exact artifact, including a historical diff file.
 {
  const {route,runURL}=require('./monitor-epics.js');
