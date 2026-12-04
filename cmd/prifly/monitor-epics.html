@@ -7,6 +7,7 @@
 <script src="monitor-theme.js"></script>
 <link rel="stylesheet" href="monitor.css">
 <link rel="stylesheet" href="monitor-epics.css">
+<script defer src="monitor-run-name.js"></script>
 <script defer src="monitor-epics.js"></script>
 </head>
 <body>
@@ -23,7 +24,15 @@
 <div class="ep-heading"><h1 id="catalogue-title">Эпики</h1><button type="button" id="refresh">Обновить</button></div>
 <div class="ep-filters"><label>Найти эпик<input type="search" id="search" placeholder="Название, проект или ID Run"></label>
 <label>Состояние<select id="status-filter"><option value="">Все состояния</option><option value="active">В работе</option><option value="paused">Приостановлен</option><option value="succeeded">Завершён</option><option value="failed">Ошибка</option><option value="cancelling">Отменяется</option><option value="cancelled">Отменён</option></select></label></div>
-<p id="catalogue-status" role="status"></p><div id="failures"></div><div id="rows"></div>
+<p id="catalogue-status" role="status"></p><p id="epic-name-notice" role="status" hidden></p>
+<dialog id="rename-epic-dialog" aria-labelledby="rename-epic-title">
+ <form id="rename-epic-form">
+  <h2 id="rename-epic-title">Переименовать эпик</h2>
+  <label for="epic-name-input">Имя эпика</label>
+  <div class="run-name-controls"><input id="epic-name-input" type="text" required aria-describedby="epic-name-status"><button type="submit">Сохранить</button><button id="cancel-epic-name" type="button">Отмена</button></div>
+  <p id="epic-name-status" role="status"></p>
+ </form>
+</dialog><div id="failures"></div><div id="rows"></div>
 </section>
 <section id="detail" hidden>
 <a href="#">← Все эпики</a>

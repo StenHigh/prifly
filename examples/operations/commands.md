@@ -289,6 +289,7 @@ project queue reconcile QUEUE_SELECTION --intent-id ID --resolution not_started|
 ```text
   project epic open --file PLAN.json --command-id ID [--repository DIR]
   project epic show --run RUN_ID [--repository DIR]
+  project epic chat-name --epic-id ID [--epic-number NUMBER] [--run-name NAME] [--repository DIR]
   project epic set-parallelism --run RUN_ID --parallelism N --expected-version VERSION --command-id ID [--repository DIR]
   project epic command --file COMMAND.json [--repository DIR]
   project epic answer --file ANSWER.json [--repository DIR]
@@ -299,7 +300,7 @@ project queue reconcile QUEUE_SELECTION --intent-id ID --resolution not_started|
 Для Git-запуска в worktree обе команды принимают `--workspace-commit COMMIT` с полным ID коммита.
 У связанного запуска обязательны стабильный `--command-id ID` и `--expected-launch-digest DIGEST`.
 Действие `bind-run` передаётся как `epic-command/2`. Оно требует текущий Run, выбранный связанный Run, версию эпика и стабильный ID команды.
-Формы и восстановление показаны в [справочнике эпика](epics.md).
+`project epic chat-name` возвращает `epic-chat-name/1` с именем и ID Authority без запуска Run. Формы и восстановление показаны в [справочнике эпика](epics.md).
 При передаче рабочей копии из привязанного чата действует [привязка продолжения задачи эпика](epics.md#epic-continue).
 
 ## Значения и ограничения

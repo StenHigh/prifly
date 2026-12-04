@@ -8,6 +8,7 @@ import (
 
 type MonitorEpicSummary struct {
 	OrchestratorID string `json:"orchestrator_run_id"`
+	RunName        string `json:"run_name,omitempty"`
 	Status         string `json:"status"`
 	TaskCount      int    `json:"task_count"`
 	Confirmed      int    `json:"confirmed"`
@@ -39,10 +40,24 @@ func (e *Engine) MonitorEpics(ctx context.Context, after string) ([]MonitorEpicS
 	if err != nil {
 		return nil, "", err
 	}
+	// Read current names independently of the indexed Run summaries.
+	for i := range page {
+		page[i].RunName, err = e.readRunName(ctx, page[i].OrchestratorID)
+		if err != nil {
+			return nil, "", err
+		}
+	}
 	if more {
 		return page, page[len(page)-1].OrchestratorID, nil
 	}
 	return page, "", nil
+}
+
+func (e *Engine) MonitorEpicRunName(ctx context.Context, id string) (string, error) {
+	if _, err := e.readAccess(ctx); err != nil {
+		return "", err
+	}
+	return e.readRunName(ctx, id)
 }
 
 // MonitorEpicQuestion is a read-only link to the exact ledger entry in a Run

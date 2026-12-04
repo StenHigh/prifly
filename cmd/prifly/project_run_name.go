@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"strings"
 
+	"github.com/stenhigh/prifly/internal/projectwire"
 	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
 
@@ -39,19 +41,44 @@ func readProjectRunName(flags *flag.FlagSet) (projectRunName, error) {
 	return name, err
 }
 
-func (name projectRunName) resolve(project string) (string, error) {
-	if name.explicit != "" || name.epicID == "" {
-		return name.explicit, nil
+func (name projectRunName) resolve(project, projectID string) (runName, epicName string, err error) {
+	if name.epicID == "" {
+		return name.explicit, "", nil
 	}
-	number := name.number
-	if digits, ok := strings.CutPrefix(name.epicID, "default-"); ok &&
-		digits != "" && !strings.ContainsFunc(digits, func(r rune) bool { return r < '0' || r > '9' }) {
-		number = digits
+	if strings.TrimSpace(project) == "" {
+		project = projectID
 	}
-	if number == "" {
-		number = name.epicID
+	suffix := " Epic: " + prifly.EpicDisplayNumber(name.epicID, name.number)
+	automatic := strings.TrimSpace(project) + suffix
+	if name.explicit == "" {
+		runName, err = prifly.NormalizeRunName(automatic)
+		return runName, runName, err
 	}
-	return prifly.NormalizeRunName(strings.TrimSpace(project) + " Epic: " + number)
+	epicName, err = prifly.NormalizeEpicLaunchName(automatic)
+	if err != nil {
+		// Keep the explicit Run name and a usable project label for task chats.
+		epicName, err = prifly.NormalizeEpicLaunchName(projectID + suffix)
+	}
+	return name.explicit, epicName, err
+}
+
+func (c *cli) projectEpicChatName(ctx context.Context, engine *prifly.Engine, profile projectProfile, flags *flag.FlagSet) error {
+	options, err := readProjectRunName(flags)
+	if err != nil {
+		return err
+	}
+	if options.epicID == "" {
+		return usageError("epic chat-name requires --epic-id")
+	}
+	if err := engine.MonitorAccess(ctx); err != nil {
+		return err
+	}
+	name, _, err := options.resolve(profile.Title, engine.Config.ID)
+	if err != nil {
+		return err
+	}
+	return c.emit(projectwire.EpicChatName{SchemaVersion: projectwire.EpicChatNameVersion,
+		AuthorityID: engine.Installation.ID, Name: name})
 }
 
 // Keep the existing summary schema and digest for launches without a name.

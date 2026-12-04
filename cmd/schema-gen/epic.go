@@ -151,3 +151,21 @@ func epicContractFields(fields []any, mandatory string) []any {
 	}
 	return fields
 }
+
+func epicNamesSchema() ([]byte, error) {
+	const chatName = "EpicChatNameV1"
+	const launchName = "EpicLaunchNameV1"
+	g := generator{defs: map[string]any{}}
+	g.defs[chatName] = g.schema(reflect.TypeFor[projectwire.EpicChatName]())
+	g.defs[launchName] = g.schema(reflect.TypeFor[prifly.EpicLaunchName]())
+	g.property("projectwire_EpicChatName", "schema_version", map[string]any{"const": projectwire.EpicChatNameVersion})
+	g.property("projectwire_EpicChatName", "authority_id", map[string]any{"type": "string", "minLength": 1})
+	g.property("projectwire_EpicChatName", "name", map[string]any{"type": "string", "minLength": 1, "maxLength": 4096})
+	g.property("runtime_EpicLaunchName", "schema_version", map[string]any{"const": prifly.EpicLaunchNameVersion})
+	g.property("runtime_EpicLaunchName", "orchestrator_run_id", map[string]any{"type": "string", "pattern": "^run:[A-Za-z0-9._:/-]+$"})
+	g.property("runtime_EpicLaunchName", "name", map[string]any{"type": "string", "minLength": 1, "maxLength": 8192})
+	return schemaBytes(map[string]any{
+		"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:prifly:epic-names:1",
+		"title": "Pri-Fly epic names", "$defs": g.defs, "x-prifly-contracts": []string{chatName, launchName},
+	})
+}

@@ -228,16 +228,16 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	if err := c.projectAuthority(root, profile); err != nil {
 		return err
 	}
-	projectTitle := profile.Title
-	if nameArgs.epicID != "" && nameArgs.explicit == "" && strings.TrimSpace(projectTitle) == "" {
+	var namingProjectID string
+	if nameArgs.epicID != "" {
 		reader, err := prifly.Open(c.project, true)
 		if err != nil {
 			return err
 		}
-		projectTitle = reader.Config.ID
+		namingProjectID = reader.Config.ID
 		reader.Close()
 	}
-	runName, err := nameArgs.resolve(projectTitle)
+	runName, epicName, err := nameArgs.resolve(profile.Title, namingProjectID)
 	if err != nil {
 		return err
 	}
@@ -1279,7 +1279,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		// never became a Run, and the next start was refused by it.
 		return cleanupStart(err)
 	}
-	startOptions := prifly.StartOptions{RunName: runName, AttachmentRoot: root, LaunchSchemaMigration: savedMigration, SchemaMigrationID: *schemaMigration, CommandID: *command, ProjectTitle: profile.Title, WorkflowFile: workflowPath, Brief: briefBytes, Inputs: inputPaths, InputRefs: refs, WorkspaceMode: *workspace}
+	startOptions := prifly.StartOptions{RunName: runName, EpicName: epicName, AttachmentRoot: root, LaunchSchemaMigration: savedMigration, SchemaMigrationID: *schemaMigration, CommandID: *command, ProjectTitle: profile.Title, WorkflowFile: workflowPath, Brief: briefBytes, Inputs: inputPaths, InputRefs: refs, WorkspaceMode: *workspace}
 	startOptions.AttachmentSources = make(map[string]string, len(inputPaths)+1)
 	for port, path := range inputPaths {
 		startOptions.AttachmentSources[port] = path

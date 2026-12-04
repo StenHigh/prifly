@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestProjectEpicRunName(t *testing.T) {
 	t.Parallel()
@@ -27,10 +30,18 @@ func TestProjectEpicRunName(t *testing.T) {
 		if err != nil {
 			t.Fatal(test.args, err)
 		}
-		got, err := name.resolve("Yolo")
+		got, _, err := name.resolve("Yolo", "yolo")
 		if err != nil || got != test.want {
 			t.Errorf("%v: got %q, %v; want %q", test.args, got, err, test.want)
 		}
+	}
+	explicit := projectRunName{explicit: "Explicit name", epicID: "default-688"}
+	if run, epic, err := explicit.resolve("Multiline\nproject title", "yolo"); err != nil || run != explicit.explicit || epic != "yolo Epic: 688" {
+		t.Fatalf("explicit name lost: %q, %q, %v", run, epic, err)
+	}
+	explicit.epicID = strings.Repeat("a", 4096)
+	if run, epic, err := explicit.resolve("Yolo", "yolo"); err != nil || run != explicit.explicit || epic != "Yolo Epic: "+explicit.epicID {
+		t.Fatal("explicit Run name did not preserve the full epic ID for chat names", err)
 	}
 	for _, args := range [][]string{{"--epic-number", "8"}, {"--run-name", " "}, {"--epic-id", ""}} {
 		f := flags("project start")

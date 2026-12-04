@@ -9,8 +9,17 @@ import (
 
 // RunNameKey identifies the mutable name associated with a Run in this store.
 func RunNameKey(runID string) string {
+	return runDisplayKey("run_name", runID)
+}
+
+// EpicNameKey identifies the automatic epic name pinned at Run admission.
+func EpicNameKey(runID string) string {
+	return runDisplayKey("epic_name", runID)
+}
+
+func runDisplayKey(kind, runID string) string {
 	digest := strings.TrimPrefix(digestBytes([]byte(runID)), "sha256:")
-	return "run_name:x" + digest[:31] + ":x" + digest[31:62] + ":x" + digest[62:]
+	return kind + ":x" + digest[:31] + ":x" + digest[31:62] + ":x" + digest[62:]
 }
 
 func readRunName(ctx context.Context, conn *sql.Conn, runID string) (AuthoritySnapshot, error) {

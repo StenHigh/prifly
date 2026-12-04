@@ -13,7 +13,7 @@ import (
 
 func (c *cli) projectEpic(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return usageError("project epic requires open, show, set-parallelism, command, answer or host")
+		return usageError("project epic requires open, show, chat-name, set-parallelism, command, answer or host")
 	}
 	operation := args[0]
 	flags := flags("project epic " + operation)
@@ -29,6 +29,11 @@ func (c *cli) projectEpic(ctx context.Context, args []string) error {
 	if operation == "set-parallelism" {
 		flags.IntVar(&parallelism, "parallelism", 0, "new limit for active epic tasks")
 		flags.Int64Var(&expectedVersion, "expected-version", 0, "epic version returned by show")
+	}
+	if operation == "chat-name" {
+		flags.String("epic-id", "", "source epic identifier")
+		flags.String("epic-number", "", "optional display number for an epic with a non-default ID")
+		flags.String("run-name", "", "explicit name of the coordinator Run and chat")
 	}
 	if err := parse(flags, args[1:]); err != nil {
 		return err
@@ -47,12 +52,14 @@ func (c *cli) projectEpic(ctx context.Context, args []string) error {
 	if err := c.projectAuthority(root, profile); err != nil {
 		return err
 	}
-	engine, err := prifly.Open(c.project, operation == "show")
+	engine, err := prifly.Open(c.project, operation == "show" || operation == "chat-name")
 	if err != nil {
 		return err
 	}
 	defer engine.Close()
 	switch operation {
+	case "chat-name":
+		return c.projectEpicChatName(ctx, engine, profile, flags)
 	case "show":
 		if *runID == "" {
 			return usageError("epic show requires --run")
@@ -136,7 +143,7 @@ func (c *cli) projectEpic(ctx context.Context, args []string) error {
 		}
 		return c.emit(view)
 	default:
-		return usageError("project epic requires open, show, set-parallelism, command, answer or host")
+		return usageError("project epic requires open, show, chat-name, set-parallelism, command, answer or host")
 	}
 }
 
