@@ -222,6 +222,10 @@ stages:
     description: Choose only among already declared predicates.
     on_error: rejected
 
+  # С флагом project compile --strict-child-outcome-routes Core проверяет маршруты
+  # завершения дочерних workflow. Call доступен с WorkflowRevision v1. Repeat доступен с v3.
+  # В Call поле on перечисляет исходы дочернего workflow. В Repeat continue_on и
+  # until определяют, когда требуется ключ в on_complete.
   # Repeat passes initial data to the first body invocation and iteration output
   # to every following one. Its maximum can be lowered through a named input.
   repeat:

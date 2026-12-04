@@ -145,7 +145,7 @@ func TestProjectLegacyProfileRejectsCheckDocumentsBeforeOutput(t *testing.T) {
 	t.Parallel()
 	output := filepath.Join(t.TempDir(), "must-not-exist")
 	source := projectPackageSource{Documents: []projectPackageDocument{{Kind: "check"}}}
-	_, err := compileAndSealProjectPackage(t.TempDir(), "", output, "prifly-project-profile/2", "", source, nil, prifly.PackageRecord{}, nil, projectWorkflowOptions{})
+	_, err := compileAndSealProjectPackage(t.TempDir(), "", output, "prifly-project-profile/2", "", source, nil, prifly.PackageRecord{}, nil, projectWorkflowOptions{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "project_compile_profile_required: checks require profile /3") {
 		t.Fatalf("legacy compilation accepted or silently dropped checks: %v", err)
 	}

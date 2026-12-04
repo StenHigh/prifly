@@ -211,3 +211,16 @@ Capability `project_launch_schema_migration` позволяет один раз 
 Затем обычные prepare/start выбирают запись по проекту и launch. Prepare показывает источник `saved` и generation.
 Start требует новый проверенный launch digest. Другая сборка получает отказ с причиной, пока владелец не проверит выбор.
 Разовый непустой `--schema-migration` имеет приоритет и не сохраняется автоматически.
+
+## Строгая проверка маршрутов при Start
+
+Передайте `--strict-child-outcome-routes` в `project start`, чтобы проверить итоговый граф выбранного launch. При пропуске Start возвращает Problem до создания Run, записи пакета и запуска исполняемого preflight. Успешный Start использует уже проверенный граф. Если preflight обычно генерирует исходники графа, подготовьте их до строгого Start.
+
+Флаг можно добавить после `project questionnaire --prepare`. Он не меняет digest согласованной сводки.
+
+```sh
+"$PRIFLY_BIN" project start --repository "$repository" --launch "$LAUNCH" \
+  --host "$HOST" --expected-launch-digest "$REVIEW_DIGEST" --strict-child-outcome-routes
+```
+
+[Как исправить маршрут](authoring.md#проверка-маршрутов-исходов)

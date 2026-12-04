@@ -51,7 +51,7 @@ func Capabilities() CapabilityManifest {
 	profile := &manifest.Profiles[1]
 	profile.Capabilities = append(profile.Capabilities, "git_diff_artifacts")
 	profile.Capabilities = append(profile.Capabilities, "project_call_extensions", "project_extension_points")
-	profile.Capabilities = append(profile.Capabilities, "workflow_composition", "workflow_composition_with_points", "project_compile_parameters")
+	profile.Capabilities = append(profile.Capabilities, "workflow_composition", "workflow_composition_with_points", "project_compile_parameters", "project_strict_child_outcome_routes")
 	profile.StateVersion, profile.ReadVersion = CoreNeutralStateVersion, CoreNeutralReadVersion
 	profile.StateVersions = append(profile.StateVersions, CoreNeutralStateVersion)
 	profile.ReadVersions = append(profile.ReadVersions, CoreNeutralReadVersion)

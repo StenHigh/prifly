@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/stenhigh/prifly/internal/flow"
@@ -226,6 +227,9 @@ func ProblemFor(err error) (Problem, int) {
 	// only; the cause stays invisible either way.
 	case errors.As(err, &authored) && authored.Message != "":
 		p.Code, p.Message = authored.Code, authored.Message
+		if len(authored.Violations) != 0 {
+			p.Violations = slices.Clone(authored.Violations)
+		}
 		exit = exitForCode(authored.Code)
 	default:
 		// A refusal carries its stable code whether or not it also carries a
@@ -278,7 +282,8 @@ func ProblemFor(err error) (Problem, int) {
 		"claim_owner_conflict": {"claim.list", "claim.release"},
 		// Nothing is wrong with the state when the call itself was mistyped, so
 		// a state diagnostic only leads away from the form that has to be fixed.
-		"invalid_usage": {"help"},
+		"invalid_usage":                       {"help"},
+		"project_missing_child_outcome_route": {"project.compile"},
 		// A budget filled by superseded package editions is released by removing
 		// one, and no state diagnostic reports on the registry that holds them.
 		"dependency_limit": {"package.list", "package.remove"},
