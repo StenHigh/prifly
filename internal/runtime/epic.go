@@ -262,7 +262,10 @@ func (e *Engine) readEpicView(ctx context.Context, coordinator string) (EpicView
 		run := facts[definition.ID].run
 		blocked := epic.blockers(definition)
 		status, reason := epicTaskStatus(epic, task, run, blocked)
-		if !available && (status == "ready" || status == "choosing_workflow" && task.Chat.Status == "waiting_capacity") {
+		if status == "working" && task.Chat != nil && task.Chat.Status == "waiting_capacity" && available {
+			status, reason = "dispatching", "the continuation is ready for epic admission"
+		}
+		if !available && (status == "ready" || (status == "choosing_workflow" || status == "working") && task.Chat != nil && task.Chat.Status == "waiting_capacity") {
 			status, reason = "waiting_capacity", "the epic has no free task slot"
 		}
 		if work, _ := nextKind(run); status == "working" && work == "session_resume" && !available {
@@ -316,7 +319,7 @@ func epicTaskStatus(epic Epic, task *EpicTaskState, run Run, blocked []string) (
 	case run.Outcome != nil && *run.Outcome == "succeeded":
 		return "waiting_confirmation", "the Run succeeded and its result is not confirmed"
 	case run.ID != "" && run.terminal():
-		return "waiting_retry", "the Run ended without a confirmed result"
+		return "waiting_retry", epicRetryReason(run)
 	case len(blocked) != 0:
 		return "blocked", strings.Join(blocked, ", ")
 	case epic.Status != "active":
@@ -330,6 +333,55 @@ func epicTaskStatus(epic Epic, task *EpicTaskState, run Run, blocked []string) (
 	default:
 		return "choosing_workflow", ""
 	}
+}
+
+func epicRetryReason(run Run) string {
+	const fallback = "the Run ended without a confirmed result"
+	if run.Fork == nil {
+		return fallback
+	}
+	var latest *Attempt
+	if run.Status != "failed" {
+		for _, attempt := range run.Attempts {
+			if attempt == nil || attempt.Accepted == nil || attempt.Accepted.Verdict == "pass" {
+				continue
+			}
+			if latest == nil || attempt.AdmittedVersion > latest.AdmittedVersion {
+				latest = attempt
+			}
+		}
+	}
+	for i := len(run.Diagnostics) - 1; i >= 0; i-- {
+		diagnostic := run.Diagnostics[i]
+		if diagnostic.Severity != "error" || diagnostic.Message == "" {
+			continue
+		}
+		if run.Status == "failed" {
+			return diagnostic.Message
+		}
+		// on_error can finish a Run after a failed activation. The settlement
+		// observation distinguishes the final failure from retries of that activation.
+		activation := run.Activations[diagnostic.ActivationID]
+		if run.Status != "completed" || activation == nil || activation.Status != "failed" ||
+			activation.Settled == nil || *activation.Settled != diagnostic.Observed {
+			continue
+		}
+		if latest == nil || latest.Settled != nil && epicErrorAfter(*latest.Settled, diagnostic.Observed) {
+			return diagnostic.Message
+		}
+		break
+	}
+	if latest != nil && strings.TrimSpace(latest.Accepted.Summary) != "" {
+		return latest.Accepted.Summary
+	}
+	return fallback
+}
+
+func epicErrorAfter(report, failure Observation) bool {
+	if clockComparable(report, failure) && report.MonotonicMS != failure.MonotonicMS {
+		return report.MonotonicMS < failure.MonotonicMS
+	}
+	return utcBackwards(failure, report)
 }
 
 func (epic Epic) hasCapacity(facts map[string]epicRunFact) bool {

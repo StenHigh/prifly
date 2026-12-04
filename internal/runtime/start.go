@@ -45,6 +45,7 @@ type StartOptions struct {
 	SchemaMigrationID string
 	QueueTask         *QueueTaskBinding
 	EpicTask          *EpicRunBinding
+	EpicContinuation  *EpicContinuationStart
 	// Empty and "1" retain the mandatory RunBrief contract. Version 2 admits
 	// declared workflow inputs without manufacturing a separate task document.
 	SchemaVersion string
@@ -1351,6 +1352,13 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 		if err != nil {
 			return local.ApplyResult{}, err
 		}
+	} else if options.EpicContinuation != nil {
+		epicWrites, err = e.epicContinuationAdmission(ctx, options, fork, plan.Workflow, runID)
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+		sourcePin = &local.RunPin{ID: fork.SourceRunID, Version: fork.SourceRunVersion}
+		startPayload = map[string]any{"start": startPayload, "epic_continuation_replay": options.EpicContinuation.Replay, "chat_url": chatURL}
 	} else if chatURL != "" {
 		startPayload = map[string]any{"start": startPayload, "chat_url": chatURL}
 	}
@@ -1608,13 +1616,20 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 			}
 		}
 		change := local.Change{}
-		if options.SavedLaunchReplay != nil {
+		if options.SavedLaunchReplay != nil || options.EpicContinuation != nil {
 			diagnosticIDs := []string{}
 			for _, diagnostic := range r.Diagnostics {
 				diagnosticIDs = append(diagnosticIDs, diagnostic.ID)
 			}
 			var err error
-			change.Result, err = canonical(map[string]any{"run_id": r.ID, "status": r.Status, "diagnostic_ids": diagnosticIDs, "saved_launch_replay": options.SavedLaunchReplay})
+			result := map[string]any{"run_id": r.ID, "status": r.Status, "diagnostic_ids": diagnosticIDs}
+			if options.SavedLaunchReplay != nil {
+				result["saved_launch_replay"] = options.SavedLaunchReplay
+			}
+			if options.EpicContinuation != nil {
+				result["epic_continuation_replay"] = options.EpicContinuation.Replay
+			}
+			change.Result, err = canonical(result)
 			if err != nil {
 				return local.Change{}, err
 			}

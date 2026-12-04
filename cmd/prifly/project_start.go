@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -211,6 +212,30 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	if err != nil {
 		return err
 	}
+	var continuationFingerprint string
+	var continuationLock io.Closer
+	if continuation && !prepare {
+		continuationFingerprint, err = projectReviewDigest(map[string]string{"request": queueCommandDigest, "chat_url": chatURL})
+		if err != nil {
+			return err
+		}
+		if chatURL != "" {
+			reader, err := prifly.Open(c.project, true)
+			if err != nil {
+				return err
+			}
+			continuationLock, err = reader.LockNamedProjectLaunch(*command)
+			reader.Close()
+			if err != nil {
+				return err
+			}
+			defer func() {
+				if continuationLock != nil {
+					continuationLock.Close()
+				}
+			}()
+		}
+	}
 	var epicBinding *prifly.EpicRunBinding
 	var epicInputs prifly.EpicLaunchInputs
 	if epicSelected {
@@ -247,6 +272,16 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		reader, err := prifly.Open(c.project, true)
 		if err != nil {
 			return err
+		}
+		if continuationFingerprint != "" {
+			previous, err := projectReplayEpicContinuation(ctx, reader, *command, continuationFingerprint)
+			if err != nil || previous != nil {
+				reader.Close()
+				if err != nil {
+					return err
+				}
+				return c.emit(previous)
+			}
 		}
 		if !prepare {
 			scope := prifly.LaunchSchemaMigrationScope{AuthorityID: reader.Installation.ID, ProjectID: reader.Config.ID, Repository: root, Launch: *launchID}
@@ -630,6 +665,24 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	if continuation && continuationReview.WorkspaceCommit == "" {
 		plannedHandover = continuationReview.Source.Claim
 	}
+	var epicContinuation *prifly.EpicRunBinding
+	if (continuation || resuming) && plannedHandover != nil && chatURL != "" {
+		reader, err := prifly.Open(c.project, true)
+		if err != nil {
+			return err
+		}
+		var sourceVersion int64
+		if continuation {
+			sourceVersion = continuationReview.Source.RunVersion
+		} else {
+			sourceVersion = recoveryPlan.SourceRunVersion
+		}
+		epicContinuation, err = reader.EpicContinuationBinding(ctx, *sourceRun, sourceVersion, *host, chatURL, requirements.plan.Workflow)
+		reader.Close()
+		if err != nil {
+			return err
+		}
+	}
 	if needsWorkspace && *workspace == "worktree" {
 		reader, err := prifly.Open(c.project, true)
 		if err != nil {
@@ -806,6 +859,11 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 			summary.EpicTask = &projectwire.EpicLaunchReview{OrchestratorID: *epicID, TaskID: *epicTask, ChatID: *epicChat, WorkspaceCommit: *workspaceCommit}
 		}
 
+		if epicContinuation != nil {
+			summary.SchemaVersion = "project-launch-summary/11"
+			summary.EpicTask = &projectwire.EpicLaunchReview{OrchestratorID: epicContinuation.OrchestratorID, TaskID: epicContinuation.TaskID, ChatID: epicContinuation.ChatID}
+		}
+
 		summary.ReviewDigest, err = projectCallExtensionReview(summary, compiled.CallExtensions, stageResources, resourceLimits)
 		if err != nil {
 			return err
@@ -916,7 +974,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		return err
 	}
 	defer func() { _ = engine.Close() }()
-	if naming != nil || handedNaming != nil || epicSelected {
+	if continuationLock == nil && (naming != nil || handedNaming != nil || epicSelected) {
 		commandLock, err := engine.LockNamedProjectLaunch(*command)
 		if err != nil {
 			return err
@@ -1224,7 +1282,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		result.RetiredEditions = retirement.Retire
 	}
 	result = assembleProjectStartResult(result, compiled, preflight, summary, projectStartReceiptMode{
-		recovery: recovering && !resuming, epic: epicSelected, migrationID: *schemaMigration,
+		recovery: recovering && !resuming, epic: epicSelected || epicContinuation != nil, migrationID: *schemaMigration,
 	})
 	if savedMigration != nil {
 		response, err := json.Marshal(result)
@@ -1232,6 +1290,15 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 			return cleanupStart(err)
 		}
 		startOptions.SavedLaunchReplay = &prifly.SavedLaunchSchemaMigrationReplay{SchemaVersion: "saved-launch-replay/1", Scope: savedMigration.Scope, Fingerprint: queueCommandDigest, Response: response}
+	}
+	if epicContinuation != nil {
+		response, err := json.Marshal(result)
+		if err != nil {
+			return cleanupStart(err)
+		}
+		startOptions.EpicContinuation = &prifly.EpicContinuationStart{
+			Binding: *epicContinuation, Replay: prifly.EpicContinuationReplay{Fingerprint: continuationFingerprint, Response: response},
+		}
 	}
 	started, err := engine.Start(ctx, startOptions)
 	if err == nil && started.Receipt.Rejection != nil {
@@ -1247,6 +1314,10 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 			err = &prifly.Fault{Code: drift.Code, Message: drift.Message + ". This project is on " + profile.SchemaVersion + ", where a component keeps its authoring version, so every package release meets the previous one under the same identity; " + projectVariantProfileVersion + " names each build by its own key and cannot collide", Cause: drift}
 		}
 		return cleanupStart(err)
+	}
+	if epicContinuation != nil && continuationLock != nil {
+		continuationLock.Close()
+		continuationLock = nil
 	}
 	if queueBinding != nil {
 		finalized, err := engine.QueueFinalize(ctx, *queueBinding, nil)

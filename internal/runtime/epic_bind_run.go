@@ -25,8 +25,8 @@ type EpicBindRunCommand struct {
 
 const epicRunLinkVersion = "epic-run-link/1"
 
-// This record is written after a successful Run. A reviewed launch has a
-// different binding, which was written before any work was allowed.
+// This record links a continuation to its task. An initial reviewed launch
+// keeps its own binding with the reserved launch identity.
 type epicRunLink struct {
 	SchemaVersion  string `json:"schema_version"`
 	OrchestratorID string `json:"orchestrator_run_id"`
@@ -122,6 +122,7 @@ func (e *Engine) bindEpicRun(ctx context.Context, request EpicBindRunCommand, co
 		}
 		task.RunHistory = append(task.RunHistory, task.RunID)
 		task.RunID = request.TargetRunID
+		task.Chat.Status = "ready"
 		return task, nil
 	})
 }
@@ -131,8 +132,9 @@ func checkEpicBindingTask(epic Epic, task *EpicTaskState, sourceID string) error
 		return local.Reject("epic_task_unknown", "task is not in the approved graph")
 	}
 	if epic.Status != "active" || task.RunID != sourceID || task.Confirmation != nil || task.ClosedReason != "" ||
-		task.WaitReason != "" || task.Launch != nil || task.Chat == nil || task.Chat.Status != "ready" {
-		return local.Reject("epic_binding_conflict", "the named Run must still belong to an active task with a ready chat")
+		task.WaitReason != "" || task.Launch != nil || task.Chat == nil ||
+		(task.Chat.Status != "ready" && task.Chat.Status != "waiting_capacity") {
+		return local.Reject("epic_binding_conflict", "the named Run must still belong to an active task with an available chat")
 	}
 	return nil
 }

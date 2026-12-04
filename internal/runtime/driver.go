@@ -71,6 +71,7 @@ func (e *Engine) Drive(ctx context.Context, runID string, options ...DriveOption
 			closeServer()
 		}
 	}()
+	checkedEpicAdmission := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -78,6 +79,13 @@ func (e *Engine) Drive(ctx context.Context, runID string, options ...DriveOption
 		r, v, err := e.load(ctx, runID)
 		if err != nil {
 			return err
+		}
+		if epicBinding != nil && epicBinding.Launch == "" && !checkedEpicAdmission {
+			allowed, err := e.admitEpicContinuation(ctx, *epicBinding, r)
+			if err != nil || !allowed {
+				return err
+			}
+			checkedEpicAdmission = true
 		}
 		if progressed, err := e.expireSession(ctx, r, v); err != nil {
 			return err

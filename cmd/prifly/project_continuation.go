@@ -7,6 +7,7 @@ import (
 	"regexp"
 
 	"github.com/stenhigh/prifly/internal/flow"
+	"github.com/stenhigh/prifly/internal/local"
 	"github.com/stenhigh/prifly/internal/projectwire"
 	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
@@ -99,4 +100,51 @@ func projectContinuationPrepare(ctx context.Context, engine *prifly.Engine, root
 		mode = "worktree"
 	}
 	return projectPrepareContinuation(ctx, engine, root, sourceRun, mode, workspaceCommit, plan)
+}
+
+func projectReplayEpicContinuation(ctx context.Context, engine *prifly.Engine, commandID, fingerprint string) (*projectStartResult, error) {
+	metadata, runID, err := engine.AcceptedEpicContinuation(ctx, commandID, fingerprint)
+	if err != nil || len(metadata) == 0 {
+		return nil, err
+	}
+	var result projectStartResult
+	if json.Unmarshal(metadata, &result) != nil || result.RunID != runID || result.Workspace == nil {
+		return nil, local.ErrIntegrity
+	}
+	if err := projectRefreshAcceptedRun(ctx, engine, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// projectRefreshAcceptedRun fills all fields whose current value is known only
+// after the creation transaction transferred the workspace to the new Run.
+func projectRefreshAcceptedRun(ctx context.Context, engine *prifly.Engine, result *projectStartResult) error {
+	view, err := engine.View(ctx, result.RunID)
+	if err != nil {
+		return err
+	}
+	result.Run = view
+	result.NextCommand = "run next " + result.RunID
+	if next, err := engine.Next(ctx, result.RunID); err == nil && next.NextCommand != "" {
+		result.NextCommand = next.NextCommand
+	}
+	if result.Workspace == nil {
+		return nil
+	}
+	record, err := engine.Claims(ctx)
+	if err != nil {
+		return err
+	}
+	for _, claim := range record.Claims {
+		if claim.ID == result.Workspace.ID && claim.RunID == result.RunID {
+			fresh := claim
+			result.Workspace = &fresh
+			result.WorkspacePath, err = engine.ClaimWorkspacePath(fresh)
+			return err
+		}
+	}
+	// A later Run may have taken the workspace since this command completed.
+	result.Workspace, result.WorkspacePath = nil, ""
+	return nil
 }

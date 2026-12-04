@@ -11,7 +11,7 @@ const labels = {
  completed:'Завершён', started:'Запущен', terminal:'Завершён', admitted:'Допущен', pending:'Ожидает',
  rejected:'Отклонён', partial:'Частично', idle:'Ожидает', stalled:'Приостановлен', abandoned:'Остановлен'
 };
-const chatLabels = {ready:'Доступен', unavailable:'Недоступен', opening:'Создаётся', unknown:'Нужна сверка'};
+const chatLabels = {ready:'Доступен',waiting_capacity:'Доступен', unavailable:'Недоступен', opening:'Создаётся', unknown:'Нужна сверка'};
 const needsAction = new Set(['waiting_human','waiting_confirmation','waiting_retry','reconcile']);
 function tone(status) {
  if (needsAction.has(status) || ['unavailable','unknown','paused'].includes(status)) return 'attention';
@@ -250,7 +250,7 @@ function detailSummary() {
  const count=tasks.filter(t=>t.state.confirmation).length;
  const id=detail.orchestrator_run_id;
  return '<div class="ep-heading"><h1>'+esc(epicName(detail))+'</h1><span class="ep-heading-state">'+(['active','cancelling'].includes(detail.status)?activityTrace():'')+badge(detail.status)+'</span></div><div class="ep-facts"><b>'+esc(detail.project || detail.project_id)+'</b><span>Подтверждено задач <b>'+count+' / '+tasks.length+'</b><progress class="ep-progress" aria-label="Подтверждено задач" value="'+count+'" max="'+Math.max(1,tasks.length)+'"></progress></span><span>Лимит параллельных задач <b>'+detail.parallelism+'</b></span><span>Хост <b>'+esc(detail.host)+'</b></span>'+link(runURL(sharedSource,id),'Run координатора ↗')+'</div>'+
- (attention.length?'<div class="ep-callout"><b>Требуют внимания</b><div class="ep-links">'+attention.map(t=>link(route(sharedSource,id,t.definition.id),t.definition.id+' · '+(labels[t.status]||t.status))).join('')+'</div></div>':'');
+ (attention.length?'<div class="ep-callout"><b>Требуют внимания</b><div class="ep-links">'+attention.map(t=>link(decisionURL(sharedSource,t)||route(sharedSource,id,t.definition.id),t.definition.id+' · '+(labels[t.status]||t.status))).join('')+'</div></div>':'');
 }
 function taskDependencies(task){
  const blocked=new Set(task.blocked_by||[]);
@@ -265,14 +265,24 @@ function taskHeading(t){
 }
 function renderTasks(task) {
  return '<div class="ep-heading"><h2>Задачи эпика <span class="ep-count">'+detail.tasks.length+'</span></h2></div><div class="ep-scroll"><table class="ep-table ep-task-table"><thead><tr><th scope="col">Задача</th><th scope="col">Состояние</th><th scope="col">Чат</th><th scope="col">Run</th><th scope="col" class="ep-dependency-cell">Зависит от</th></tr></thead><tbody>'+
- detail.tasks.map(t=>'<tr data-task="'+esc(t.definition.id)+'" data-status="'+esc(t.status)+'" aria-current="'+(task===t)+'"><th scope="row">'+taskHeading(t)+'</th><td data-label="Состояние">'+taskBadge(t.status)+'</td><td data-label="Чат">'+chatState(t)+'</td><td data-label="Run">'+runState(t)+'</td><td data-label="Зависит от" class="ep-dependency-cell">'+taskDependencies(t)+'</td></tr>').join('')+'</tbody></table></div>';
+ detail.tasks.map(t=>'<tr data-task="'+esc(t.definition.id)+'" data-status="'+esc(t.status)+'" aria-current="'+(task===t)+'"><th scope="row">'+taskHeading(t)+'</th><td data-label="Состояние">'+taskBadge(t.status)+'</td><td data-label="Чат">'+chatState(t)+'</td><td data-label="Run">'+(t.state.run_id?'<a href="'+esc(runURL(sharedSource,t.state.run_id))+'">'+runState(t)+'</a>':runState(t))+'</td><td data-label="Зависит от" class="ep-dependency-cell">'+taskDependencies(t)+'</td></tr>').join('')+'</tbody></table></div>';
 }
 function reason(t) {
  if(t.pending_decision) return 'Нужен ответ на запрос '+t.pending_decision.decision_id+'. Откройте вопрос или ответьте в привязанном чате задачи.';
  if(t.resource_wait) return 'Ожидает ресурсы · '+t.resource_wait.resources.map(r=>r.name+' (лимит '+r.limit+')').join(', ');
  if(t.state.wait_reason || t.state.closed_reason) return t.state.wait_reason || t.state.closed_reason;
  if(t.blocked_by?.length) return 'Для продолжения нужны подтверждённые результаты · '+t.blocked_by.join(', ');
+ if(t.status==='waiting_retry' && t.reason && t.reason!=='the Run ended without a confirmed result') return t.reason;
  return ({waiting_confirmation:'Run завершился успешно. Требуется подтверждение результата.', waiting_retry:'Run завершился без подтверждённого результата.',waiting_capacity:'Все слоты эпика заняты.',reconcile:t.state.chat?.status==='unknown'?'Хост ещё не подтвердил создание чата.':'Проверьте результат операции Run.',waiting_human:'Предыдущий чат недоступен.'})[t.status] || t.reason || '';
+}
+function decisionURL(source,t) {
+ const pending=t.pending_decision, run=t.state.run_id;
+ if(!run || !pending) return '';
+ const owner=pending.owner_target;
+ // Session requests can recur in the same Attempt. The live Run resolves the
+ // current ledger record, including its number, when the operator opens Facts.
+ if(!owner) return runURL(source,run,'facts');
+ return './#'+new URLSearchParams({source,run,tab:'facts',decision:pending.decision_id,decision_activation:owner.stage_activation_id,decision_record:String(owner.record_number),decision_digest:pending.definition_digest,focus:'1'});
 }
 function continuationQuestions(t) {
  const questions=t.continuation_questions;
@@ -287,8 +297,7 @@ function renderTask(t) {
  const child=state.run_id, chat=state.chat, chatHref=chat && chatURL(chat);
  const downstream=detail.tasks.filter(x=>x.definition.depends_on?.includes(def.id));
  const why=reason(t);
- const pending=t.pending_decision;
- const question=child && pending ? './#'+new URLSearchParams({source:sharedSource,run:child,tab:'facts',decision:pending.decision_id,...(pending.owner_target?{decision_activation:pending.owner_target.stage_activation_id,decision_record:String(pending.owner_target.record_number)}:{decision_attempt:pending.attempt_id}),decision_digest:pending.definition_digest,focus:'1'}) : '';
+ const question=decisionURL(sharedSource,t);
  const previous=(state.run_history||[]).filter(id=>id!==child);
  const chatHistory=(state.chat_history||[]).map(c=>{const url=chatURL(c);return '<li>'+esc(chatLabels[c.status]||c.status)+' · '+(url?link(url,c.id || c.operation_id):esc(c.id || c.operation_id))+'</li>';}).join('');
  let info='<div class="ep-heading"><h2 id="selected-title" tabindex="-1">Задача '+esc(def.id)+'</h2>'+badge(t.status)+'</div><p>'+esc(def.description)+'</p>'+
@@ -463,7 +472,7 @@ function navigate(force=false) {
  if(!source){byId('detail-status').textContent='В ссылке на эпик отсутствует источник.';return;}
  byId('detail-status').textContent='Чтение состояния эпика…'; loadDetail(source,id,request.signal);
 }
-if(typeof module!=='undefined')module.exports={route,runURL};
+if(typeof module!=='undefined')module.exports={route,runURL,decisionURL,reason};
 function configureMotion() {
  const media=window.matchMedia('(prefers-reduced-motion: reduce)');
  const label=document.createElement('label');

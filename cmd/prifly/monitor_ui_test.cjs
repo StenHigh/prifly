@@ -698,6 +698,33 @@ assert.equal(safeArtifactURL('https://gitlab.com/project/-/merge_requests/1'),'h
 }
 console.log('monitor parallel branches: graph, timeline, inspector and snapshot timing passed');
 
+// A decision and retry detail both belong to the current continuation.
+{
+ const {decisionURL,reason}=require('./monitor-epics.js');
+ const task={state:{run_id:'run:new',run_history:['run:old']},status:'waiting_human',
+  pending_decision:{decision_id:'publish',attempt_id:'attempt:new',definition_digest:'sha256:exact'}};
+ const target=new URL(decisionURL('authority',task),'http://local/');
+ const params=new URLSearchParams(target.hash.slice(1));
+ assert.equal(params.get('run'),'run:new');
+ assert.equal(params.get('tab'),'facts');
+ const {decisionDetailsHTML,exactDecision,pendingDecisionTarget}=require('./monitor.js');
+ const record={definition_id:'publish',definition_digest:'sha256:exact',attempt_id:'attempt:new'};
+ const run={attempts:{'attempt:new':{}},pending_decision:task.pending_decision,
+  decision_ledger:[{...record,status:'answered',value:true},{...record,status:'pending'}]};
+ assert.equal(exactDecision(run,{decision:'publish',decision_digest:'sha256:exact',decision_attempt:'attempt:new'}),null);
+ assert.equal(params.has('decision_attempt'),false,'the Run resolves the live question from its ledger');
+ assert.equal(pendingDecisionTarget(run).decision_record,'2');
+ assert.match(decisionDetailsHTML(run,null),/Ожидается ответ/);
+ task.pending_decision.owner_target={stage_activation_id:'activation:owner',record_number:7};
+ const owner=new URLSearchParams(new URL(decisionURL('authority',task),'http://local/').hash.slice(1));
+ assert.equal(owner.get('decision_activation'),'activation:owner');
+ assert.equal(owner.get('decision_record'),'7');
+ delete task.pending_decision;
+ task.status='waiting_retry';
+ task.reason='Publication stopped on the current attempt';
+ assert.equal(decisionURL('authority',task),'');
+ assert.equal(reason(task),task.reason);
+}
 // The epic URL pins the selected child and its exact artifact, including a historical diff file.
 {
  const {route,runURL}=require('./monitor-epics.js');
