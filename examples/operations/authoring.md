@@ -117,3 +117,18 @@ Unified composition: [пример](../unified-composition/README.md).
 Например, наличие `schedule` в capabilities не доказывает наличие top-level `prifly schedule`.
 
 См. также [индекс capabilities](capabilities.md), [команды](commands.md), [нормативный workflow contract](../../openspec/specs/workflow-and-context/spec.md).
+
+## Проверка маршрутов исходов
+
+Добавьте `--strict-child-outcome-routes` к `project compile`, чтобы проверить все итоговые компоненты пакета после композиции.
+
+```sh
+"$PRIFLY_BIN" project compile --repository "$repository" --package "$PACKAGE" \
+  --host "$HOST" --output "$output" --strict-child-outcome-routes
+```
+
+Если Call пропускает Outcome `rejected`, добавьте `rejected: rejected_done` в `on`. Для того же Outcome Repeat добавьте ключ в `on_complete`. В обоих случаях `rejected_done` должен обозначать существующую стадию.
+
+Исход вне `continue_on` требует `on_complete`. Исход из `continue_on` также требует маршрут, если граф доказывает, что успешное вычисление `until` даёт только `true`. Например, `any(true, exists(поле))` требует маршрут. Если результат зависит от значения поля, маршрут проверяет исполнение.
+
+`project_missing_child_outcome_route` указывает поле в `violations[].pointer`, например `/definition/stages/invoke/on/rejected`. В `reason` указаны точные ревизии вызывающего и дочернего workflow. Исправьте объявленный маршрут и повторите Compile.

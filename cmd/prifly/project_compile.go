@@ -143,6 +143,7 @@ func (c *cli) projectCompile(ctx context.Context, args []string) error {
 	host := f.String("host", "", "host entry point that selects project skills")
 	packageProfile := f.String("package-profile", "", "per-compilation package profile")
 	explain := f.Bool("explain", false, "show source composition and effective settings; output directory is optional")
+	strict := f.Bool("strict-child-outcome-routes", false, "reject missing routes for completed child outcomes")
 	values := stringsFlag{}
 	f.Var(&values, "value", "explicit YAML value NAME=JSON")
 	if err := parse(f, args); err != nil {
@@ -247,23 +248,19 @@ func (c *cli) projectCompile(ctx context.Context, args []string) error {
 	if err := projectApplyPackageProfile(source, selectedProfile, compiledValues); err != nil {
 		return err
 	}
-	if err := os.Mkdir(outputRoot, 0755); err != nil {
-		return err
-	}
-	complete := false
-	defer func() {
-		if !complete {
-			_ = os.RemoveAll(outputRoot)
+	var check projectPackageRouteCheck
+	if *strict {
+		check = func(_ []projectCompileComponent, _ *projectBuildProvenance, plans map[string]*flow.Plan) error {
+			return projectCheckChildOutcomeRoutes(slices.Collect(maps.Values(plans))...)
 		}
-	}()
-	result, err := compileAndSealProjectPackage(root, skillsRoot, outputRoot, profile.SchemaVersion, selectedProfile, source, registry, packages, compiledValues, options)
+	}
+	result, err := compileAndSealProjectPackage(root, skillsRoot, outputRoot, profile.SchemaVersion, selectedProfile, source, registry, packages, compiledValues, options, check)
 	if err != nil {
 		return err
 	}
 	if *explain {
 		result.Explanation = projectCompositionExplain(source, options, result.Components)
 	}
-	complete = true
 	return c.emit(result)
 }
 
@@ -995,7 +992,7 @@ func projectFolderWorkflowDefinition(value any) (map[string]any, error) {
 	return result, nil
 }
 
-func compileProjectPackage(root, skillsRoot, output string, source projectPackageSource, values map[string]any, options projectWorkflowOptions) ([]projectCompileComponent, error) {
+func compileProjectPackage(root, skillsRoot string, source projectPackageSource, values map[string]any, options projectWorkflowOptions) ([]projectCompileComponent, error) {
 	pending := []projectPendingDocument{}
 	components := []projectCompileComponent{}
 	for _, declaration := range source.Documents {
@@ -1024,7 +1021,7 @@ func compileProjectPackage(root, skillsRoot, output string, source projectPackag
 			if err != nil {
 				return nil, err
 			}
-			if err := projectAddComponent(output, declaration, component, values, &components); err != nil {
+			if err := projectAddComponent(declaration, component, values, &components); err != nil {
 				return nil, err
 			}
 			continue
@@ -1133,7 +1130,7 @@ func compileProjectPackage(root, skillsRoot, output string, source projectPackag
 					return nil, applyErr
 				}
 			}
-			if err := projectAddComponent(output, item.document, component, values, &components); err != nil {
+			if err := projectAddComponent(item.document, component, values, &components); err != nil {
 				return nil, err
 			}
 			progress = true
@@ -1375,7 +1372,7 @@ func projectContextComponent(document projectPackageDocument, id, version, media
 	return projectCompileComponent{Kind: "context", Ref: ref, Bytes: resource.Bytes, Resource: &resource}, nil
 }
 
-func projectAddComponent(output string, document projectPackageDocument, component projectCompileComponent, values map[string]any, components *[]projectCompileComponent) error {
+func projectAddComponent(document projectPackageDocument, component projectCompileComponent, values map[string]any, components *[]projectCompileComponent) error {
 	name := component.Ref.ID[strings.LastIndex(component.Ref.ID, "/")+1:]
 	for index, existing := range *components {
 		if existing.Ref.ID == component.Ref.ID && existing.Ref.Version == component.Ref.Version {
@@ -1406,11 +1403,6 @@ func projectAddComponent(output string, document projectPackageDocument, compone
 	}
 	component.Root = document.FolderRoot
 	component.Name = document.Name
-	if output != "" {
-		if err := writeProjectComponent(output, component); err != nil {
-			return err
-		}
-	}
 	*components = append(*components, component)
 	values[alias] = projectRefValue(component.Ref)
 	return nil
@@ -1705,7 +1697,7 @@ func projectApplyExtensions(component *projectCompileComponent, components []pro
 	return err
 }
 
-func projectValidatePackageWorkflows(components []projectCompileComponent, base flow.Registry, catalog *prifly.DecisionCatalog, raisedByInsertion bool, reported *[]string, nativeCallContext bool) error {
+func projectValidatePackageWorkflows(components []projectCompileComponent, base flow.Registry, catalog *prifly.DecisionCatalog, raisedByInsertion bool, reported *[]string, nativeCallContext bool, plans map[string]*flow.Plan) error {
 	registry := make(flow.Registry, len(base)+len(components))
 	for ref, data := range base {
 		registry[ref] = data
@@ -1735,6 +1727,9 @@ func projectValidatePackageWorkflows(components []projectCompileComponent, base 
 			}
 			if err := prifly.ValidateChoiceDecisions(plan, catalog); err != nil {
 				return err
+			}
+			if plans != nil {
+				plans[component.Path] = plan
 			}
 			if len(unclosed) != 0 {
 				sort.Strings(unclosed)

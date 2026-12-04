@@ -1449,3 +1449,9 @@ Core не извлекает номер из brief/queue/tracker и не вып�
 удалять объект. Сначала выясните происхождение и завершите effects, не редактируйте
 authority и не переименовывайте worktree для обхода. Named authority contract `/4`
 требует нового reader; возврат к старому binary не является downgrade миграцией.
+
+## `project_missing_child_outcome_route`
+
+Строгая проверка обнаружила пропущенный маршрут до запуска Run. Откройте `violations` в Problem. `pointer` указывает ключ в итоговом графе, а `reason` называет стадию, ревизии и исход. Например, `/definition/stages/invoke/on/rejected` означает, что Call не обрабатывает `rejected`.
+
+Добавьте маршрут в `call.on` или `repeat.on_complete` и повторите команду. [Проверка маршрутов исходов](operations/authoring.md#проверка-маршрутов-исходов)

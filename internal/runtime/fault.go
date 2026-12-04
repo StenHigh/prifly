@@ -8,9 +8,10 @@ import "fmt"
 // only in text had to be split again by every reader, and a bare code with no
 // message read as no code at all.
 type Fault struct {
-	Code    string
-	Message string
-	Cause   error
+	Code       string
+	Message    string
+	Cause      error
+	Violations []Violation
 }
 
 func (f *Fault) Error() string {
