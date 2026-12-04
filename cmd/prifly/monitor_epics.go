@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"net/http"
+	"slices"
 
 	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
@@ -64,17 +65,44 @@ func registerMonitorEpics(mux *http.ServeMux, catalog *monitorCatalog,
 			return
 		}
 		view, err := engine.EpicView(r.Context(), id)
+		if err != nil {
+			write(w, nil, err)
+			return
+		}
+		source := r.URL.Query().Get("source")
 		catalog.mu.RLock()
-		run := catalog.runs[r.URL.Query().Get("source")][id]
+		runs := catalog.runs[source]
+		run := runs[id]
+		var candidates []string
+		for _, candidate := range runs {
+			if candidate.Error == "" && candidate.ForkSourceRunID != "" && awaitsMonitorAnswer(candidate) {
+				candidates = append(candidates, candidate.ID)
+			}
+		}
 		catalog.mu.RUnlock()
+		slices.Sort(candidates)
+		questions, err := engine.MonitorEpicContinuationQuestions(r.Context(), view, candidates)
+		if err != nil {
+			write(w, nil, err)
+			return
+		}
 		project := run.ProjectTitle
 		if project == "" {
 			project = run.Project
 		}
+		type task struct {
+			prifly.EpicTaskView
+			ContinuationQuestions []prifly.MonitorEpicQuestion `json:"continuation_questions,omitempty"`
+		}
+		tasks := make([]task, 0, len(view.Tasks))
+		for _, item := range view.Tasks {
+			tasks = append(tasks, task{item, questions[item.Definition.ID]})
+		}
 		write(w, struct {
 			prifly.EpicView
+			Tasks   []task `json:"tasks"`
 			Subject string `json:"subject,omitempty"`
 			Project string `json:"project,omitempty"`
-		}{view, run.Subject, project}, err)
+		}{view, tasks, run.Subject, project}, nil)
 	})
 }
