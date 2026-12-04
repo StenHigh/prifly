@@ -860,3 +860,24 @@ require('node:test').test('closed notifications open only their exact Full route
  assert.deepEqual(activeWorkAttempts({...view,run:{...view.run,pending_decision:{}}}),[]);
  assert.deepEqual(activeWorkAttempts({...view,run:{...view.run,status:'completed'}}),[]);
 }
+
+{
+ const {mrApprovalHTML}=require('./monitor.js');
+ const draft={iid:35,url:'https://gitlab.com/example/project/-/merge_requests/35',
+  target_branch:'development',head:'a'.repeat(40),status:'ready',token:'local',
+  chat_url:'codex://threads/00000000-0000-4000-a000-000000000001'};
+ assert.match(mrApprovalHTML(draft,false),/Ожидает проверки.*GitLab MR !35.*development/);
+ assert.match(mrApprovalHTML(draft,false),/data-approve-mr[^>]*>Одобрить MR/);
+ assert.match(mrApprovalHTML(draft,true),/data-approve-mr[^>]*disabled/);
+ assert.match(mrApprovalHTML(draft,false,'sending'),/data-approve-mr[^>]*disabled/);
+ assert.match(mrApprovalHTML(draft,false,'sending'),/Передаём одобрение в чат/);
+ const queued=mrApprovalHTML({...draft,token:undefined,status:'queued'},false);
+ assert.match(queued,/Одобрение в очереди чата/);
+ assert.doesNotMatch(queued,/data-approve-mr|MR смержен/);
+ const merged=mrApprovalHTML({...draft,token:undefined,status:'queued',merged:true},false,'queued');
+ assert.match(merged,/<p role="status">MR смержен<\/p>/);
+ assert.doesNotMatch(merged,/Одобрение в очереди чата|data-approve-mr/);
+ assert.doesNotMatch(mrApprovalHTML({...draft,chat_url:'javascript:alert(1)'},false),/javascript:/);
+ assert.equal(mrApprovalHTML({...draft,url:'javascript:alert(1)'},false),'');
+ assert.equal(mrApprovalHTML(null,false),'');
+}

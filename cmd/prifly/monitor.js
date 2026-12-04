@@ -794,7 +794,35 @@ function activeWorkAttempts(view){
   return view.driver_live && a.process && a.started && a.status==='running';
  });
 }
-if(typeof module !== 'undefined') module.exports = {attemptAttachmentRows,stagePath,stageScope,resultHeading,stagePositionHTML,activeWorkAttempts,stepArtifacts,artifactRefKey,acceptedImplementationOutputs,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
+function mrApprovalHTML(mr,stale,request) {
+ if(!mr)return '';
+ const href=safeArtifactURL(mr.url);
+ if(!href)return '';
+ const status=mr.merged===true?'merged':request||mr.status;
+ const message=({
+  sending:'Передаём одобрение в чат…',
+  dispatching:'Отправка началась. Если сообщение не появилось, проверьте чат Run.',
+  queued:'Одобрение в очереди чата. Результат слияния появится в чате Run.',
+  merged:'MR смержен',
+  unknown:'Исход отправки неизвестен. Проверьте чат Run.',
+  retry:'Codex не запустился. Можно повторить отправку.',
+  changed:'Run, MR или чат изменился. Обновите страницу перед одобрением.',
+  failed:'Монитор не подтвердил отправку. Проверьте текущее состояние Run.'
+ })[status]||'';
+ const canApprove=!!mr.token&&!['sending','queued','unknown','merged'].includes(status);
+ const chat=typeof mr.chat_url==='string'&&/^codex:\/\/threads\/[0-9a-f-]{36}$/.test(mr.chat_url)
+  ?`<a href="${esc(mr.chat_url)}">Открыть чат Run</a>`:'';
+
+ return `<div class="mr-approval">
+  <p><strong>${mr.token?'Ожидает проверки':'Одобрение MR'}</strong> · <a href="${esc(href)}" target="_blank" rel="noopener noreferrer">GitLab MR !${esc(mr.iid)}</a> → <code>${esc(mr.target_branch)}</code></p>
+  <p>Коммит <code>${esc(mr.head)}</code></p>
+  ${canApprove||status==='sending'?`<button type="button" data-approve-mr data-focus="approve-mr" ${stale||status==='sending'?'disabled':''}>Одобрить MR</button>`:''}
+  ${chat}
+  <p role="status"${message?'':' hidden'}>${esc(message)}</p>
+ </div>`;
+}
+
+if(typeof module !== 'undefined') module.exports = {mrApprovalHTML,attemptAttachmentRows,stagePath,stageScope,resultHeading,stagePositionHTML,activeWorkAttempts,stepArtifacts,artifactRefKey,acceptedImplementationOutputs,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
 if(typeof document !== 'undefined') {
 const $ = id => document.getElementById(id);
 const personalView=window.priflyPersonal;
@@ -2278,12 +2306,48 @@ function overviewReasons(run,reasons,phone){
  }
  return [...groups].map(([activation,group])=>reasonsHTML(group,source,run.id,undefined,phone,activation)).join('');
 }
+const mrApprovalRequests=new Map();
+function mrApprovalKey(mr){
+ return JSON.stringify([source,selected,mr.review]);
+}
+async function approveMR(){
+ const mr=state?.mr_approval;
+ if(!mr?.token||historyCut!==null||selectedRead.stale)return;
+ const key=mrApprovalKey(mr),g=generation;
+ if(['sending','queued','unknown'].includes(mrApprovalRequests.get(key)))return;
+ const input={source,run:selected,review:mr.review};
+ mrApprovalRequests.set(key,'sending');
+ renderDetailRead();
+ try{
+  const response=await fetch(endpoint('/api/mr-approval'),{
+   method:'POST',
+   headers:{'Content-Type':'application/json','X-PriFly-MR-Approval':mr.token},
+   body:JSON.stringify(input),
+   signal:AbortSignal.timeout(40000)
+  });
+  if(!response.ok){
+   mrApprovalRequests.set(key,response.status===409?'changed':'failed');
+  }else{
+   const result=await response.json();
+   mrApprovalRequests.set(key,['queued','retry'].includes(result.status)?result.status:'unknown');
+  }
+ }catch{
+  mrApprovalRequests.set(key,'unknown');
+ }finally{
+  if(g===generation){
+   renderDetailRead();
+   schedule();
+  }
+ }
+}
 function renderDetailRead(){
  if(!state)return;
  const work=historyCut===null && !selectedRead.stale?activeWorkAttempts(state):[];
  $('detail').toggleAttribute('data-live-work',work.length>0);
  renderChatControls();
  const run=state.run,historical=historyCut!==null;
+ const approval=historyCut===null?state.mr_approval:null;
+ const approvalHTML=approval?mrApprovalHTML(approval,selectedRead.stale,mrApprovalRequests.get(mrApprovalKey(approval))):'';
  let questionHeading='Нужен ответ';
  if(historical)questionHeading='Вопрос на тот момент';
  else if(selectedRead.stale)questionHeading='Вопрос при последнем чтении';
@@ -2301,7 +2365,7 @@ function renderDetailRead(){
  const reasonBlock=reasons.length?overviewReasons(run,reasons,chatDevice==='phone'):question?'':reasonsHTML([],source,run.id);
  const phone=chatDevice==='phone';
  const status=run.outcome && (!phone || run.status!==run.outcome)?' · '+esc(label(run.status)):'';
- preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${outcomeBadge(run,work.length>0)}${status}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':work.some(a=>a.session)?'Исполнитель принял задание':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${historical?'<p class="history-moment"><b>Состояние на '+esc(date(run.last_observed?.utc))+'</b></p>':''}${question}${action}${reasonBlock}${historyLink}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
+ preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${outcomeBadge(run,work.length>0)}${status}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':work.some(a=>a.session)?'Исполнитель принял задание':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${historical?'<p class="history-moment"><b>Состояние на '+esc(date(run.last_observed?.utc))+'</b></p>':''}${question}${action}${approvalHTML}${reasonBlock}${historyLink}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
 }
 function renderDetail() {
  const run=state.run;
@@ -2843,6 +2907,7 @@ async function refreshDetail(g,replace=false){
  next.attachments=previous?.attachments;next.attachmentSeq=previous?.attachmentSeq;
  next.progress=matchingProgress(previous?.progress,programs);
  if(shown && previous?.output?.attempt_id===shown.id)next.output=previous.output;
+ if(next.mr_approval&&!next.mr_approval.token)mrApprovalRequests.delete(mrApprovalKey(next.mr_approval));
  state=next;selectedRead={at:new Date().toISOString(),stale:false};
  updateDetail();
  pulseObservedWork();
@@ -2926,6 +2991,7 @@ document.addEventListener('click',event=>{
  goTo(link.hash);
 });
 $('detail').addEventListener('click',e=>{
+ if(e.target.closest('[data-approve-mr]')){approveMR();return;}
  const target=e.target.closest('[data-node]');
  if(target && state){
   const obj=nodeObject(state.run,target.dataset.node);
