@@ -166,6 +166,12 @@ function receivedAttempt(run,id) {
  return run.attempts?.[id]||steps.flatMap(s=>s.attempt_ids||[]).map(a=>run.attempts?.[a]).filter(Boolean).at(-1)||null;
 }
 const artifactRefKey=ref=>JSON.stringify([ref.artifact_id||ref.id,ref.revision,ref.digest]);
+function acceptedImplementationOutputs(run,descriptor) {
+ const producer=descriptor?.producer;
+ if(descriptor?.schema_ref?.id!=='aif:schema/implementation'||!run||!producer||producer.run_id!==run.id)return;
+ const outputs=run.attempts?.[producer.attempt_id]?.accepted?.outputs;
+ if(outputs?.implementation&&artifactRefKey(outputs.implementation)===artifactRefKey(descriptor))return outputs;
+}
 function artifactKind(schema,media='') {
  const names={
   'core:schema/workspace-tree-manifest':'Документ',
@@ -788,7 +794,7 @@ function activeWorkAttempts(view){
   return view.driver_live && a.process && a.started && a.status==='running';
  });
 }
-if(typeof module !== 'undefined') module.exports = {attemptAttachmentRows,stagePath,stageScope,resultHeading,stagePositionHTML,activeWorkAttempts,stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
+if(typeof module !== 'undefined') module.exports = {attemptAttachmentRows,stagePath,stageScope,resultHeading,stagePositionHTML,activeWorkAttempts,stepArtifacts,artifactRefKey,acceptedImplementationOutputs,sameDocument,safeArtifactURL,runChatDevice,runChatHref,exactDecision,pendingDecisionTarget,decisionDetailsHTML,attemptDiagnosticsHTML,reasonLink,positionNewGraph,runKey,catalogueAddress,validCatalogueDates,currentRuns,matchingProgress,observedProgress,runHash,boardHTML,boardCardHTML,detailReasons,listReasons,reasonsHTML,isRelatedView,esc,label,duration,graphData,definitionInvocation,fileChanges,nodeCard,executionRole,activityRows,runTaskTitle,progressView,progressHTML,outputHTML,inertText,receivedAttempt,partialCause,nowHTML,executionCounts,relatedTitle,expandedRuns,runStatus,stepReceipt,launchInputs,timeBreakdown,attemptPhases,resourceRows};
 if(typeof document !== 'undefined') {
 const $ = id => document.getElementById(id);
 const personalView=window.priflyPersonal;
@@ -1692,6 +1698,11 @@ function artifactMetadata(artifact,view) {
  <dt>Схема</dt><dd>${esc(artifact.schema_ref?.id||artifact.media_type||artifact.format)} ${esc(artifact.schema_ref?.version||'')}</dd>
  </dl></details>`;
 }
+function implementationDiffHTML(outputs,includeStep) {
+ const overall=outputs?.diff?artifact(outputs.diff,'Diff всего результата'):'';
+ const step=includeStep&&outputs?.step_diff?artifact(outputs.step_diff,'Diff только этого шага'):'';
+ return overall+step;
+}
 async function artifactContextHTML(row,value,view) {
  const parsed=parseMaybe(value.content),schema=value.artifact.schema_ref?.id;
  const other=view.rows.find(candidate=>candidate.side!==row.side&&candidate.port===row.port&&artifactRefKey(candidate.ref)!==artifactRefKey(row.ref));
@@ -1700,13 +1711,12 @@ async function artifactContextHTML(row,value,view) {
   if(compare&&!compare.truncated&&sameDocument(parsed,parseMaybe(compare.content)))return '<p class="artifact-note">Содержимое входного и выходного снимков совпадает. Ссылки разные.</p>';
  }
  if(schema!=='aif:schema/implementation')return '';
- const producer=value.artifact.producer;
- const owner=row.side==='output'?view.attempt:producer?.run_id===view.run.id?view.run.attempts?.[producer.attempt_id]:null;
- const saved=owner?.accepted?.outputs?.diff;
- let html=saved?artifact(saved,'Diff всего результата'):'<p class="muted">Сохранённый diff для этого диапазона не записан.</p>';
+ const outputs=acceptedImplementationOutputs(view.run,value.artifact);
+ const saved=outputs?.diff;
+ let html=saved?'':'<p class="muted">Сохранённый diff для этого диапазона не записан.</p>';
+ html+=implementationDiffHTML(outputs,row.side==='output');
  if(row.side==='output'){
-  const stepDiff=owner?.accepted?.outputs?.step_diff;
-  if(stepDiff)return html+artifact(stepDiff,'Diff только этого шага');
+  if(outputs?.step_diff)return html;
   const input=view.rows.find(i=>i.side==='input'&&i.port==='implementation');
   if(input&&!value.truncated){
    const before=await readStepArtifact(view.authority,input.ref).catch(()=>null);
@@ -1792,7 +1802,8 @@ function mountArtifact(details,value) {
  const attempt=tab==='workflow'&&state?.run?receivedAttempt(state.run,nodeID):null;
  if(box.dataset.loaded!==String(value.truncated)){
   box.dataset.loaded=String(value.truncated);
-  box.innerHTML=artifactBody(value,details.dataset.documentPath)+'<div class="artifact-relations"></div>';
+  const outputs=acceptedImplementationOutputs(state?.run,value.artifact);
+  box.innerHTML=artifactBody(value,details.dataset.documentPath)+implementationDiffHTML(outputs,true)+'<div class="artifact-relations"></div>';
   hydrate(box);
  }
  if(!state?.run)return;

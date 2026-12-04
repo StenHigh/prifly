@@ -550,6 +550,23 @@ assert.equal(new URLSearchParams(reasonLink('source:one','run:one',{action:'jour
 assert.equal(new URLSearchParams(reasonLink('source:one','run:one',{action:'journal'}).slice(1)).has('event'),false);
 
 const {attemptAttachmentRows,stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL}=require('./monitor.js');
+{
+ const {acceptedImplementationOutputs}=require('./monitor.js');
+ const implementation={artifact_id:'implementation',revision:2,digest:'sha256:implementation'};
+ const diff={artifact_id:'diff',revision:1,digest:'sha256:diff'};
+ const stepDiff={artifact_id:'step_diff',revision:1,digest:'sha256:step_diff'};
+ const outputs={implementation,diff,step_diff:stepDiff};
+ const run={id:'run',attempts:{producer:{accepted:{outputs}},other:{accepted:{outputs:{...outputs,implementation:{...implementation,revision:1}}}}}};
+ const descriptor={
+  id:implementation.artifact_id,revision:implementation.revision,digest:implementation.digest,
+  schema_ref:{id:'aif:schema/implementation'},producer:{run_id:run.id,attempt_id:'producer'}
+ };
+ assert.equal(acceptedImplementationOutputs(run,descriptor),outputs);
+ assert.equal(acceptedImplementationOutputs(run,{...descriptor,digest:'sha256:other'}),undefined);
+ assert.equal(acceptedImplementationOutputs(run,{...descriptor,producer:{run_id:run.id,attempt_id:'other'}}),undefined);
+ assert.equal(acceptedImplementationOutputs(run,{...descriptor,producer:{...descriptor.producer,run_id:'other-run'}}),undefined);
+ assert.equal(acceptedImplementationOutputs(run,{...descriptor,schema_ref:{id:'aif:schema/merge-request'}}),undefined);
+}
 const historicalAttempt={id:'planning',admitted_run_version:5,admitted:{utc:'2026-12-02T10:00:00Z'}};
 const historicalState={
  run:{attempts:{parallel:{id:'parallel'},old:{settled:{utc:'2026-12-02T09:59:00Z'}}}},
