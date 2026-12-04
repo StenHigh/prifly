@@ -23,6 +23,17 @@ type epicHostAdapter struct {
 	repository string
 }
 
+func epicHostStateChanged(err error) bool {
+	switch err := err.(type) {
+	case *prifly.Fault:
+		return err.Code == "epic_version_conflict" || err.Code == "epic_read_changed"
+	case *local.Rejection:
+		return err.Code == "version_conflict" || err.Code == "runs_changed" || err.Code == "epic_capacity_unavailable"
+	default:
+		return false
+	}
+}
+
 func (adapter epicHostAdapter) request(ctx context.Context, request prifly.EpicHostRequest) (prifly.EpicHostReply, error) {
 	return adapter.requestWithAnswer(ctx, request, nil, nil)
 }
@@ -143,7 +154,7 @@ func newEpicHostAdapter(path, root string, allowed bool) (*epicHostAdapter, erro
 	return &epicHostAdapter{executable: path, repository: root}, nil
 }
 
-func (c *cli) tickEpicHost(ctx context.Context, engine *prifly.Engine, runID string, adapter *epicHostAdapter) (prifly.EpicView, error) {
+func (c *cli) tickEpicHost(ctx context.Context, engine *prifly.Engine, runID string, adapter *epicHostAdapter, drive bool) (prifly.EpicView, error) {
 	if adapter == nil {
 		return engine.TickEpic(ctx, runID)
 	}
@@ -218,6 +229,14 @@ func (c *cli) tickEpicHost(ctx context.Context, engine *prifly.Engine, runID str
 			return engine.EpicView(ctx, runID)
 		}
 		if view.Status == "active" && task.State.Chat != nil && (task.Status == "choosing_workflow" || task.Status == "working") {
+			if task.State.Chat.Status == "waiting_capacity" {
+				_, err := applyEpicHostCommand(ctx, engine, view, task.Definition.ID, "resume-launch", task.State.Chat.OperationID,
+					"", "", "resume a reconciled chat after an epic slot became available")
+				if err != nil {
+					return view, err
+				}
+				return engine.EpicView(ctx, runID)
+			}
 			// Adapters can wake the existing conversation for an authorized
 			// launch or assisted handoff. They never supply a new graph.
 			_, err := adapter.request(ctx, prifly.EpicHostRequest{SchemaVersion: prifly.EpicHostVersion, Action: "wake-chat", Epic: view, TaskID: task.Definition.ID})
@@ -226,7 +245,10 @@ func (c *cli) tickEpicHost(ctx context.Context, engine *prifly.Engine, runID str
 			}
 		}
 	}
-	return engine.TickEpic(ctx, runID)
+	if drive {
+		return engine.TickEpic(ctx, runID)
+	}
+	return view, nil
 }
 
 func (c *cli) dispatchEpicChat(ctx context.Context, engine *prifly.Engine, view prifly.EpicView, task *prifly.EpicTaskView, adapter *epicHostAdapter) (prifly.EpicView, error) {
@@ -275,10 +297,13 @@ func (c *cli) settleEpicChat(ctx context.Context, engine *prifly.Engine, view pr
 }
 
 func applyEpicHostCommand(ctx context.Context, engine *prifly.Engine, view prifly.EpicView, task, action, operation, chatID, chatURL, reason string) (local.AuthorityApplyResult, error) {
+	// A Run can change the read cut and invalidate a command's pins without
+	// changing the epic version or the external chat operation.
+	revision := strconv.FormatInt(view.Version, 10) + "\x00" + strconv.FormatInt(view.Cut, 10)
 	command := prifly.EpicCommand{SchemaVersion: prifly.EpicCommandVersion, OrchestratorID: view.OrchestratorID,
 		Action: action, TaskID: task, ExpectedVersion: view.Version, OperationID: operation,
 		ChatID: chatID, ChatURL: chatURL, Reason: reason,
-		CommandID: "epic-host:" + projectBytesDigest([]byte(action+"\x00"+operation+"\x00"+strconv.FormatInt(view.Version, 10)))}
+		CommandID: "epic-host:" + projectBytesDigest([]byte(action+"\x00"+operation+"\x00"+revision))}
 	result, err := engine.ApplyEpic(ctx, command)
 	if err == nil && result.Receipt.Rejection != nil {
 		err = recordedRejection(result.Receipt.Rejection, result.Receipt.ID)

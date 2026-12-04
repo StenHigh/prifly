@@ -232,7 +232,7 @@ func Capabilities() CapabilityManifest {
 	profile.StateVersions = append(profile.StateVersions, CoreOwnerStateVersion)
 	profile.ReadVersions = append(profile.ReadVersions, CoreOwnerReadVersion)
 	profile.Capabilities = append(profile.Capabilities, "shared_schema_migration", "project_launch_schema_migration")
-	profile.Capabilities = append(profile.Capabilities, "epic_orchestration", "epic_resource_wait")
+	profile.Capabilities = append(profile.Capabilities, "epic_orchestration", "epic_resource_wait", "epic_parallelism_control")
 	profile.Capabilities = append(profile.Capabilities, "run_chat_link", "monitor_decision_answer")
 	return manifest
 }

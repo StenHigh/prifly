@@ -72,14 +72,14 @@ class Demo:
                 return data["outputs"]["report"]["schema_ref"]
         raise RuntimeError(f"compiled workflow {workflow} is missing")
 
-    def open(self, tasks):
+    def open(self, tasks, parallelism=2):
         ticket = self.json_file("ticket.json", {"status": "pending"})
         start = self.call("project", "start", "--launch", "coordinator", "--input", f"ticket={ticket}", project=True)
         self.run_id = start["run_id"]
         graph = self.json_file("epic.json", {
             "schema_version": "epic-plan/1", "orchestrator_run_id": self.run_id,
             "completion_stage": "wait", "approved_by": "operator", "host": "codex-cli",
-            "answerers": ["operator"], "parallelism": 2, "tasks": tasks,
+            "answerers": ["operator"], "parallelism": parallelism, "tasks": tasks,
         })
         self.call("project", "epic", "open", "--command-id", "example:open", "--file", graph, project=True)
 

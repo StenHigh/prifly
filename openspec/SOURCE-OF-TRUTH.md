@@ -55,6 +55,10 @@ Private authority acceptance не выполнялась и сохраняет �
 
 ## Как вести изменение
 
+Пока `change-active-epic-parallelism` активен, его deltas уточняют текущий лимит
+допуска в `epic-orchestration`, `cli-protocol` и `published-contracts`.
+Владение спецификациями сохраняется. Запись `epic-state/2` хранит лимит отдельно от плана.
+
 Активный change `bind-successful-continuation-to-epic-task` добавляет правила привязки в `epic-orchestration`, `cli-protocol` и `published-contracts`. Владение этими источниками сохраняется.
 
 До archive `add-workflow-component-imports-and-layers` его deltas задают opt-in

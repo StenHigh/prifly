@@ -10,7 +10,7 @@ from fixture_environment import cli_environment, leased_session
 
 GROUPS = {
     "core": ("install", "examples", "fixture-environment", "authoring", "cli", "core", "context",
-             "parallel-worktrees", "monitor", "capacity", "decision-choice", "bind-run", "progress"),
+             "parallel-worktrees", "monitor", "capacity", "decision-choice", "bind-run", "epic-parallelism", "progress"),
     "extension-points": ("extension-points",),
     "workflow-composition": ("workflow-composition",),
     "unified": ("unified-composition", "unified-groups"),
@@ -36,7 +36,7 @@ def main(binary, group=None):
         "bind-run": python(here.parents[1] / "examples/workflows/epic-merge-request/bind_run.py", binary),
         "progress": cli("progress", "--target", root / "progress"),
     }
-    for name in ("authoring", "cli", "core", "context", "parallel-worktrees", "monitor", "capacity"):
+    for name in ("authoring", "cli", "core", "context", "parallel-worktrees", "monitor", "capacity", "epic-parallelism"):
         commands[name] = cli(name)
     for name, flag in (("extension-points", "--output"), ("workflow-composition", "--report"),
                        ("unified-composition", "--output"), ("unified-groups", "--output")):

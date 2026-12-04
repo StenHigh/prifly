@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"time"
 
 	"github.com/stenhigh/prifly/internal/local"
 	prifly "github.com/stenhigh/prifly/internal/runtime"
@@ -14,17 +13,23 @@ import (
 
 func (c *cli) projectEpic(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return usageError("project epic requires open, show, command, answer or host")
+		return usageError("project epic requires open, show, set-parallelism, command, answer or host")
 	}
 	operation := args[0]
 	flags := flags("project epic " + operation)
 	repository := flags.String("repository", ".", "directory that owns the shared Pri-Fly profile")
 	runID := flags.String("run", "", "coordinator Run")
-	commandID := flags.String("command-id", "", "stable command identity for open")
+	commandID := flags.String("command-id", "", "stable command identity")
 	file := flags.String("file", "", "versioned epic plan or command JSON")
 	watch := flags.Bool("watch", false, "continue observing the epic until it settles")
 	adapterPath := flags.String("adapter", "", "absolute executable implementing epic-host/1")
 	allowExecution := flags.Bool("allow-execution", false, "approve the named host adapter executable")
+	var parallelism int
+	var expectedVersion int64
+	if operation == "set-parallelism" {
+		flags.IntVar(&parallelism, "parallelism", 0, "new limit for active epic tasks")
+		flags.Int64Var(&expectedVersion, "expected-version", 0, "epic version returned by show")
+	}
 	if err := parse(flags, args[1:]); err != nil {
 		return err
 	}
@@ -75,6 +80,15 @@ func (c *cli) projectEpic(ctx context.Context, args []string) error {
 		}
 		result, err := engine.OpenEpic(ctx, *commandID, plan)
 		return c.emitEpicReceipt(result, err)
+	case "set-parallelism":
+		if *runID == "" || *commandID == "" || expectedVersion < 1 {
+			return usageError("epic set-parallelism requires --run, --parallelism, --expected-version and --command-id")
+		}
+		result, err := engine.SetEpicParallelism(ctx, prifly.EpicParallelismCommand{
+			SchemaVersion: prifly.EpicParallelismCommandVersion, OrchestratorID: *runID,
+			CommandID: *commandID, ExpectedVersion: expectedVersion, Parallelism: parallelism,
+		})
+		return c.emitEpicReceipt(result, err)
 	case "command":
 		return c.applyEpicCommand(ctx, engine, root, *file)
 	case "answer":
@@ -98,22 +112,31 @@ func (c *cli) projectEpic(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		for {
-			view, err := c.tickEpicHost(ctx, engine, *runID, adapter)
-			if err != nil {
-				return err
+		var view prifly.EpicView
+		if *watch {
+			var observe func(context.Context) error
+			if adapter != nil {
+				observe = func(ctx context.Context) error {
+					_, err := c.tickEpicHost(ctx, engine, *runID, adapter, false)
+					if epicHostStateChanged(err) {
+						return nil
+					}
+					return err
+				}
 			}
-			if !*watch || view.Status == "succeeded" || view.Status == "failed" || view.Status == "cancelled" {
-				return c.emit(view)
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(500 * time.Millisecond):
+			view, err = engine.WatchEpic(ctx, *runID, observe)
+		} else {
+			view, err = c.tickEpicHost(ctx, engine, *runID, adapter, true)
+			if epicHostStateChanged(err) {
+				view, err = engine.EpicView(ctx, *runID)
 			}
 		}
+		if err != nil {
+			return err
+		}
+		return c.emit(view)
 	default:
-		return usageError("project epic requires open, show, command, answer or host")
+		return usageError("project epic requires open, show, set-parallelism, command, answer or host")
 	}
 }
 

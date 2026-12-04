@@ -288,6 +288,7 @@ project queue reconcile QUEUE_SELECTION --intent-id ID --resolution not_started|
 ```text
   project epic open --file PLAN.json --command-id ID [--repository DIR]
   project epic show --run RUN_ID [--repository DIR]
+  project epic set-parallelism --run RUN_ID --parallelism N --expected-version VERSION --command-id ID [--repository DIR]
   project epic command --file COMMAND.json [--repository DIR]
   project epic answer --file ANSWER.json [--repository DIR]
   project epic host --run RUN_ID [--watch] [--adapter ABSOLUTE_PATH --allow-execution] [--repository DIR]

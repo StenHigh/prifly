@@ -74,21 +74,29 @@ func (e *Engine) ReserveEpicLaunch(ctx context.Context, commandID string, bindin
 	if _, err := e.EpicLaunchInputs(ctx, binding); err != nil {
 		return err
 	}
+	cmd.AbsentCommandID = commandID
 	epic, snapshot, err := e.readEpic(ctx, binding.OrchestratorID)
 	if err != nil {
 		return err
 	}
-	facts, pins, err := e.epicFacts(ctx, epic)
-	if err != nil {
-		return err
+	if epic.SchemaVersion == EpicStateVersion {
+		// Legacy snapshots could mark a reconciled chat ready without a free slot.
+		facts, pins, err := e.epicFacts(ctx, epic)
+		if err != nil {
+			return err
+		}
+		if epic.occupiedSlots(facts) > epic.parallelism() {
+			return fault("epic_capacity_unavailable", "the epic has no free task slot")
+		}
+		cmd.ExpectedVersion, cmd.RunPins = &snapshot.Version, pins
 	}
-	cmd.ExpectedVersion, cmd.RunPins, cmd.AbsentCommandID = &snapshot.Version, pins, commandID
 	result, err := e.applyEpic(ctx, cmd, func(epic *Epic) (any, error) {
+		// The ready chat already holds its task slot, even if the limit dropped.
 		task := epic.Tasks[binding.TaskID]
 		definition, ok := epic.definition(binding.TaskID)
 		if !ok || epic.Status != "active" || len(epic.blockers(definition)) != 0 ||
 			task.Chat == nil || task.Chat.Status != "ready" || task.Chat.ID != binding.ChatID || task.RunID != "" || task.Launch != nil ||
-			task.ClosedReason != "" || task.WaitReason != "" || epicActiveCount(*epic, facts) > epic.Plan.Parallelism {
+			task.ClosedReason != "" || task.WaitReason != "" {
 			return nil, local.Reject("epic_task_not_ready", "launch requires an available ready task and chat")
 		}
 		task.Launch = &EpicLaunch{CommandID: commandID, CommandDigest: binding.CommandDigest, Launch: binding.Launch,

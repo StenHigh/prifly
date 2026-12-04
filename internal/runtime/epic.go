@@ -81,10 +81,15 @@ func (e *Engine) decodeEpic(snapshot local.AuthoritySnapshot) (Epic, error) {
 	if len(snapshot.Data) == 0 {
 		return epic, nil
 	}
-	if json.Unmarshal(snapshot.Data, &epic) != nil || epic.SchemaVersion != EpicStateVersion ||
+	if json.Unmarshal(snapshot.Data, &epic) != nil ||
+		!slices.Contains([]string{EpicStateVersion, EpicStateVersionV2}, epic.SchemaVersion) ||
 		epic.AuthorityID != e.Installation.ID || epic.ProjectID != e.Config.ID ||
 		epicKey(epic.Plan.OrchestratorRunID) != snapshot.Key || len(epic.Plan.Tasks) != len(epic.Tasks) ||
 		!slices.Contains([]string{"active", "paused", "cancelling", "cancelled", "succeeded", "failed"}, epic.Status) {
+		return Epic{}, local.ErrIntegrity
+	}
+	if limit := epic.parallelism(); limit < 1 || limit > len(epic.Plan.Tasks) ||
+		epic.SchemaVersion == EpicStateVersion && epic.Parallelism != 0 {
 		return Epic{}, local.ErrIntegrity
 	}
 	for _, task := range epic.Plan.Tasks {
@@ -250,14 +255,14 @@ func (e *Engine) readEpicView(ctx context.Context, coordinator string) (EpicView
 	}
 	view := EpicView{SchemaVersion: EpicReadVersion, AuthorityID: epic.AuthorityID, ProjectID: epic.ProjectID,
 		OrchestratorID: coordinator, Status: epic.Status, Version: snapshot.Version, Cut: snapshot.Cut,
-		Host: epic.Plan.Host, Parallelism: epic.Plan.Parallelism, Tasks: make([]EpicTaskView, 0, len(epic.Tasks))}
-	available := epicActiveCount(epic, facts) < epic.Plan.Parallelism
+		Host: epic.Plan.Host, Parallelism: epic.parallelism(), Tasks: make([]EpicTaskView, 0, len(epic.Tasks))}
+	available := epic.hasCapacity(facts)
 	for _, definition := range epic.Plan.Tasks {
 		task := epic.Tasks[definition.ID]
 		run := facts[definition.ID].run
 		blocked := epic.blockers(definition)
 		status, reason := epicTaskStatus(epic, task, run, blocked)
-		if !available && status == "ready" {
+		if !available && (status == "ready" || status == "choosing_workflow" && task.Chat.Status == "waiting_capacity") {
 			status, reason = "waiting_capacity", "the epic has no free task slot"
 		}
 		if work, _ := nextKind(run); status == "working" && work == "session_resume" && !available {
@@ -327,12 +332,16 @@ func epicTaskStatus(epic Epic, task *EpicTaskState, run Run, blocked []string) (
 	}
 }
 
-func epicActiveCount(epic Epic, facts map[string]epicRunFact) int {
+func (epic Epic) hasCapacity(facts map[string]epicRunFact) bool {
+	return epic.occupiedSlots(facts) < epic.parallelism()
+}
+
+func (epic Epic) occupiedSlots(facts map[string]epicRunFact) int {
 	count := 0
 	for id, task := range epic.Tasks {
 		run := facts[id].run
 		action, _ := nextKind(run)
-		if task.Chat == nil || task.Chat.Status == "unknown" || task.Chat.Status == "unavailable" ||
+		if task.Chat == nil || task.Chat.Status == "unknown" || task.Chat.Status == "unavailable" || task.Chat.Status == "waiting_capacity" ||
 			task.WaitReason != "" || task.ClosedReason != "" || task.Confirmation != nil ||
 			run.PendingDecision != nil || action == "session_resume" || run.terminal() {
 			continue
@@ -418,9 +427,12 @@ func transformEpicTask(epic *Epic, task *EpicTaskState, request EpicCommand, fac
 	switch request.Action {
 	case "open-chat":
 		if epic.Status != "active" || task.ClosedReason != "" || len(epic.blockers(definition)) != 0 ||
-			task.Chat != nil || task.RunID != "" || epicActiveCount(*epic, facts) >= epic.Plan.Parallelism ||
+			task.Chat != nil || task.RunID != "" ||
 			!validEpicID(request.OperationID) {
 			break
+		}
+		if !epic.hasCapacity(facts) {
+			return nil, local.Reject("epic_capacity_unavailable", "the epic has no free task slot")
 		}
 		for _, other := range epic.Tasks {
 			if other.Chat != nil && other.Chat.OperationID == request.OperationID {
@@ -451,15 +463,28 @@ func transformEpicTask(epic *Epic, task *EpicTaskState, request EpicCommand, fac
 				return nil, local.Reject("epic_chat_conflict", "chat already belongs to a different task")
 			}
 		}
-		task.Chat.ID, task.Chat.URL, task.Chat.Status = request.ChatID, request.ChatURL, "ready"
+		// An unknown chat gave up its slot. Record its identity separately
+		// from admission so reconciliation can finish even while paused.
+		status := "ready"
+		if task.Chat.Status == "unknown" && (epic.Status == "paused" || epic.Status == "active" && !epic.hasCapacity(facts)) {
+			status = "waiting_capacity"
+			if epic.SchemaVersion == EpicStateVersion {
+				epic.SchemaVersion, epic.Parallelism = EpicStateVersionV2, epic.Plan.Parallelism
+			}
+		}
+		task.Chat.ID, task.Chat.URL, task.Chat.Status = request.ChatID, request.ChatURL, status
 		return task, nil
 	case "wait-launch", "resume-launch":
-		if task.Chat != nil && task.Chat.Status == "ready" && task.RunID == "" && task.Launch == nil &&
+		if task.Chat != nil && (task.Chat.Status == "ready" || task.Chat.Status == "waiting_capacity") && task.RunID == "" && task.Launch == nil &&
 			task.ClosedReason == "" && strings.TrimSpace(request.Reason) != "" {
 			if request.Action == "wait-launch" {
 				task.WaitReason = request.Reason
-			} else if epic.Status == "active" && epicActiveCount(*epic, facts) < epic.Plan.Parallelism {
+			} else if epic.Status == "active" {
+				if !epic.hasCapacity(facts) {
+					return nil, local.Reject("epic_capacity_unavailable", "the epic has no free task slot")
+				}
 				task.WaitReason = ""
+				task.Chat.Status = "ready"
 			} else {
 				break
 			}
@@ -478,12 +503,15 @@ func transformEpicTask(epic *Epic, task *EpicTaskState, request EpicCommand, fac
 	case "retry":
 		if epic.Status == "active" && task.ClosedReason == "" && task.Confirmation == nil && run.ID != "" &&
 			run.terminal() && !run.HasUnresolvedEffects && (run.Outcome == nil || *run.Outcome != "succeeded") && strings.TrimSpace(request.Reason) != "" {
+			if task.Chat != nil && task.Chat.Status == "ready" && !epic.hasCapacity(facts) {
+				break
+			}
 			task.RunHistory = append(task.RunHistory, task.RunID)
 			task.RunID, task.Launch, task.WaitReason = "", nil, ""
 			return task, nil
 		}
 	case "chat-unavailable":
-		if task.Chat != nil && task.Chat.Status == "ready" && task.Launch == nil &&
+		if task.Chat != nil && (task.Chat.Status == "ready" || task.Chat.Status == "waiting_capacity") && task.Launch == nil &&
 			(run.ID == "" || run.terminal()) && strings.TrimSpace(request.Reason) != "" {
 			task.Chat.Status, task.WaitReason = "unavailable", request.Reason
 			return task, nil
@@ -497,7 +525,7 @@ func transformEpicTask(epic *Epic, task *EpicTaskState, request EpicCommand, fac
 		}
 	case "close-task":
 		if task.Confirmation == nil && task.ClosedReason == "" && task.Launch == nil &&
-			(task.Chat == nil || task.Chat.Status == "ready" || task.Chat.Status == "unavailable") &&
+			(task.Chat == nil || task.Chat.Status == "ready" || task.Chat.Status == "unavailable" || task.Chat.Status == "waiting_capacity") &&
 			(run.ID == "" || run.terminal() && !run.HasUnresolvedEffects) && strings.TrimSpace(request.Reason) != "" {
 			task.ClosedReason = request.Reason
 			return task, nil

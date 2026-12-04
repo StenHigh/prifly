@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/stenhigh/prifly/internal/local"
 )
@@ -31,6 +32,89 @@ type EpicHostReply struct {
 // conversation are returned by the host protocol, while Core drives eligible
 // existing Runs through their already reviewed control and program stages.
 func (e *Engine) TickEpic(ctx context.Context, coordinator string) (EpicView, error) {
+	return e.tickEpic(ctx, coordinator, func(runs []Run, cancelling bool) error {
+		driveErrors := make([]error, len(runs))
+		var drivers sync.WaitGroup
+		for i, run := range runs {
+			drivers.Go(func() {
+				driveErrors[i] = e.driveEpicTask(ctx, coordinator, run, cancelling)
+			})
+		}
+		drivers.Wait()
+		return errors.Join(driveErrors...)
+	})
+}
+
+// WatchEpic keeps observing while individual task drivers run programs.
+// Each Run can have a driver and a cancellation request in flight.
+func (e *Engine) WatchEpic(ctx context.Context, coordinator string, observe func(context.Context) error) (view EpicView, watchErr error) {
+	var drivers sync.WaitGroup
+	type driveKey struct {
+		runID      string
+		cancelling bool
+	}
+	inFlight := map[driveKey]chan error{}
+	collect := func() error {
+		var failures []error
+		for key, result := range inFlight {
+			select {
+			case err := <-result:
+				delete(inFlight, key)
+				if err != nil {
+					failures = append(failures, err)
+				}
+			default:
+			}
+		}
+		return errors.Join(failures...)
+	}
+	// An observation failure stops polling, but only the caller can interrupt
+	// a Run the host is already driving.
+	defer func() {
+		drivers.Wait()
+		if err := collect(); err != nil {
+			watchErr = errors.Join(watchErr, err)
+		}
+	}()
+	schedule := func(runs []Run, cancelling bool) error {
+		for _, run := range runs {
+			key := driveKey{runID: run.ID, cancelling: cancelling}
+			if inFlight[key] != nil {
+				continue
+			}
+			result := make(chan error, 1)
+			inFlight[key] = result
+			drivers.Go(func() {
+				result <- e.driveEpicTask(ctx, coordinator, run, cancelling)
+			})
+		}
+		return nil
+	}
+	for {
+		if err := collect(); err != nil {
+			return EpicView{}, err
+		}
+		if observe != nil {
+			if err := observe(ctx); err != nil {
+				return EpicView{}, err
+			}
+		}
+		view, err := e.tickEpic(ctx, coordinator, schedule)
+		if err != nil && !epicControlRefused(err, "epic_read_changed") {
+			return EpicView{}, err
+		}
+		if view.Status == "succeeded" || view.Status == "failed" || view.Status == "cancelled" {
+			return view, err
+		}
+		select {
+		case <-ctx.Done():
+			return EpicView{}, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+func (e *Engine) tickEpic(ctx context.Context, coordinator string, drive func(runs []Run, cancelling bool) error) (EpicView, error) {
 	epic, snapshot, err := e.readEpic(ctx, coordinator)
 	if err != nil {
 		return EpicView{}, err
@@ -48,23 +132,15 @@ func (e *Engine) TickEpic(ctx context.Context, coordinator string) (EpicView, er
 		}
 		return e.EpicView(ctx, coordinator)
 	}
-	driveErrors := make([]error, len(epic.Plan.Tasks))
-	var drivers sync.WaitGroup
-	for i, definition := range epic.Plan.Tasks {
+	var runs []Run
+	for _, definition := range epic.Plan.Tasks {
 		run := facts[definition.ID].run
 		if run.ID == "" || run.terminal() || run.HasUnresolvedEffects {
 			continue
 		}
-		drivers.Go(func() {
-			if epic.Status == "cancelling" {
-				driveErrors[i] = e.cancelEpicRun(ctx, coordinator, run)
-				return
-			}
-			driveErrors[i] = e.driveEpicTaskIfReady(ctx, run)
-		})
+		runs = append(runs, run)
 	}
-	drivers.Wait()
-	if err := errors.Join(driveErrors...); err != nil {
+	if err := drive(runs, epic.Status == "cancelling"); err != nil {
 		return EpicView{}, err
 	}
 	// A scan is only a suggestion. The mutation checks every read Run and
@@ -92,6 +168,13 @@ func (e *Engine) TickEpic(ctx context.Context, coordinator string) (EpicView, er
 		}
 	}
 	return e.EpicView(ctx, coordinator)
+}
+
+func (e *Engine) driveEpicTask(ctx context.Context, coordinator string, run Run, cancelling bool) error {
+	if cancelling {
+		return e.cancelEpicRun(ctx, coordinator, run)
+	}
+	return e.driveEpicTaskIfReady(ctx, run)
 }
 
 func (e *Engine) driveEpicTaskIfReady(ctx context.Context, run Run) error {
@@ -198,7 +281,7 @@ func (e *Engine) resumeEpicSession(ctx context.Context, binding EpicRunBinding, 
 	if err != nil {
 		return err
 	}
-	if epic.Status != "active" || epicActiveCount(epic, facts) >= epic.Plan.Parallelism {
+	if epic.Status != "active" || !epic.hasCapacity(facts) {
 		return fault("epic_admission_closed", "the answered Run is waiting for epic admission")
 	}
 	return e.resumeTimedSession(context.WithValue(ctx, epicResumeVersionKey{}, snapshot.Version), run, version, attempt)
