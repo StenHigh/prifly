@@ -2309,7 +2309,7 @@ func TestRefusalByFormNamesTheOffendingPartAndTheAcceptedForm(t *testing.T) {
 		{"unknown command", []string{"bogus"}, []string{"bogus", "prifly help"}},
 		{"unknown run operation", []string{"run", "bogus", "run:1"}, []string{"bogus", "run requires start|fork"}},
 		{"unknown run operation without a Run ID", []string{"run", "bogus"}, []string{"bogus", "run requires start|fork"}},
-		{"unknown operation of a group that reads flags first", []string{"artifact", "bogus"}, []string{"bogus", "artifact requires import|inspect|export"}},
+		{"unknown operation of a group that reads flags first", []string{"artifact", "bogus"}, []string{"bogus", "artifact requires attachments|import|inspect|export"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var out, errout bytes.Buffer

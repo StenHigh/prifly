@@ -87,12 +87,10 @@ func TestTimedPublicContractsPreserveLegacyShapes(t *testing.T) {
 	}
 	document["$ref"] = "#/$defs/runtime_Attempt/properties/session"
 	schema, _ = json.Marshal(document)
-	digest, _ := flow.Digest(schema)
-	ref := flow.Ref{ID: "test:schema/mixed-session", Version: "1.0.0", Digest: digest}
 	for _, phase := range []string{SessionAwaiting, "waiting_decision", SessionWaitingAdmission} {
 		handoff.SchemaVersion, handoff.HostState = AssistedSessionDecisionVersion, phase
 		data, _ := json.Marshal(handoff)
-		if err := flow.ValidateSchema(flow.Registry{ref: schema}, ref, data); (err == nil) != (phase != SessionWaitingAdmission) {
+		if err := flow.ValidateEmbeddedSchema(schema, data); (err == nil) != (phase != SessionWaitingAdmission) {
 			t.Fatalf("legacy mixed phase %s: %v", phase, err)
 		}
 	}

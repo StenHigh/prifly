@@ -1,10 +1,56 @@
 # AI Factory classic workflow
 
-В пакете 2.1.0 шаги `implement`, `fix` и `commit` используют возможность
-`git_diff_artifacts`. При отчёте с вердиктом `pass` Pri-Fly снимает diff
-по коммитам из `implementation` и сохраняет его в результате шага.
-Отчёт хоста заполняет только выданные выходные слоты. Если снимок не удалось
-получить, повторите отправку отчёта после устранения причины отказа.
+Ревью и улучшение плана завершают Run штатным `rejected`, если исполнитель
+возвращает `no_work` без результата. Сохраняйте рабочую копию и готовьте
+`project continue --prepare` для повторения нужной стадии. Новые запуски
+используют общий gate `1.3.0`: owner-only требует `blocking: true`.
+[Проверки после ревью](../docs/changes/workflow-audit-fixes.md)
+
+## Git diff в принятых шагах
+
+Classic 3.5.0 сохраняет Git diff в новых Run. При принятии `pass` у `implement`, `fix` и `commit` Pri-Fly заполняет выход `diff` от `base_commit` до `head_commit` принятого `implementation`.
+Для `fix` и `commit` Pri-Fly также заполняет `step_diff`, если входной `head_commit` отличается от выходного и от `base_commit`.
+Оба сравнения доступны в выходах шага после освобождения рабочей копии. Исполнитель передаёт `implementation` с полными Git-хешами. Исторические Run используют свои закреплённые определения.
+
+## Epic pilot
+
+The optional `epic-classic` launch uses Pri-Fly 0.13.98 and Codex App.
+It asks the operator after every exhausted series of three review rounds.
+Each approval allows one more series in the original Run, up to eight series.
+The ordinary `aif-classic` launch keeps its project review settings.
+[Project setup and GitLab pilot](https://github.com/StenHigh/prifly-aif-workflows/tree/v1.60.0/examples/classic-epic).
+
+## Project task limit
+
+Use **Pri-Fly 0.13.98** and Project profile `/3`, `/4` or `/5`.
+The package declares `task_description_limit` in `compile-parameters.yaml`.
+The default is **12000 Unicode characters**. The allowed range is
+`1..9007199254740991`, Core's safe JSON integer range. Other input/document
+and host context budgets still apply independently.
+
+Create `project/compile-values.yaml` inside the installed workflow folder:
+
+```yaml
+authoring: prifly-compile-values/1
+values:
+  task_description_limit: 32000
+```
+
+This file belongs to the project. Workflow update preserves it.
+Compile, questionnaire prepare and reviewed start resolve it before task validation.
+Changing the value requires a new launch review. Existing Runs keep their definitions.
+For continue, preserve the source build and value; an incompatible build may refuse
+before creating a Run. No saved Run migration is promised.
+
+Task now uses the package-owned `aif:schema/task@1.2.0` source.
+Project-owned consumers must use `{{schema_task}}` for the exact compiled type.
+The former external `{{contract_schema_task}}` alias is removed from these packages.
+Cross-owner consumers of the frozen task1.1.0 type require an explicit compatible design.
+Classic 3.5.0 uses [shared schemas 2.0.0](../contracts/README.md) from the same checkout.
+
+[Complete setup, prepare/start, continue and opt-in example](https://github.com/StenHigh/prifly-aif-workflows/tree/v1.60.0/examples/task-description-limit).
+The 2.0.0 section below records the previous release.
+
 
 ## Unified composition 2.0.0
 
@@ -15,7 +61,7 @@ sealed Runs are never rewritten automatically. Review the migration before a
 new Run. [Complete examples and native checks](https://github.com/StenHigh/prifly-aif-workflows/blob/v1.57.0/examples/unified-composition/README.md).
 
 
-Catalog installation copies this package folder only. Obtain the exact v1.57.0
+Catalog installation copies this package folder only. Obtain the same
 source checkout separately. Run its `tools/install_composition_contracts.py`
 against the selected authority before compilation. The package installer does
 not install this dependency or copy the repository tools automatically.

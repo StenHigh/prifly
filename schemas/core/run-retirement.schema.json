@@ -1,0 +1,108 @@
+{
+  "$defs": {
+    "RunRetirementResult": {
+      "$ref": "#/$defs/runtime_RunRetirementResult"
+    },
+    "RunRetirementReview": {
+      "$ref": "#/$defs/runtime_RunRetirementReview"
+    },
+    "runtime_RunRetirementResult": {
+      "additionalProperties": false,
+      "properties": {
+        "authority_id": {
+          "type": "string"
+        },
+        "deleted_runs": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generation": {
+          "const": 1
+        },
+        "review_digest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "run-retirement-result/1"
+        }
+      },
+      "required": [
+        "authority_id",
+        "deleted_runs",
+        "generation",
+        "review_digest",
+        "schema_version"
+      ],
+      "type": "object"
+    },
+    "runtime_RunRetirementReview": {
+      "additionalProperties": false,
+      "properties": {
+        "authority_id": {
+          "type": "string"
+        },
+        "cut": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "epoch": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "generation": {
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "history_bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "protected": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "review_digest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        },
+        "runs": {
+          "additionalProperties": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "schema_version": {
+          "const": "run-retirement-review/1"
+        }
+      },
+      "required": [
+        "authority_id",
+        "cut",
+        "epoch",
+        "generation",
+        "history_bytes",
+        "protected",
+        "review_digest",
+        "root",
+        "runs",
+        "schema_version"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:prifly:run-retirement:1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-prifly-contracts": [
+    "RunRetirementReview",
+    "RunRetirementResult"
+  ]
+}

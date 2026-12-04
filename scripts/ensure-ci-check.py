@@ -64,20 +64,26 @@ def tool_tree(root):
     return digest(json.dumps(records,sort_keys=True).encode())
 
 
+def source_paths(root, tracked, *, for_commit=False):
+    names = set(tracked)
+    for flags in ([], ['--ignored']):
+        out = subprocess.check_output(['git','ls-files','-z','--others','--exclude-standard',*flags],cwd=root)
+        additions = {os.fsdecode(x) for x in out.split(b'\0') if x}
+        if for_commit and flags:
+            # Project init creates this machine profile outside the commit.
+            # Keep it in the reuse fingerprint and compare it if Git tracks it.
+            additions.discard('.prifly/local.yaml')
+        names.update(additions)
+    return {name for name in names if name in tracked or not (
+        name.startswith(OUTPUT_ROOTS) or name.startswith('.tools/') or
+        name.endswith(('.pyc','.pyo')) or '/__pycache__/' in name or name == '.DS_Store')}
+
+
 def source_snapshot(root):
     # Include dirty bytes, deletions, ignored inputs and untracked additions.
-    tracked = set(os.fsdecode(x) for x in subprocess.check_output(['git','ls-files','-z','--cached'],cwd=root).split(b'\0') if x)
-    names = set()
-    for flags in (['--cached'], ['--others','--exclude-standard'], ['--others','--ignored','--exclude-standard']):
-        out = subprocess.check_output(['git','ls-files','-z',*flags],cwd=root)
-        names.update(os.fsdecode(x) for x in out.split(b'\0') if x)
-    records = {}
-    for name in sorted(names):
-        if name.startswith(OUTPUT_ROOTS) or name.startswith('.tools/') or name.endswith(('.pyc','.pyo')) or '/__pycache__/' in name or name == '.DS_Store':
-            # A tracked file is always an input, even under an output path.
-            if name not in tracked:
-                continue
-        records[name] = file_record(root/name,root)
+    out = subprocess.check_output(['git','ls-files','-z','--cached'],cwd=root)
+    tracked = {os.fsdecode(x) for x in out.split(b'\0') if x}
+    records = {name: file_record(root/name,root) for name in sorted(source_paths(root, tracked))}
     return digest(json.dumps(records,sort_keys=True).encode())
 
 
@@ -152,12 +158,39 @@ def fingerprint(root, go, context, env, salt):
 
 
 def staged_matches(root):
-    paths = subprocess.check_output(['git','diff','--cached','--name-only','-z','--diff-filter=ACDMRT'],cwd=root).split(b'\0')
-    for raw in paths:
-        if not raw: continue
-        name=os.fsdecode(raw)
-        # git diff compares index bytes and modes, including symlinks/deletions.
-        if subprocess.run(['git','diff','--quiet','--',name],cwd=root).returncode:
+    # Intent-to-add entries are visible to ls-files but absent from the commit.
+    if subprocess.check_output(['git','diff','--name-only','--diff-filter=A','-z'],cwd=root):
+        return False
+    index = {}
+    records = subprocess.check_output(['git','ls-files','--stage','-z'],cwd=root)
+    for record in records.split(b'\0'):
+        if not record: continue
+        meta, name = record.split(b'\t',1)
+        mode, oid, stage = meta.split()
+        if stage != b'0': return False
+        index[os.fsdecode(name)] = (mode,oid)
+    if set(index) != source_paths(root,index,for_commit=True):
+        return False
+    algorithm = run(root,'git','rev-parse','--show-object-format')
+    for name,(mode,oid) in index.items():
+        # Compare bytes without Git filters or flags such as assume-unchanged.
+        path = root/name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return False
+        if stat.S_ISLNK(info.st_mode):
+            if mode != b'120000': return False
+            content = os.fsencode(os.readlink(path))
+        elif stat.S_ISREG(info.st_mode):
+            actual_mode = b'100755' if info.st_mode & stat.S_IXUSR else b'100644'
+            if mode != actual_mode: return False
+            content = path.read_bytes()
+        else:
+            return False
+        blob = hashlib.new(algorithm, f'blob {len(content)}\0'.encode())
+        blob.update(content)
+        if blob.hexdigest().encode() != oid:
             return False
     return True
 
@@ -195,18 +228,42 @@ def execute(root, go, target, log, env):
             p.stdout.close()
 
 
-def ensure(root, go, context, force=False, for_commit=False, env=None):
+def check_affected_commit(root, go, env, receipt):
+    head = run(root, "git", "rev-parse", "HEAD")
+    before = source_snapshot(root)
+    command = [sys.executable, "-B", "test/e2e/go_test_environment.py", sys.executable, "-B",
+               "scripts/test-changed.py", "--staged", "--verify", "--go", go]
+    try:
+        status = subprocess.run(command, cwd=root, env=env).returncode
+        if not status:
+            stable = (staged_matches(root) and before == source_snapshot(root)
+                      and head == run(root, "git", "rev-parse", "HEAD"))
+            if not stable:
+                print("check-commit: inputs changed during verification", file=sys.stderr)
+                status = 2
+        if status:
+            receipt.unlink(missing_ok=True)
+        return status
+    except BaseException:
+        receipt.unlink(missing_ok=True)
+        raise
+
+
+def ensure(root, go, context, force=False, for_commit=False, env=None, *, affected=False):
     root=Path(root).resolve();env=dict(os.environ if env is None else env)
     for control in ('CHECK_CONTEXT','CHECK_FORCE','CHECK_FOR_COMMIT'):env.pop(control,None)
     env.update(GOCACHE=str(root/'.cache/go-build'),GOMODCACHE=str(root/'.cache/go-mod'),GOTOOLCHAIN='local',GOTELEMETRY='off')
     cache=root/'.cache/verification';cache.mkdir(parents=True,exist_ok=True)
     with (cache/'lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        receipt=cache/'success.json'
+        if for_commit and not staged_matches(root):
+            print('ci-check: Git index differs from working source inputs',file=sys.stderr);return 2
+        if affected:
+            return check_affected_commit(root, go, env, receipt)
         saltfile=cache/'salt'
         if not saltfile.exists():saltfile.write_bytes(os.urandom(32));saltfile.chmod(0o600)
-        salt=saltfile.read_bytes();receipt=cache/'success.json'
-        if for_commit and not staged_matches(root):
-            print('ci-check: staged bytes differ from tested working bytes',file=sys.stderr);return 2
+        salt=saltfile.read_bytes()
         reason='no applicable evidence';key=None
         try:key=fingerprint(root,go,context,env,salt)
         except (OSError,ValueError,subprocess.SubprocessError) as err:reason='execute-only: '+str(err)
@@ -222,7 +279,8 @@ def ensure(root, go, context, force=False, for_commit=False, env=None):
             if not status:
                 subprocess.check_call([str(Path(go).resolve()),'mod','verify'],cwd=root,env=env)
             after=fingerprint(root,go,context,env,salt) if key else None
-            stable=before_source==source_snapshot(root) and (key is None or key==after)
+            stable=(before_source==source_snapshot(root) and (key is None or key==after)
+                    and (not for_commit or staged_matches(root)))
             if status or not stable:
                 if not status:print('ci-check: inputs changed during check; no reusable evidence',file=sys.stderr)
                 return status or 2
@@ -246,8 +304,12 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--go',required=True);p.add_argument('--context',default=os.environ.get('CHECK_CONTEXT',''))
     p.add_argument('--force',action='store_true');p.add_argument('--for-commit',action='store_true')
-    a=p.parse_args();root=Path(run(Path.cwd(),'git','rev-parse','--show-toplevel'))
-    return ensure(root,a.go,a.context,a.force,a.for_commit)
+    p.add_argument('--affected', action='store_true', help='check affected staged inputs without recording full evidence')
+    a=p.parse_args()
+    if a.affected and (not a.for_commit or a.force):
+        p.error('--affected requires --for-commit and cannot be combined with --force')
+    root=Path(run(Path.cwd(),'git','rev-parse','--show-toplevel'))
+    return ensure(root,a.go,a.context,a.force,a.for_commit,affected=a.affected)
 
 
 if __name__=='__main__':

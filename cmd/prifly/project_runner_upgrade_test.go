@@ -57,9 +57,9 @@ func TestProjectRunnerUpdateReplacesEveryReleasedRunner(t *testing.T) {
 func TestProjectRunnerTextIsPinned(t *testing.T) {
 	t.Parallel()
 	pinned := map[string]string{
-		"codex-cli":   "sha256:8b41697a12e26ab9c39e38296f834614ecccffa39c09da0e01a6cdafc5ad9a4a",
-		"codex-app":   "sha256:9672d71bcd812d99204d5be1ba182e0d8d31c01d5d8d1146067900060ce6c9b7",
-		"claude-code": "sha256:a1fc77989fb2b9630da894461decb992e8026ebbc501e505291c1b4c5c5200f2",
+		"codex-cli":   "sha256:74bd07e16db60e7e7b8648efcbe2caf06dfd49c901091e997681a7375ac061fa",
+		"codex-app":   "sha256:8cd5299a27fbd107eb11ac7bcb63b5bbd0ffc45bde3e4b23592879070008e2b6",
+		"claude-code": "sha256:ea5c3ee33f98bbad623b1c8f84c9d5dc61d3a45872439b9c98e9f4261fb49353",
 	}
 	for _, host := range projectHosts {
 		sum := sha256.Sum256([]byte(projectRunnerSkill(host)))
@@ -109,6 +109,10 @@ func TestProjectFrozenRunnerTextIsPinned(t *testing.T) {
 			"sha256:8893834b96d1c734e7ac189d2530a5fbb17cdc772d1cd3b7e98dff02232efbbe",
 			"sha256:b942c81525e653b2a7b85f42c34ec039e92e651a7a673f8d622a1dabb306cb40",
 			"sha256:0afdfb48ffb9e231f1c4aacfb53a632489d2697542e5318bbabef30c0892e462",
+			"sha256:8b41697a12e26ab9c39e38296f834614ecccffa39c09da0e01a6cdafc5ad9a4a",
+			"sha256:5826a7e293cd060c587bba32caf236ae0f8e3fc1ad1e36bdee546e8142ba59fc",
+			"sha256:1e70f903878c33035f0596019ce615f87f5a2853f440d40eeeaea6b03638a50a",
+			"sha256:07a0b9668d28bb063ff9813b464595860e9676d702337c5f2b7ba61dc616f9a3",
 		},
 		"codex-app": {
 			"sha256:0fecbf3f6b3b67b2347896025b6f0e28f64d7cf6002b5151790bcb8352623376",
@@ -143,6 +147,10 @@ func TestProjectFrozenRunnerTextIsPinned(t *testing.T) {
 			"sha256:caa8e9b64ce05b2033de31a59adcf6e114519dc2b8571145764f08e10b063614",
 			"sha256:fabafe11d5f47ecdc105f0a2139cbc4c2a7ae704f69e442bdcee89eae538b6e7",
 			"sha256:4c6ea6c8d7482f615b9cf7b5a21adb0406298b92d2cd95193beeb21cebc86cd6",
+			"sha256:9672d71bcd812d99204d5be1ba182e0d8d31c01d5d8d1146067900060ce6c9b7",
+			"sha256:d37203aefd0b6e49e1aef186d62ec982ba9242accd0710348a2260890a4f871c",
+			"sha256:611611b4c2a0dbbeebc3d955e4e1e8fa1210d117d0f3cf88427d986597ce74d7",
+			"sha256:8bb1717b39a367aaa49b151e2ba07c2ff011dab969c5a2b226f25672011ffd54",
 		},
 		"claude-code": {
 			"sha256:416af8429794e5adef4b7180427c3b74b517404b44f36be226f752aa0f61196d",
@@ -177,6 +185,10 @@ func TestProjectFrozenRunnerTextIsPinned(t *testing.T) {
 			"sha256:bc09b8871a8f6dce192ff083361c85d6ec7dcd12854a36ae2c37ea538e94d115",
 			"sha256:6c3ed9ed2f3c0fb90096a1794ace5d919d3d37edfda195dd9f45ef3af840edda",
 			"sha256:a4cd849229d04be1d98c3bf121f970e2065c0de1a7821f9318846afea5af25f5",
+			"sha256:a1fc77989fb2b9630da894461decb992e8026ebbc501e505291c1b4c5c5200f2",
+			"sha256:e8424590b6eab877690bf6a1ac5066b30cbf54e054f66d0b511d9fb17df9088c",
+			"sha256:3067d0e898d7e6a1b13da1a8fc09e50354e461f0a2eb90672c37aaca6affd12c",
+			"sha256:06c46faeee7ac7013ec148d5a7d4da3995ddb535c21ab26fa430b9b6341d5c2c",
 		},
 	}
 	for _, host := range projectHosts {
@@ -202,10 +214,39 @@ func TestProjectCurrentRunnerIsWorkflowNeutral(t *testing.T) {
 					t.Errorf("generic host adds %q", absent)
 				}
 			}
-			for _, required := range []string{"--host " + host.ID, "permitted_effects", "review_digest", "--expected-launch-digest DIGEST", "--expected-decision-catalog-digest DIGEST", "pending_request_digest", "--yield-execution", "answered_questions", "question_report: required", "take_command", "model_profile", "references/manual/index.md", "project runners", "update --check"} {
+			for _, required := range []string{
+				"--host " + host.ID,
+				"permitted_effects",
+				"review_digest",
+				"--expected-launch-digest DIGEST",
+				"--expected-decision-catalog-digest DIGEST",
+				"pending_request_digest",
+				"--yield-execution",
+				"answered_questions",
+				"question_report: required",
+				"take_command",
+				"model_profile",
+				"references/manual/index.md",
+				"project runners",
+				"update --check",
+				"references/manual/epics.md#epic-task-launch",
+				"project epic show --repository DIR --run COORDINATOR --json",
+				"state.run_id",
+				"To host an existing Run outside an epic handoff",
+				"definition.launches",
+				"--epic-run COORDINATOR --epic-task TASK --epic-chat CHAT",
+				"--command-id",
+				"epic_answer_source_required",
+				"references/manual/epics.md#epic-task-answer",
+			} {
 				if !strings.Contains(skill, required) {
 					t.Errorf("host protocol lost %q", required)
 				}
+			}
+			route := strings.Index(skill, "## Choose the Run")
+			update := strings.Index(skill, "## 1. Before a new Run")
+			if route < 0 || update <= route {
+				t.Fatal("the Run route must precede the new Run update sequence")
 			}
 			prepare := strings.Index(skill, "Prepare with project questionnaire --prepare")
 			show := strings.Index(skill, "Show the returned launch summary")

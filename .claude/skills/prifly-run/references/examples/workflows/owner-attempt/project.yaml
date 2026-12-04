@@ -1,0 +1,10 @@
+schema_version: prifly-project-profile/3
+hosts: {codex-cli: .codex/skills}
+packages:
+  owner-attempt: {source: .prifly/workflows/owner-attempt}
+launches:
+  owner-attempt:
+    kind: workflow
+    title: Review exactly one candidate with owner consent
+    description: Demonstrate the owner decision and its pinned review target.
+    workflow: .prifly/workflows/owner-attempt/workflow.yaml

@@ -11,6 +11,7 @@ import (
 // lowered to an ordinary WorkflowRevision before validation, pinning or run
 // admission; runtime never interprets authoring shortcuts.
 const WorkflowAuthoringVersion = "prifly-workflow/1"
+const WorkflowOwnerAuthoringVersion = "prifly-workflow/2"
 
 // StepAuthoringVersion identifies the concise YAML source form for a
 // StepDefinition v2. It is lowered before schema validation and sealing.
@@ -83,7 +84,7 @@ func workflowValue(data []byte, format string) (any, bool, error) {
 	if format != "yaml" && format != "yml" {
 		return nil, false, problem("unsupported_authoring", "/authoring", "concise workflow authoring is available only in YAML")
 	}
-	if marker != WorkflowAuthoringVersion {
+	if marker != WorkflowAuthoringVersion && marker != WorkflowOwnerAuthoringVersion {
 		return nil, false, problem("unsupported_authoring", "/authoring", "workflow authoring version is not supported")
 	}
 	lowered, err := lowerWorkflowAuthoring(object)
@@ -127,8 +128,19 @@ func lowerWorkflowAuthoring(source map[string]any) (map[string]any, error) {
 	if _, exists := limits["max_child_depth"]; !exists {
 		limits["max_child_depth"] = json.Number("0")
 	}
-	version, _ := source["schema_version"].(string)
-	if version == "" {
+	for id, raw := range stages {
+		if raw.(map[string]any)["kind"] == OwnerAttemptStage && source["authoring"] != WorkflowOwnerAuthoringVersion {
+			return nil, problem("unsupported_authoring", "/stages/"+escapePointer(id), "owner_attempt requires "+WorkflowOwnerAuthoringVersion)
+		}
+	}
+	version := ""
+	if raw, declared := source["schema_version"]; declared {
+		var ok bool
+		version, ok = raw.(string)
+		if !ok || version == "" {
+			return nil, problem("schema_invalid", "/schema_version", "schema_version must be a non-empty string")
+		}
+	} else {
 		version = authorSchemaVersion(source, inputs, stages)
 	}
 	title, _ := source["title"].(string)
@@ -609,7 +621,7 @@ func authorStages(value any, refs map[string]any) (map[string]any, error) {
 			if _, exists := stage["output_bindings"]; !exists {
 				stage["output_bindings"] = map[string]any{}
 			}
-		case "repeat":
+		case "repeat", OwnerAttemptStage:
 			for _, field := range []string{"initial_bindings", "next_bindings"} {
 				if _, exists := stage[field]; !exists {
 					stage[field] = map[string]any{}
@@ -844,6 +856,21 @@ func authorOperand(value any, path string) (any, error) {
 }
 
 func authorFieldRef(expression, path string) (map[string]any, error) {
+	if qualified, ok := strings.CutPrefix(expression, "$decisions."); ok {
+		name, pointer, fragment := strings.Cut(qualified, "#")
+		index := strings.LastIndexByte(name, '.')
+		if index <= 0 || index == len(name)-1 {
+			return nil, problem("invalid_predicate", path, "decision source must be $decisions.STAGE.ID")
+		}
+		ref := map[string]any{"from": RecordedDecisionSource, "stage_id": name[:index], "port": name[index+1:]}
+		if fragment {
+			if _, err := pointerParts(pointer); err != nil {
+				return nil, problem("invalid_pointer", path, err.Error())
+			}
+			ref["pointer"] = pointer
+		}
+		return ref, nil
+	}
 	ref, err := authorSource(expression, nil, path)
 	if err != nil {
 		return nil, err
@@ -854,14 +881,58 @@ func authorFieldRef(expression, path string) (map[string]any, error) {
 	return ref, nil
 }
 
+// Only normalized AST positions participate in version selection.
+func authoredDecisionPredicate(value any) bool {
+	predicate, _ := value.(map[string]any)
+	field := func(value any) bool {
+		ref, _ := value.(map[string]any)
+		return ref["from"] == RecordedDecisionSource
+	}
+	if field(predicate["ref"]) {
+		return true
+	}
+	for _, side := range []string{"left", "right"} {
+		operand, _ := predicate[side].(map[string]any)
+		if operand["kind"] == "field" && field(operand["ref"]) {
+			return true
+		}
+	}
+	children, _ := predicate["args"].([]any)
+	return slices.ContainsFunc(children, authoredDecisionPredicate)
+}
+
+// AuthoringUsesOwnerAttempt selects the authoring marker before package lowering.
+func AuthoringUsesOwnerAttempt(stages map[string]any) bool {
+	for _, raw := range stages {
+		if stage, _ := raw.(map[string]any); stage["kind"] == OwnerAttemptStage {
+			return true
+		}
+	}
+	return false
+}
+
 func authorSchemaVersion(source, inputs, stages map[string]any) string {
+	if AuthoringUsesOwnerAttempt(stages) {
+		return WorkflowRevisionOwnerAttemptVersion
+	}
 	// Deriving the lowest contract that can express the source keeps concise
 	// YAML and hand-written JSON sealing to the same bytes. Naming a verdict
 	// impossible is the one thing only v4 can express, so it alone raises the
 	// version, and with it the completeness the contract requires.
-	//
-	// Resuming a workflow's own Runs is only v8's, and v8 carries everything
-	// v7 does, so it is asked first of all.
+
+	for _, raw := range stages {
+		stage, _ := raw.(map[string]any)
+		if stage["kind"] != "choice" {
+			continue
+		}
+		branches, _ := stage["branches"].([]any)
+		for _, rawBranch := range branches {
+			branch, _ := rawBranch.(map[string]any)
+			if authoredDecisionPredicate(branch["predicate"]) {
+				return WorkflowRevisionDecisionVersion
+			}
+		}
+	}
 	if _, declared := source["resumable"]; declared {
 		return WorkflowRevisionResumeVersion
 	}
@@ -878,25 +949,27 @@ func authorSchemaVersion(source, inputs, stages map[string]any) string {
 			return WorkflowRevisionContinuationVersion
 		}
 	}
+	version := ""
 	for _, raw := range stages {
 		stage := cloneObject(raw)
-		if stage == nil {
+		if stage == nil || stage["kind"] != "step" {
 			continue
 		}
-		// A retry budget is the one thing only v5 can express, and v5 carries
-		// the completeness v4 requires, so it answers for both.
+		routes, _ := stage["on"].(map[string]any)
+		impossible, _ := stage["impossible_verdicts"].([]any)
+		// Revision 6 is the first one that carries blocked. It includes the
+		// retry budget of revision 5 and completeness of revision 4.
+		if _, routed := routes["blocked"]; routed || slices.Contains(impossible, any("blocked")) {
+			return WorkflowRevisionBlockedVersion
+		}
 		if _, declared := stage["technical_retries"]; declared {
-			return WorkflowRevisionRetryVersion
+			version = WorkflowRevisionRetryVersion
+		} else if _, declared := stage["impossible_verdicts"]; declared && version == "" {
+			version = WorkflowRevisionVerdictVersion
 		}
 	}
-	for _, raw := range stages {
-		stage := cloneObject(raw)
-		if stage == nil {
-			continue
-		}
-		if _, declared := stage["impossible_verdicts"]; declared {
-			return WorkflowRevisionVerdictVersion
-		}
+	if version != "" {
+		return version
 	}
 	configured := false
 	for _, raw := range inputs {

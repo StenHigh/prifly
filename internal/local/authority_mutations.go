@@ -20,15 +20,15 @@ type authorityWrite struct {
 	data    json.RawMessage
 }
 
-func validateAuthorityMutations(command Command) error {
+func validateAuthorityMutations(mutations []AuthorityMutation, primaryKey string) error {
 	seen := map[string]bool{StorageBudgetKey: true}
-	if command.Control != nil {
-		seen[command.Control.Key] = true
+	if primaryKey != "" {
+		seen[primaryKey] = true
 	}
-	if len(command.AuthorityMutations) > 8 {
+	if len(mutations) > 8 {
 		return errors.New("too many authority mutations")
 	}
-	for _, mutation := range command.AuthorityMutations {
+	for _, mutation := range mutations {
 		if !validAuthorityKey(mutation.Key) || seen[mutation.Key] || mutation.Transform == nil {
 			return errors.New("invalid or duplicate authority mutation")
 		}
@@ -37,13 +37,15 @@ func validateAuthorityMutations(command Command) error {
 	return nil
 }
 
-func prepareAuthorityWrites(ctx context.Context, conn *sql.Conn, mutations []AuthorityMutation) ([]authorityWrite, error) {
+func prepareAuthorityWrites(ctx context.Context, conn *sql.Conn, mutations []AuthorityMutation, nextRunVersion, nextEventSeq int64) ([]authorityWrite, error) {
 	writes := make([]authorityWrite, 0, len(mutations))
 	for _, mutation := range mutations {
 		snapshot, err := loadAuthoritySnapshot(ctx, conn, mutation.Key)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
+		snapshot.NextRunVersion = nextRunVersion
+		snapshot.NextEventSeq = nextEventSeq
 		data, err := applyControlMutation(mutation.Transform, snapshot)
 		if err != nil {
 			return nil, err

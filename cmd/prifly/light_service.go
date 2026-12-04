@@ -196,7 +196,7 @@ func (s *lightService) current() *lightGeneration {
 }
 
 // Every HTTP read checks current owner/access, even for a retained generation.
-func (s *lightService) sourceAccess(ctx context.Context, source prifly.LightSourceInfo) error {
+func (s *lightService) sourceAccess(ctx context.Context, source prifly.LightSourceInfo, runID string) error {
 	s.catalog.mu.RLock()
 	record, ok := s.catalog.sources[source.Source]
 	s.catalog.mu.RUnlock()
@@ -211,7 +211,22 @@ func (s *lightService) sourceAccess(ctx context.Context, source prifly.LightSour
 	if e.Installation.ID != source.AuthorityID {
 		return fmt.Errorf("source identity changed")
 	}
-	return e.MonitorAccess(ctx)
+	if err := e.MonitorAccess(ctx); err != nil {
+		return err
+	}
+	if runID != "" {
+		if err := e.Store.CheckRunRetired(ctx, runID); err != nil {
+			return err
+		}
+	}
+	stale, err := e.Store.RetirementSince(ctx, source.Cut)
+	if err != nil {
+		return err
+	}
+	if stale {
+		return &prifly.Fault{Code: "light_page_expired", Message: "Run history was retired after this page was indexed"}
+	}
+	return nil
 }
 func lightQueryKey(q url.Values) string {
 	copy := url.Values{}
@@ -295,7 +310,7 @@ func (s *lightService) board(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		info := src.Info
-		if err := s.sourceAccess(r.Context(), info); err != nil {
+		if err := s.sourceAccess(r.Context(), info, ""); err != nil {
 			message := err.Error()
 			info.Error = &message
 			info.Freshness = "unavailable"

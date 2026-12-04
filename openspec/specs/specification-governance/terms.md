@@ -331,7 +331,7 @@ intent identity конкретного Run. Продолжения сохран�
 <a id="epic-task"></a>
 ### Epic task — Задача эпика
 
-Узел графа с устойчивым ID. У задачи одновременно может быть один текущий чат и один текущий Run. Новый Run после явного повтора оставляет прежнюю связь в истории.
+Узел графа с устойчивым ID. У задачи одновременно может быть один текущий чат и один текущий Run. Явный повтор и привязка успешного связанного Run сохраняют прежнюю связь в истории.
 
 <a id="epic-host"></a>
 ### Epic host — Хост эпика
@@ -567,19 +567,24 @@ local-owner profile описывает происхождение ответа, 
 <a id="decision-request"></a>
 ### DecisionRequest / DecisionAnswer — Запрос и ответ runtime-решения
 
-**DecisionRequest** — versioned сообщение совместимого executor о ровно одном
-объявленном runtime-выборе текущей Attempt; оно несёт Run/Attempt identity,
-definition и request digest, поэтому не является произвольным native chat
-question. **DecisionAnswer** — typed ответ на этот exact pending request с
-ожидаемой generation Run. Просроченный, конфликтный или неизвестный ответ не
-передаётся другому step и не делает successor ready. Ни один из этих DTO не
-является Approval, Grant, ActionIntent либо DecisionArtifact.
+**DecisionRequest** закрепляет один объявленный runtime-выбор в конкретном Run.
+В версиях `/1` и `/2` executor отправляет запрос текущей Attempt. В версии `/3` запрос создаёт authority для управляющей стадии.
+Поле `owner_target` связывает активацию стадии, действие, принятую цель и отчёт.
+**DecisionAnswer** содержит значение, digest ожидающего запроса и ожидаемую версию Run.
+Authority отклоняет ответ с устаревшей версией или digest. Решение не выдаёт Approval, Grant или ActionIntent.
 
 Для `assisted-session/6` Request `/2` содержит обязательный
 `yield_execution: true`: host прекращает работу по прежней delivery. Только
 принятое объявленное ожидание приостанавливает расход рабочего остатка.
 Ответ не выдаёт слот и не продлевает права: до повторного допуска состояние
 остаётся `waiting_admission`. Legacy Request `/1` сохраняет прежний смысл.
+
+<a id="monitor-answer-delivery"></a>
+### MonitorAnswerDelivery — Ожидающий доставки ответ монитора
+
+Запись authority для одного запроса и версии Run задачи эпика.
+Она содержит `DecisionAnswer`, идентификатор привязанного чата и разрешённых участников.
+Хост повторно проверяет запрос перед отправкой. Core принимает решение после проверки сообщения из чата.
 
 <a id="decision-record"></a>
 ### DecisionRecord — Запись журнала решений
@@ -589,6 +594,8 @@ question. **DecisionAnswer** — typed ответ на этот exact pending re
 Журнал объясняет происхождение выбора в Run report; automatic recommendation
 никогда не выдаётся за ответ человека. Запись не разрешает внешний effect и не
 заменяет ActionIntent или Approval.
+
+В версии `decision-record/3` поле `request_digest` связывает ответ с конкретным вопросом управляющей стадии. При допуске Core сохраняет идентификатор единственной разрешённой Attempt в `authorized_attempt_id`.
 
 Record `/2` дополнительно сохраняет `cancelled` или `expired` без значения
 ответа, с `closure_reason`. Эта edition относится только к runtime-решению
@@ -828,6 +835,8 @@ F1 допускает целый порт. В `core-workflow/1` JSON Pointer в�
 
 P2-04 дополнительно разрешает `iteration_output` только в until своего Repeat: источник — конкретная последняя completed body invocation, не произвольный предыдущий artifact. Parent stage_output здесь ограничен pre-entry facts. Это не расширяет Choice live источниками и не меняет прежнюю choice schema.
 
+В Choice ревизии 9 источник `runtime_decision` читает DecisionRecord текущего Run. Поле `stage_id` задаёт шаг в этой WorkflowInvocation, а `port` задаёт ID решения в закреплённом DecisionCatalog. Choice выбирает последнюю запись принятой Attempt этого шага. ChoiceDecision версии 2 сохраняет идентичность источника и digest записи.
+
 <a id="operand"></a>
 ### Operand — Операнд условия
 
@@ -869,6 +878,10 @@ ArtifactRef их raw bytes. Он переносит нативный докум�
 ссылке на artifact filesystem-права. Fast/Full документ имеет один file entry;
 Ultra bundle — `index.md` и его direct phase files. Path сам по себе не является
 ArtifactRef и не заменяет проверку provenance или bytes.
+
+### Вложение артефакта Run
+
+Связь точной ревизии родительского артефакта с материалом внутри одного Run. У сохранённого файла или документа с внешним адресом есть собственная ArtifactRef. При недоступном материале связь хранит причину пропуска. Явная связь указывает попытку агента. Массив `attach` входит в отдельный контракт чтения `artifact-attachments/1`. Он не изменяет байты родителя и не добавляет порт шага.
 
 <a id="artifact-ref"></a>
 ### Git diff — Сохранённое сравнение коммитов
@@ -1562,6 +1575,8 @@ ChoiceDecision не является предметным DecisionArtifact worke
 <a id="recovery"></a>
 ### Recovery / Replay — Восстановление / воспроизведение сохранённой истории
 
+Choice ревизии 9 записывает `choice-decision/2`. Для источника `runtime_decision` объект `decision` внутри ChoiceInput содержит digest каталога и определения. При наличии принятой Attempt он указывает её ID. При наличии записи он также содержит её статус, номер от единицы и digest канонических байтов DecisionRecord. Источники артефактов сохраняют `source_ref`.
+
 **Recovery** восстанавливает допустимое состояние работы после сбоя, сохраняя невыясненные исходы и текущие ограничения. **Replay** в Pri-Fly читает и проверяет принятые факты/проекции для восстановления состояния; не запускает worker заново и не повторяет внешние действия. Утрата необходимых bytes или неподдерживаемая версия reader остаётся явным ограничением, а не поводом придумать недостающее состояние.
 
 В `core-workflow/1` известный технический отказ может потребляться объявленным `on_error`. Событие `stage.error_handled` сохраняет activation, Attempt при её наличии, код отказа и выбранную следующую стадию. Неудачный StepInstance остаётся failed; preparation failure до допуска не создаёт фиктивную Attempt. Cancellation и uncertain не являются обычными ошибками обработчика. Принятый verdict без `on.<verdict>` остаётся принятым результатом, но завершает Run с ошибкой маршрутизации; `on_error` не подменяет отсутствующий verdict handler.
@@ -1946,10 +1961,16 @@ P2-04 вводит state/read/next/preview v3 для нового Run, если 
 | [DecisionSheet](#decision-sheet) | `internal/runtime/sessions.go` | `runtime.SessionTask.DecisionSheet` | `decision_sheet` |
 | [DecisionRequest](#decision-request) | `internal/runtime/decisions.go` | `runtime.DecisionRequest` | — |
 | [DecisionAnswer](#decision-request) | `internal/runtime/decisions.go` | `runtime.DecisionAnswer` | — |
+| [MonitorAnswerDelivery](#monitor-answer-delivery) | `internal/runtime/monitor_answers.go` | `runtime.MonitorAnswerDelivery` | — |
+| [MonitorAnswerDelivery](#monitor-answer-delivery) | `internal/runtime/monitor_answers.go` | `runtime.MonitorAnswerDelivery.Decision` | `decision` |
+| [MonitorAnswerDelivery](#monitor-answer-delivery) | `internal/runtime/monitor_answers.go` | `runtime.MonitorAnswerDelivery.ChatID` | `chat_id` |
+| [MonitorAnswerDelivery](#monitor-answer-delivery) | `internal/runtime/monitor_answers.go` | `runtime.MonitorAnswerDelivery.Answerers` | `answerers` |
 | [DecisionRequest](#decision-request) | `internal/runtime/model.go` | `runtime.Run.PendingDecision` | `pending_decision` |
 | [DecisionRequest](#decision-request) | `internal/runtime/sessions.go` | `runtime.SessionSubmission.DecisionRequest` | `decision_request` |
 | [DecisionRecord](#decision-record) | `internal/runtime/decisions.go` | `runtime.DecisionRecord` | — |
 | [DecisionRecord](#decision-record) | `internal/runtime/model.go` | `runtime.Run.DecisionLedger` | `decision_ledger` |
+| [DecisionRequest](#decision-request) | `internal/runtime/decisions.go` | `runtime.DecisionRequest.OwnerTarget` | `owner_target` |
+| [DecisionRecord](#decision-record) | `internal/runtime/decisions.go` | `runtime.DecisionRecord.AuthorizedAttemptID` | `authorized_attempt_id` |
 | [ActionIntent](#action-intent) | `internal/runtime/actions.go` | `runtime.ActionIntent` | — |
 | [ActionAdmission](#action-admission) | `internal/runtime/actions.go` | `runtime.ActionAdmission` | — |
 | [ActionDelivery](#action-delivery) | `internal/runtime/actions.go` | `runtime.ActionDelivery` | — |
@@ -2092,6 +2113,13 @@ P2-04 вводит state/read/next/preview v3 для нового Run, если 
 <!-- glossary-bindings:end -->
 
 Имена в колонках Go/JSON — совместимые текущие соответствия, не список обязательных переименований. Например, `runtime.Result` не нужно срочно заменять новым wire-полем `step_result`. При целевом переименовании меняются все затронутые ссылки и тесты; сохранённые контракты учитываются отдельно.
+
+<a id="run-storage-generation"></a>
+## Поколение хранения Run (Run storage generation)
+
+Граница поддержки сохранённых Run одной authority в foundation и core. Поколение 0 охватывает Run, существующие при явном переходе.
+Authority создаёт последующие Run в поколении 1. RunVersion считает изменения одного Run. Версия состояния описывает его формат.
+Снятый Run сохраняет свой идентификатор для диагностики и защиты от повторного создания.
 
 <a id="maintenance"></a>
 ## Как менять словарь и предотвращать расхождения

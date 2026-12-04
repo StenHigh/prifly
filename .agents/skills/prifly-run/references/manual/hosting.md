@@ -2,6 +2,8 @@
 
 # Исполнение Run и отчёт хоста
 
+Для задачи эпика возьмите Run из [состояния задачи](epics.md#epic-task-launch). Если задача ждёт ресурс, проверьте [хост эпика](epics.md#epic-recovery).
+
 ## Следуйте текущему действию
 
 ```sh
@@ -33,6 +35,8 @@ run next -> control/program -> run drive -> run next
 "$PRIFLY_BIN" --project "$authority_root" session task --run "$RUN" --all --json
 "$PRIFLY_BIN" --project "$authority_root" session take --run "$RUN" --attempt "$ATTEMPT" --json
 ```
+
+Хост может передать своё имя через `session take --host HOST`. Первое подтверждение сохраняет это имя в истории. Проектные инструкции для Codex App, Codex CLI и Claude Code передают имя соответствующего хоста.
 
 `--all` перечисляет все outstanding tasks. Каждое задание записывается также в его `workspace/task.json`.
 Берите exact `attempt_id`, `envelope_digest`, `step_instance_id`, `repository_workspace` и `permitted_effects` из задания.
@@ -149,3 +153,7 @@ Result channel (fd 3) и progress channel (fd 4) имеют разные кон�
 `session disconnect` фиксирует разрыв host; он не подтверждает отсутствия внешних эффектов.
 
 См. также [рабочее дерево](workspace.md), [решения](decisions.md), [вывод и прогресс](observability.md).
+
+## Чат запуска
+
+При создании обычного Run хост может передать адрес беседы в переменной окружения `PRIFLY_CHAT_URL`. Используйте адрес HTTPS без учётных данных или `codex://threads/THREAD_ID`. При запуске через `project start` с хостом `codex-app` или `codex-cli` Pri-Fly также распознаёт `CODEX_THREAD_ID`. Явная ссылка имеет приоритет. Для общей команды передайте адрес, который открывается у её участников. Pri-Fly сохраняет адрес в необязательном поле `chat_url` события `run.created` версии 1.

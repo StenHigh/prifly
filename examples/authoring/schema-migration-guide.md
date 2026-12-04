@@ -57,7 +57,7 @@ Binding сохраняет provenance допуска только этого н�
 
 Это настройка локальной authority, не поле YAML workflow и не новое trust decision.
 Требуются `project_launch_schema_migration`, Project profile `/3+`, Choice `/1` и Project summary/start `/10`.
-Поддержка находится в development после Core `0.13.90`. Операторский путь: [inspect/set/clear](../operations/schema-migration.md#saved-launch-choice).
+Минимальная версия Core для сохранённого выбора — `0.13.91`. Операторский путь: [inspect/set/clear](../operations/schema-migration.md#saved-launch-choice).
 
 Пример полей записи `LaunchSchemaMigrationStateV1` (точные refs и digest берутся из inspect, не составляются вручную):
 

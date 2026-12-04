@@ -75,10 +75,7 @@ func (e *Engine) AnswerEpic(ctx context.Context, answer EpicAnswer) (local.Apply
 		if err != nil {
 			return err
 		}
-		task := current.Tasks[answer.TaskID]
-		if task == nil || task.RunID != answer.Decision.RunID || task.Chat == nil ||
-			task.Chat.ID != answer.ChatID || task.Chat.Status != "ready" ||
-			(current.Status != "active" && current.Status != "paused") {
+		if !current.acceptsAnswerFrom(answer.TaskID, answer.Decision.RunID, answer.ChatID) {
 			return local.Reject("epic_answer_conflict", "epic changed before the message was recorded")
 		}
 		return nil
@@ -90,4 +87,10 @@ func (e *Engine) AnswerEpic(ctx context.Context, answer EpicAnswer) (local.Apply
 		return record, nil
 	}}}
 	return e.answerDecision(ctx, answer.Decision, commandID, answer, guards, writes)
+}
+
+func (epic *Epic) acceptsAnswerFrom(taskID, runID, chatID string) bool {
+	task := epic.Tasks[taskID]
+	return (epic.Status == "active" || epic.Status == "paused") && task != nil && task.RunID == runID &&
+		task.Chat != nil && task.Chat.Status == "ready" && task.Chat.ID == chatID
 }

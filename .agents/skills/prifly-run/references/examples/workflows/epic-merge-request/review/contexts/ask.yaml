@@ -1,0 +1,7 @@
+id: example:context/epic-review-answer
+version: 1.0.0
+media_type: text/markdown; charset=utf-8
+text: |
+  Request the declared continue_review decision.
+  On yes, write a report from the latest revision.
+  On no, return fail without a report.

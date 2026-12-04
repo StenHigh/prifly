@@ -97,3 +97,38 @@ Subscriptions связывают producer и consumer через contract. Once/
 ## Ошибочный revoke при обычном обновлении
 
 Для ordinary retirement используйте remove с проверкой holders и dependents. Revoke остаётся terminal security withdrawal. Проверенные shared schemas имеют отдельный reviewed путь: [миграция схем](schema-migration.md). Старый package и old Runs сохраняют запреты.
+
+<a id="run-attachments"></a>
+## Вложения Run
+
+Нужен Core 0.13.105+. Движок с capability `artifact_attachments` сохраняет найденные ссылки при подготовке входа или выхода. Локальный файл получает собственную ревизию. HTTP(S)-адрес получает документ с адресом. Внешний сайт открывается только по действию оператора.
+
+Агент также может приложить материал явно. Положите файл в каталог попытки из `session task.workspace`. Управляемая программа может создать его в своём текущем каталоге. Возьмите идентификаторы из конверта этой попытки.
+
+```json
+{
+  "schema_version":"artifact-attachments/1",
+  "command_id":"command:review-screenshot",
+  "run_id":"<run_id>",
+  "step_instance_id":"<step_instance_id>",
+  "attempt_id":"<attempt_id>",
+  "envelope_digest":"<envelope_digest>",
+  "output_port":"report",
+  "path":"captures/screen.png"
+}
+```
+
+1. Для входа или вложенного файла задайте `parent` с точной ссылкой. Для будущего выхода задайте `output_port`.
+2. Передайте один источник через `path`, `url` или `artifact`. Для логического имени доступно поле `name`.
+3. Выполните `prifly session attach --file command.json`. В управляемой программе выполните `prifly step attach --file command.json`.
+4. Прочитайте `prifly artifact attachments --run RUN_ID --json`. В мониторе откройте артефакт шага или «Все вложения Run» в результатах.
+
+```text
+попытка → родитель + источник → точная ревизия → просмотр в Run
+```
+
+Один и тот же command_id позволяет повторить отправку даже после удаления исходного файла. Для другого материала используйте новый command_id. HTML доступен как текст и файл для скачивания. Другие двоичные форматы можно скачать.
+
+Файл ограничен 16 МиБ. На Run отведено 512 связей и 128 МиБ уникальных вложений. При автоматическом сборе поле `truncated` сообщает о пропусках. Если материал недоступен, запись содержит `reason`. Старый Run возвращает свой идентификатор без поля `attach`. Новый Run без вложений возвращает пустой массив.
+
+Для отдельного прогона см. [пример вложения и повторной отправки](../workflows/csv-report/README.md#attachment-example).

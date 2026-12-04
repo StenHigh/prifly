@@ -23,7 +23,7 @@ import (
 	"github.com/stenhigh/prifly/internal/purity"
 )
 
-var EventTypes = []string{"run.created", "run.recovery_created", "stage.activated", "attempt.admitted", "attempt.dispatching", "attempt.started", "attempt.result_candidate", "attempt.cost_reported", "attempt.session_taken", "attempt.observed", "attempt.settled", "attempt.resolved", "check.resolved", "run.finished", "run.restricted", "stop.released", "run.resumed", "run.reopened", "run.recovered", "step.publication", "artifact.publication_prepared", "artifact.publication_checked", "artifact.publication_checks_failed", "action.intent_proposed", "action.admitted", "state.changed", "diagnostic.recorded", "stage.failed", "stage.error_handled", "stage.choice_decided", "invocation.created", "invocation.finished", "stage.call_returned", "stage.repeat_entered", "stage.repeat_decided", "stage.parallel_entered", "stage.join_decided", "stage.map_entered", "stage.map_empty", "stage.wait_entered", "stage.wait_resolved", "wait.event_received", "wait.reserved", "guard.observed", "guard.processed", "run.context_pinned", "check.admitted", "check.dispatching", "check.started", "check.observed", "check.settled", "check.recovered", "acceptance.prepared", "acceptance.passed", "acceptance.failed", "attempt.accepted", "decision.requested", "decision.defaulted", "decision.answered"}
+var EventTypes = []string{"run.created", "run.recovery_created", "stage.activated", "attempt.admitted", "attempt.dispatching", "attempt.started", "attempt.result_candidate", "attempt.cost_reported", "attempt.session_taken", "attempt.observed", "attempt.settled", "attempt.resolved", "check.resolved", "run.finished", "run.restricted", "stop.released", "run.resumed", "run.reopened", "run.recovered", "step.publication", "artifact.attached", "artifact.publication_prepared", "artifact.publication_checked", "artifact.publication_checks_failed", "action.intent_proposed", "action.admitted", "state.changed", "diagnostic.recorded", "stage.failed", "stage.error_handled", "stage.choice_decided", "invocation.created", "invocation.finished", "stage.call_returned", "stage.owner_finished", "stage.repeat_entered", "stage.repeat_decided", "stage.parallel_entered", "stage.join_decided", "stage.map_entered", "stage.map_empty", "stage.wait_entered", "stage.wait_resolved", "wait.event_received", "wait.reserved", "guard.observed", "guard.processed", "run.context_pinned", "check.admitted", "check.dispatching", "check.started", "check.observed", "check.settled", "check.recovered", "acceptance.prepared", "acceptance.passed", "acceptance.failed", "attempt.accepted", "decision.requested", "decision.defaulted", "decision.answered"}
 
 type Engine struct {
 	maintenanceLock *os.File
@@ -101,7 +101,7 @@ func decodeState(data []byte, value any) error {
 		if err := json.Unmarshal(data, &fields); err != nil {
 			return err
 		}
-		if _, present := fields["schema_migration"]; present && r.SchemaVersion != CoreSchemaMigrationStateVersion {
+		if _, present := fields["schema_migration"]; present && !atLeast(r.SchemaVersion, CoreSchemaMigrationStateVersion) {
 			return errors.New("older state cannot contain schema migration")
 		}
 		if err := schemaMigrationDefinitionsInvariant(*r); err != nil {
@@ -115,7 +115,7 @@ func decodeState(data []byte, value any) error {
 		if (queueBindingPresent || queueRequestPresent) && !atLeast(r.SchemaVersion, CoreQueueStateVersion) {
 			return errors.New("older state cannot contain a queue task binding")
 		}
-		if r.SchemaVersion == CoreSchemaMigrationStateVersion {
+		if atLeast(r.SchemaVersion, CoreSchemaMigrationStateVersion) {
 			if queueBindingPresent != queueRequestPresent || queueBindingPresent && (r.QueueTask == nil || len(r.QueueRequestBytes) == 0) {
 				return local.ErrIntegrity
 			}

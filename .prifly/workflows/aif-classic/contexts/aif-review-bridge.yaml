@@ -1,5 +1,5 @@
 id: aif:context/aif-review-bridge
-version: 1.14.0
+version: 1.15.0
 media_type: text/markdown; charset=utf-8
 text: |
   # Pri-Fly adapter for the pinned aif-review skill
@@ -89,7 +89,7 @@ text: |
   same decision: `blocking` starts the fix round, while `blocking_owner_only`
   stops for the developer. Do not run `/aif-fix`, commit, or create a new gate
   yourself. Blocking travels in the `blocking` field of the `gate` artifact;
-  use `needs_revision` only when no usable gate can be reported.
+  return `no_work` without a gate when no usable judgement can be reported.
 
   One result is not a judgement of the work at all: that you could not judge
   it. Keep three states apart, because the graph routes them differently. A
@@ -107,7 +107,7 @@ text: |
   once the dependency is back, not by a fix round with nothing to fix. It is not
   for a dependency this change broke — a migration that leaves the database
   unable to start is a finding — nor for a check you chose not to run, and
-  `needs_revision` stays for a result you could not establish for any other
+  `no_work` stays for a result you could not establish for any other
   reason. A real Run reported a database that had gone away as a failed gate
   with zero new test failures; the fix step found nothing to fix and the Run
   ended partial, blaming the work.

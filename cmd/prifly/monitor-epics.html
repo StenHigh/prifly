@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<title>Эпики · Pri-Fly</title>
+<script src="monitor-theme.js"></script>
+<link rel="stylesheet" href="monitor.css">
+<link rel="stylesheet" href="monitor-epics.css">
+<script defer src="monitor-epics.js"></script>
+</head>
+<body>
+<header class="monitor-header">
+ <a class="brand" href="./">Pri-Fly</a>
+ <button type="button" class="compact-toggle" aria-expanded="false" aria-controls="monitor-menu">Меню</button>
+ <div id="monitor-menu">
+  <nav aria-label="Монитор"><a href="./">Все Run</a><a href="epics" aria-current="page">Эпики</a><a href="./#observe=1">Наблюдение</a></nav>
+  <label class="theme-picker">Тема <select id="theme"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+ </div>
+</header>
+<main>
+<section id="catalogue" aria-labelledby="catalogue-title">
+<div class="ep-heading"><h1 id="catalogue-title">Эпики</h1><button type="button" id="refresh">Обновить</button></div>
+<div class="ep-filters"><label>Найти эпик<input type="search" id="search" placeholder="Название, проект или ID Run"></label>
+<label>Состояние<select id="status-filter"><option value="">Все состояния</option><option value="active">В работе</option><option value="paused">Приостановлен</option><option value="succeeded">Завершён</option><option value="failed">Ошибка</option><option value="cancelling">Отменяется</option><option value="cancelled">Отменён</option></select></label></div>
+<p id="catalogue-status" role="status"></p><div id="failures"></div><div id="rows"></div>
+</section>
+<section id="detail" hidden>
+<a href="#">← Все эпики</a>
+<p id="detail-status" role="status"></p>
+<div id="summary"></div>
+<div id="tasks"></div>
+<section id="task-reader" hidden><div id="task-info"></div><div class="ep-links"><button type="button" id="copy-task-link">Скопировать ссылку</button><span role="status" id="task-link-status"></span><input readonly hidden id="task-link-fallback" aria-label="Ссылка на задачу"></div><p id="reader-origin" hidden></p><div id="run-reader"></div></section>
+</section>
+</main></body></html>

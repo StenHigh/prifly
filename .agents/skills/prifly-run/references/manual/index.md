@@ -10,16 +10,21 @@
 |---|---|
 | Установка, clone, binary/workflow/runner update, конфликт обновления | [Установка](installation.md) |
 | Выбор launch, inputs, profile, questionnaire, prepare, start | [Новый запуск](launch.md) |
+| Задать проектный предел длинного task до prepare/start | [Параметр сборки](launch.md#compile-parameters) |
 | Получить задание, выполнить шаг, записать outputs, отправить отчёт | [Исполнение](hosting.md) |
 | Ответить на preflight/runtime question, yield, отчёт о вопросах | [Решения](decisions.md) |
 | Continue/resume/reopen/recover; cancelled writer; неизвестные эффекты | [Восстановление](recovery.md) |
 | Worktree/checkout, claims, дерево входа/выхода, permitted effects | [Рабочее дерево](workspace.md) |
 | Написать или изменить YAML, extension, composition, программу | [Авторинг](authoring.md) |
 | ArtifactRef, schema, task/source import, package trust | [Данные и пакеты](artifacts.md) |
+| Приложить файл или URL к Attempt и найти его в Full | [Вложения Run](artifacts.md#run-attachments) |
+| Разрешить одну попытку или остановить Run с отчётом | [Решение владельца](decisions.md#вопрос-о-следующей-попытке) |
+| Запомнить одобренную миграцию для повторных запусков launch | [Сохранённый выбор](schema-migration.md#saved-launch-choice) |
 | Shared schemas после ошибочного terminal revoke | [Миграция схем](schema-migration.md) |
 | Pause/cancel/stops, approvals/grants, lost response, action admission | [Управление](control.md) |
 | Monitor/Light, events/timing, stdout/stderr, progress, telemetry | [Наблюдение](observability.md) |
-| Queue, capacity, exclusive resource, storage budget, cleanup | [Обслуживание](operations.md) |
+| Queue, capacity, exclusive resource, storage budget, cleanup, переход поколения Run | [Обслуживание](operations.md) |
+| Граф эпика, чаты, сохранённые ожидания и запуск зависимых задач | [Эпик](epics.md) |
 | Отказ или неизвестный следующий шаг | [Диагностика](troubleshooting.md) |
 | Точная форма команды, все flags и defaults | [Команды](commands.md) |
 | Имя из `prifly capabilities` | [Индекс возможностей](capabilities.md) |

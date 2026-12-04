@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 )
 
-// VisitRetentionRoots streams the records that survive Run pruning. Receipts
-// remain roots: forgetting a retry's result could repeat an external effect.
+// VisitRetentionRoots streams the records that retain content after Run pruning.
+// Attachment events and receipts replay their recorded links. Runtime visits
+// attachment indexes against the surviving Runs' acceptance decisions.
 func (s *Store) VisitRetentionRoots(ctx context.Context, omitted map[string]int64, visit func([]byte) error) error {
 	conn, err := s.begin(ctx, false)
 	if err != nil {
@@ -16,9 +17,9 @@ func (s *Store) VisitRetentionRoots(ctx context.Context, omitted map[string]int6
 	queries := []string{
 		"SELECT run_id,snapshot,snapshot_packed,snapshot_digest FROM runs",
 		"SELECT run_id,state_after,state_packed,state_digest FROM events WHERE state_after IS NOT NULL",
-		"SELECT run_id,data,0,digest FROM events",
-		"SELECT '',receipt,0,receipt_digest FROM commands",
-		"SELECT '',data,0,digest FROM authority_states",
+		"SELECT run_id,data,0,digest FROM events WHERE type != 'artifact.attached'",
+		"SELECT '',receipt,0,receipt_digest FROM commands WHERE actor NOT GLOB 'attachment:attempt:*'",
+		"SELECT '',data,0,digest FROM authority_states WHERE state_key NOT GLOB 'attachments:*'",
 		"SELECT '',receipt,0,receipt_digest FROM authority_commands",
 		"SELECT run_id,data,0,digest FROM samples",
 	}

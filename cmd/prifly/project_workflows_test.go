@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -505,7 +506,7 @@ func TestCLIProjectWorkflowsUpdateAndRemove(t *testing.T) {
 		t.Fatalf("up-to-date update: %d %s %s", code, out, errout)
 	}
 	writeFixtureFile(t, folder, "README.md", "# edited locally\n")
-	if code, _, errout := runCLI(t, "project", "workflows", "update", "sample", "--repository", repository); code == 0 || !strings.Contains(errout, "project_workflow_modified") || !strings.Contains(errout, "README.md") {
+	if code, _, errout := runCLI(t, "project", "workflows", "update", "sample", "--repository", repository); code == 0 || !strings.Contains(errout, "project_workflow_modified") || !strings.Contains(errout, "README.md") || !strings.Contains(errout, "copy extend.yaml and the project/ subtree aside") {
 		t.Fatalf("local drift was not refused with its path: %d %s", code, errout)
 	}
 	writeFixtureFile(t, folder, "README.md", "# sample\n")
@@ -584,6 +585,9 @@ func TestCLIProjectWorkflowsUpdateAndRemove(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &removed) != nil || removed.SchemaVersion != "project-workflow-remove/1" || len(removed.RemovedLaunches) != 1 || removed.RemovedLaunches[0] != "sample" {
 		t.Fatalf("remove: %d %s %s", code, out, errout)
 	}
+	if want := []string{"extend.yaml", "project/steps/tests.yaml", "project/workers/tests.sh"}; !slices.Equal(removed.RemovedTeamFiles, want) {
+		t.Fatalf("removed_team_files = %v, want %v", removed.RemovedTeamFiles, want)
+	}
 	if _, err := os.Stat(folder); !os.IsNotExist(err) {
 		t.Fatalf("folder was not removed: %v", err)
 	}
@@ -596,6 +600,40 @@ func TestCLIProjectWorkflowsUpdateAndRemove(t *testing.T) {
 	}
 	if _, err := flow.Parse(profile, "yaml"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCLIProjectWorkflowRemovePreservesRegistrationOnInventoryFailure(t *testing.T) {
+	t.Parallel()
+	source := newWorkflowRepositoryFixture(t, "flows/sample")
+	repository, _ := newProjectFixture(t)
+	if code, _, stderr := runCLI(t, "project", "workflows", "add", source, "--repository", repository); code != 0 {
+		t.Fatalf("add: %d %s", code, stderr)
+	}
+	folder := filepath.Join(repository, ".prifly", "workflows", "sample")
+	writeFixtureFile(t, folder, "project/team.txt", "team data")
+	dir := filepath.Join(folder, "project")
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("process can read directories with mode 0000")
+	}
+	profile := filepath.Join(repository, ".prifly", "project.yaml")
+	before, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := runCLI(t, "project", "workflows", "remove", "sample", "--repository", repository); code == 0 {
+		t.Fatal("remove succeeded without a complete inventory")
+	}
+	after, err := os.ReadFile(profile)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("remove changed the shared profile: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "extend.yaml")); err != nil {
+		t.Fatalf("remove touched the installed folder: %v", err)
 	}
 }
 

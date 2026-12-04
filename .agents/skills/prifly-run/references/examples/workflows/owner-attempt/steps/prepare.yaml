@@ -1,0 +1,11 @@
+authoring: prifly-step/1
+id: example:step/prepare
+version: 1.0.0
+kind: worker
+outputs:
+  candidate: {schema_ref: "{{schema_revision}}", required_for: [pass]}
+  report: {schema_ref: "{{schema_revision}}", required_for: [pass]}
+executor: {adapter_ref: "{{assisted}}", operation: session}
+instructions_ref: "{{context_prepare}}"
+effects: {class: none, retry_class: never}
+result_schema_ref: "{{result}}"

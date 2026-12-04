@@ -59,6 +59,8 @@ Private authority acceptance не выполнялась и сохраняет �
 допуска в `epic-orchestration`, `cli-protocol` и `published-contracts`.
 Владение спецификациями сохраняется. Запись `epic-state/2` хранит лимит отдельно от плана.
 
+Активный change `bind-successful-continuation-to-epic-task` добавляет правила привязки в `epic-orchestration`, `cli-protocol` и `published-contracts`. Владение этими источниками сохраняется.
+
 До archive `add-workflow-component-imports-and-layers` его deltas задают opt-in
 folder `/2`, extension `/3` и compile-time composition. Остальные правила
 workflow-and-context, CLI и published contracts сохраняют указанный выше source set.
@@ -81,9 +83,13 @@ binary: `npm install -g @fission-ai/openspec@1.11.0`. После установ�
 `openspec status` показывает активные changes. Архивированный change сохраняет
 историю планирования в `openspec/changes/archive/`.
 
-Пока `reuse-unchanged-verification-results` активен, его delta уточняет
-локальное повторное использование и exact-SHA release gates для source sets
-`quality-and-acceptance` и `release-distribution`; ownership не переносится.
+Пока `reuse-unchanged-verification-results` активен, его delta задаёт выбор
+затронутых проверок локально и в CI, правила reuse и релизные ворота на
+точном SHA. Source sets сохраняются в `quality-and-acceptance` и
+`release-distribution`.
+
+Change `parallelize-release-qualification` уточняет требования к полному
+результату групп `qualify` в source set `release-distribution`.
 
 Authority storage budget и owner recovery включены в main source sets
 `runtime-resources`, `cli-protocol`, `published-contracts` и
@@ -158,3 +164,6 @@ Consumer workflows #3 сохраняет отдельную приёмку; old 
 История сохранена в archived `2026-11-10-remember-launch-schema-migration`.
 Choice `/1` и Project DTO `/10` сохраняют прежний Run Binding и terminal revoke.
 Source verification не означает выпуск Core или private authority acceptance.
+
+Активный change `retire-prestable-runs` задаёт границу поддержки через поколение хранения Run.
+Его deltas уточняют runtime-resources, cli-protocol, published-contracts, local-run-monitor и prifly-light.

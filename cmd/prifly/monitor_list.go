@@ -9,11 +9,36 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
 
+type monitorBranchOutcome struct {
+	Review *monitorReviewDocuments `json:"review,omitempty"`
+	monitorBranchTip
+	RunCount   int    `json:"run_count"`
+	Rounds     int    `json:"rounds,omitempty"`
+	UsedRounds int    `json:"used_rounds,omitempty"`
+	ForkReason string `json:"fork_reason,omitempty"`
+	*prifly.MonitorBranchFacts
+}
+
+type monitorBranchQuestion struct {
+	StagePosition *prifly.MonitorStagePosition `json:"stage_position,omitempty"`
+	ID            string                       `json:"run_id"`
+	Facts         *prifly.MonitorBranchFacts   `json:"branch_facts"`
+}
+
+type monitorBranchSummary struct {
+	BranchOutcomes  []monitorBranchOutcome  `json:"branch_outcomes"`
+	BranchQuestions []monitorBranchQuestion `json:"branch_questions,omitempty"`
+}
+
 type monitorRelatedRun struct {
+	monitorBranchSummary
 	monitorRun
 	Children         int               `json:"children"`
+	TotalChildren    int               `json:"total_children"`
 	Descendants      int               `json:"descendants"`
 	Matches          int               `json:"matches"`
 	Context          bool              `json:"context"`
@@ -28,71 +53,114 @@ type monitorBoardRun struct {
 }
 
 type monitorBranchTip struct {
-	ID           string  `json:"run_id"`
-	Status       string  `json:"status"`
-	Outcome      *string `json:"outcome"`
-	LastObserved string  `json:"last_observed"`
+	StagePosition *prifly.MonitorStagePosition `json:"stage_position,omitempty"`
+	ID            string                       `json:"run_id"`
+	Status        string                       `json:"status"`
+	Outcome       *string                      `json:"outcome"`
+	LastObserved  string                       `json:"last_observed"`
 }
 
 func monitorRunKey(run monitorRun) string { return run.Source + "\x00" + run.ID }
 
-// relatedRuns works from the complete catalog, then exposes one bounded level.
-// A matching descendant keeps its ancestor path even when the parent fails a filter.
-func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string, source string, newestFirst bool) ([]monitorRelatedRun, int, bool) {
-	parents := map[string]string{}
-	children := map[string][]string{}
+type monitorLineage struct {
+	parent          string
+	pendingChildren int
+	matches         int
+	matched         bool
+	visibleChildren int
+	totalChildren   int
+	descendants     int
+	latest          string
+	observed        time.Time
+}
+
+func monitorRunTime(value string) time.Time {
+	instant, _ := time.Parse(time.RFC3339Nano, value)
+	return instant
+}
+
+func monitorLineageIndex(all map[string]monitorRun, matched []monitorRun) map[string]*monitorLineage {
+	lineage := make(map[string]*monitorLineage, len(all))
+	for key, run := range all {
+		lineage[key] = &monitorLineage{observed: monitorRunTime(run.LastObserved)}
+	}
 	for key, run := range all {
 		if run.ForkSourceRunID == "" {
 			continue
 		}
-		candidate := run.Source + "\x00" + run.ForkSourceRunID
-		if _, ok := all[candidate]; !ok || candidate == key {
+		parentKey := run.Source + "\x00" + run.ForkSourceRunID
+		if candidate := lineage[parentKey]; candidate != nil && parentKey != key {
+			lineage[key].parent = parentKey
+			candidate.pendingChildren++
+		}
+	}
+	for _, run := range matched {
+		if node := lineage[monitorRunKey(run)]; node != nil {
+			node.matched = true
+			node.matches++
+		}
+	}
+	later := func(candidate, previous string) bool {
+		if previous == "" {
+			return true
+		}
+		order := lineage[candidate].observed.Compare(lineage[previous].observed)
+		return order > 0 || order == 0 && candidate > previous
+	}
+	// Each node contributes to its parent once, after all children have
+	// contributed. Branch tips include descendants hidden by the filter.
+	collect := func(key string) {
+		for node := lineage[key]; node.pendingChildren == 0 && node.parent != ""; node = lineage[key] {
+			parentKey := node.parent
+			target := lineage[parentKey]
+			target.pendingChildren--
+			target.totalChildren++
+			if node.matches != 0 {
+				target.visibleChildren++
+				target.matches += node.matches
+				target.descendants += node.descendants + 1
+			}
+			tip := key
+			if node.latest != "" && later(node.latest, key) {
+				tip = node.latest
+			}
+			if later(tip, target.latest) {
+				target.latest = tip
+			}
+			key = parentKey
+		}
+	}
+	leaves := make([]string, 0, len(lineage))
+	for key, node := range lineage {
+		if node.pendingChildren == 0 {
+			leaves = append(leaves, key)
+		}
+	}
+	for _, key := range leaves {
+		collect(key)
+	}
+	// The remaining nodes form cycles. Drop the parent edge of the smallest
+	// key in each cycle so malformed provenance has a stable root.
+	for key, node := range lineage {
+		if node.pendingChildren == 0 {
 			continue
 		}
-		// Malformed provenance must not turn catalog traversal into a cycle.
-		seen := map[string]bool{key: true}
-		for at := candidate; at != ""; at = parents[at] {
-			if seen[at] {
-				candidate = ""
-				break
-			}
-			seen[at] = true
-		}
-		if candidate != "" {
-			parents[key] = candidate
-		}
-	}
-	for key, parentKey := range parents {
-		children[parentKey] = append(children[parentKey], key)
-	}
-	match := map[string]bool{}
-	include := map[string]bool{}
-	counts := map[string]int{}
-	for _, run := range matched {
-		key := monitorRunKey(run)
-		match[key] = true
-		for at := key; at != "" && !include[at]; at = parents[at] {
-			include[at] = true
-		}
-		for at := key; at != ""; at = parents[at] {
-			counts[at]++
-		}
-	}
-	latestDescendant := map[string]string{}
-	for key, run := range all {
-		for at := parents[key]; at != ""; at = parents[at] {
-			previous := latestDescendant[at]
-			if previous == "" || run.LastObserved > all[previous].LastObserved || run.LastObserved == all[previous].LastObserved && key > previous {
-				latestDescendant[at] = key
+		cut := key
+		for at := node.parent; at != key; at = lineage[at].parent {
+			if at < cut {
+				cut = at
 			}
 		}
+		head := lineage[cut].parent
+		lineage[cut].parent = ""
+		lineage[head].pendingChildren--
+		collect(head)
 	}
-	descendants := map[string]int{}
-	for key := range include {
-		for at := parents[key]; at != ""; at = parents[at] {
-			descendants[at]++
-		}
-	}
+	return lineage
+}
+
+// relatedRuns exposes one bounded level. A matching descendant keeps its ancestor path.
+func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string, source string, newestFirst bool) ([]monitorRelatedRun, int, bool) {
 	root := ""
 	if parent != "" {
 		root = source + "\x00" + parent
@@ -100,48 +168,134 @@ func relatedRuns(all map[string]monitorRun, matched []monitorRun, parent string,
 			return nil, len(matched), false
 		}
 	}
+	lineage := monitorLineageIndex(all, matched)
 	keys := []string{}
-	if root != "" {
-		for _, key := range children[root] {
-			if include[key] {
-				keys = append(keys, key)
-			}
-		}
-	} else {
-		for key := range include {
-			if parents[key] == "" {
-				keys = append(keys, key)
-			}
+	created := map[string]time.Time{}
+	for key, node := range lineage {
+		if node.parent == root && node.matches != 0 {
+			keys = append(keys, key)
+			created[key] = monitorRunTime(all[key].Created)
 		}
 	}
 	sort.Slice(keys, func(i, j int) bool {
-		a, b := all[keys[i]], all[keys[j]]
-		av, bv := a.Created, b.Created
-		if av == bv {
+		order := created[keys[i]].Compare(created[keys[j]])
+		if order == 0 {
 			return keys[i] < keys[j]
 		}
 		if newestFirst {
-			return av > bv
+			return order > 0
 		}
-		return av < bv
+		return order < 0
 	})
+	branches := monitorBranchSummaries(all, lineage, keys, newestFirst)
 	result := make([]monitorRelatedRun, 0, len(keys))
 	for _, key := range keys {
-		run := all[key]
-		visibleChildren := 0
-		for _, child := range children[key] {
-			if include[child] {
-				visibleChildren++
-			}
-		}
-		row := monitorRelatedRun{monitorRun: run, Children: visibleChildren, Descendants: descendants[key], Matches: counts[key], Context: !match[key], MissingParent: run.ForkSourceRunID != "" && parents[key] == ""}
-		if descendant := latestDescendant[key]; descendant != "" {
-			last := all[descendant]
-			row.LatestDescendant = &monitorBranchTip{ID: last.ID, Status: last.Status, Outcome: last.Outcome, LastObserved: last.LastObserved}
+		run, node := all[key], lineage[key]
+		row := monitorRelatedRun{monitorRun: run, monitorBranchSummary: *branches[key], Children: node.visibleChildren, TotalChildren: node.totalChildren, Descendants: node.descendants, Matches: node.matches, Context: !node.matched, MissingParent: run.ForkSourceRunID != "" && node.parent == ""}
+		if node.latest != "" {
+			tip := all[node.latest]
+			row.LatestDescendant = &monitorBranchTip{StagePosition: tip.StagePosition, ID: tip.ID, Status: tip.Status, Outcome: tip.Outcome, LastObserved: tip.LastObserved}
 		}
 		result = append(result, row)
 	}
 	return result, len(matched), true
+}
+
+// Every leaf and hidden intermediate question belongs to one visible row at
+// this level. Walk each node once, including shared ancestors, before paging.
+func monitorBranchSummaries(all map[string]monitorRun, lineage map[string]*monitorLineage, visible []string, newestFirst bool) map[string]*monitorBranchSummary {
+	children := map[string][]string{}
+	for key, node := range lineage {
+		children[node.parent] = append(children[node.parent], key)
+	}
+	for _, siblings := range children {
+		sort.Slice(siblings, func(i, j int) bool {
+			a, b := siblings[i], siblings[j]
+			cmp := monitorRunTime(all[a].Created).Compare(monitorRunTime(all[b].Created))
+			if cmp == 0 {
+				return a < b
+			}
+			if newestFirst {
+				return cmp > 0
+			}
+			return cmp < 0
+		})
+	}
+	result := make(map[string]*monitorBranchSummary, len(visible))
+	for _, key := range visible {
+		result[key] = &monitorBranchSummary{}
+	}
+	type path struct {
+		key, owner   string
+		count        int
+		leaving      bool
+		unknownScope bool
+	}
+	stack := []path{}
+	for _, key := range children[""] {
+		stack = append(stack, path{key: key})
+	}
+	type roundCount struct{ sum, unknown int }
+	rounds := map[string]roundCount{}
+	for len(stack) > 0 {
+		p := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		run := all[p.key]
+		scope, used := "", 0
+		if run.Branch != nil {
+			scope, used = run.Branch.RoundScope, run.Branch.Rounds
+		}
+		if scope != "" {
+			change := 1
+			if p.leaving {
+				change = -1
+			}
+			n := rounds[scope]
+			n.sum += change * used
+			if used == 0 {
+				n.unknown += change
+			}
+			if n == (roundCount{}) {
+				delete(rounds, scope)
+			} else {
+				rounds[scope] = n
+			}
+			if p.leaving {
+				continue
+			}
+			stack = append(stack, path{key: p.key, leaving: true})
+		}
+		p.count++
+		p.unknownScope = p.unknownScope || scope == ""
+		if result[p.key] != nil {
+			p.owner = p.key
+		}
+		siblings := children[p.key]
+		for i := len(siblings) - 1; i >= 0; i-- {
+			stack = append(stack, path{key: siblings[i], owner: p.owner, count: p.count, unknownScope: p.unknownScope})
+		}
+		summary := result[p.owner]
+		if summary == nil {
+			continue
+		}
+		if len(siblings) != 0 {
+			if p.key != p.owner && awaitsMonitorAnswer(run) {
+				summary.BranchQuestions = append(summary.BranchQuestions, monitorBranchQuestion{StagePosition: run.StagePosition, ID: run.ID, Facts: run.Branch})
+			}
+			continue
+		}
+		total := rounds[scope]
+		if p.unknownScope || total.unknown > 0 {
+			total.sum = 0
+		}
+		tip := monitorBranchTip{StagePosition: run.StagePosition, ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved}
+		summary.BranchOutcomes = append(summary.BranchOutcomes, monitorBranchOutcome{monitorBranchTip: tip, Review: run.Review, RunCount: p.count, Rounds: total.sum, UsedRounds: used, ForkReason: run.ForkReason, MonitorBranchFacts: run.Branch})
+	}
+	return result
+}
+
+func awaitsMonitorAnswer(run monitorRun) bool {
+	return run.Branch != nil && run.Branch.Reason.Question != nil
 }
 
 func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
@@ -174,11 +328,16 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := q.Get("view")
-	if view != "" && view != "related" && view != "related-newest" && view != "flat" && view != "board" {
+	if view != "" && view != "timeline" && view != "related" && view != "related-newest" && view != "flat" && view != "board" {
 		http.Error(w, "invalid view", 400)
 		return
 	}
-	isRelated := view == "related" || view == "related-newest"
+	isRelated := view == "timeline" || view == "related" || view == "related-newest"
+	family := q.Get("family")
+	if family != "" && (view != "timeline" || q.Get("source") == "" || q.Get("parent") != "") {
+		http.Error(w, "invalid family", 400)
+		return
+	}
 	if q.Get("parent") != "" && (!isRelated || q.Get("source") == "") {
 		http.Error(w, "invalid parent", 400)
 		return
@@ -193,6 +352,9 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 	total, active := 0, 0
 	for _, runs := range m.runs {
 		for _, run := range runs {
+			if family != "" && run.Source != q.Get("source") {
+				continue
+			}
 			all[monitorRunKey(run)] = run
 			total++
 			if run.Active > 0 {
@@ -204,6 +366,9 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 				executors[v] = true
 			}
 			if q.Get("project") != "" && q.Get("project") != run.Project {
+				continue
+			}
+			if q.Get("attention") == "decision" && !awaitsMonitorAnswer(run) {
 				continue
 			}
 			if q.Get("status") != "" && q.Get("status") != run.Status {
@@ -227,13 +392,25 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 			if from != "" && day < from || to != "" && day > to {
 				continue
 			}
-			if !strings.Contains(strings.ToLower(strings.Join([]string{run.ID, run.Subject, run.WorkflowID, run.Project, run.Root, strings.Join(run.Executors, " ")}, " ")), search) {
+			shortIDMatch := view == "timeline" && strings.HasPrefix(search, "#") && len(search) > 1 &&
+				strings.HasPrefix(strings.TrimPrefix(strings.ToLower(run.ID), "run:"), search[1:])
+			if !shortIDMatch && !strings.Contains(strings.ToLower(strings.Join([]string{run.ID, run.Subject, run.WorkflowID, run.Project, run.ProjectTitle, run.ProjectFallback, run.Root, strings.Join(run.Executors, " ")}, " ")), search) {
 				continue
 			}
 			rows = append(rows, run)
 		}
 	}
 	m.mu.RUnlock()
+	if family != "" {
+		nodes := monitorFamily(all, rows, q.Get("source"), family)
+		if nodes == nil {
+			http.Error(w, "unknown family", 404)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"runs": nodes})
+		return
+	}
 	filtered := len(rows)
 	var related []monitorRelatedRun
 	if isRelated {
@@ -265,8 +442,7 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return av < bv
 		}
-		at, _ := time.Parse(time.RFC3339Nano, av)
-		bt, _ := time.Parse(time.RFC3339Nano, bv)
+		at, bt := monitorRunTime(av), monitorRunTime(bv)
 		if at.Equal(bt) {
 			return a.Source+a.ID < b.Source+b.ID
 		}
@@ -313,7 +489,7 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, run := range all {
 			if run.ForkSourceRunID != "" {
 				key := run.Source + "\x00" + run.ForkSourceRunID
-				children[key] = append(children[key], monitorBranchTip{ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved})
+				children[key] = append(children[key], monitorBranchTip{StagePosition: run.StagePosition, ID: run.ID, Status: run.Status, Outcome: run.Outcome, LastObserved: run.LastObserved})
 			}
 		}
 		cards := make([]monitorBoardRun, 0, len(rows))

@@ -11,11 +11,26 @@ import time
 from urllib.parse import quote
 
 MAX_AGE = 86400
+RACE_PACKAGES = ('cmd/prifly', 'internal/runtime')
+RACE_SHARDS = 3
+RACE_STEP = 'Race detector suite'
+RACE_COVERAGE_STEP = 'Verify race shard coverage'
+E2E_GROUPS = ('core', 'extension-points', 'workflow-composition', 'unified')
+E2E_BUILD_STEP = 'Build e2e binary'
+E2E_BINARY_STEP = 'Verify e2e binary'
+E2E_CHECK_STEP = 'End-to-end checks'
+E2E_COMPATIBILITY_STEPS = ('Qualify reviewed retirement and attachments across the cutover',
+                           'Resume accepted owner attempts recorded by Core v0.13.107')
 REQUIRED = {
-    'verify': {'static checks':'Static gates', 'engine tests 0/3':'Engine shard',
-               'engine tests 1/3':'Engine shard','engine tests 2/3':'Engine shard',
-               'other packages':'Every package but the engine'},
-    'qualify': {'race':'Race detector suite','e2e':'End-to-end checks'},
+    'verify': {'static checks': ('Static gates',), 'engine tests 0/3': ('Engine shard',),
+               'engine tests 1/3': ('Engine shard',), 'engine tests 2/3': ('Engine shard',),
+               'other packages': ('Every package but the engine',)},
+    'qualify': {**{f'race {package} {shard}/{RACE_SHARDS}': (RACE_STEP, RACE_COVERAGE_STEP)
+                  for package in RACE_PACKAGES for shard in range(RACE_SHARDS)},
+                'race other packages': (RACE_STEP,),
+                'e2e build': (E2E_BUILD_STEP,),
+                **{f'e2e {group}': (E2E_BINARY_STEP, E2E_CHECK_STEP) for group in E2E_GROUPS},
+                'e2e compatibility': (E2E_BINARY_STEP, *E2E_COMPATIBILITY_STEPS)},
 }
 
 
@@ -69,16 +84,32 @@ def timestamp(value):
     return datetime.fromisoformat(value.replace('Z','+00:00')).timestamp()
 
 
-def full_batch(name,jobs):
-    if len({j['name'] for j in jobs})!=len(jobs):return False
-    by_name={j['name']:j for j in jobs}
-    for job_name,step_name in REQUIRED[name].items():
-        job=by_name.get(job_name,{})
-        if job.get('status')!='completed' or job.get('conclusion')!='success':return False
-        steps=[s for s in job.get('steps',[]) if s.get('name')==step_name]
-        if len(steps)!=1 or steps[0].get('status')!='completed' or steps[0].get('conclusion')!='success':return False
-        if not steps[0].get('started_at') or not steps[0].get('completed_at'):return False
-    return True
+def batch_problem(name, jobs, run):
+    by_name = {}
+    for job in jobs:
+        job_name = job['name']
+        if job_name in by_name:
+            return f'duplicate job: {job_name}'
+        by_name[job_name] = job
+    for job_name, step_names in REQUIRED[name].items():
+        job = by_name.get(job_name)
+        if job is None:
+            return f'missing job: {job_name}'
+        if (job.get('head_sha'), job.get('run_id'), job.get('run_attempt')) != (
+            run['head_sha'], run['id'], run['run_attempt']
+        ):
+            return f'job belongs to a different SHA or attempt: {job_name}'
+        if job.get('status') != 'completed' or job.get('conclusion') != 'success':
+            return f'job did not succeed: {job_name} ({job.get("conclusion") or job.get("status")})'
+        for step_name in step_names:
+            steps = [step for step in job.get('steps', []) if step.get('name') == step_name]
+            if len(steps) != 1:
+                return f'missing or duplicate step: {job_name} / {step_name}'
+            step = steps[0]
+            if (step.get('status') != 'completed' or step.get('conclusion') != 'success'
+                or not step.get('started_at') or not step.get('completed_at')):
+                return f'step did not execute successfully: {job_name} / {step_name}'
+    return None
 
 
 def select(client,name,sha,exclude=None,completed_only=False,allow_pr=False,now=None):
@@ -93,6 +124,7 @@ def select(client,name,sha,exclude=None,completed_only=False,allow_pr=False,now=
         if not isinstance(r.get('run_attempt'),int) or r['run_attempt']<1:continue
         candidates.append(r)
     candidates.sort(key=lambda r:(timestamp(r['run_started_at'] or r['created_at']),r['id']),reverse=True)
+    incomplete = None
     for r in candidates:
         state=r['status'];url=r['html_url']
         if state!='completed':
@@ -102,13 +134,20 @@ def select(client,name,sha,exclude=None,completed_only=False,allow_pr=False,now=
         # A cancelled pending run never began a batch. A successful wrapper is not its source.
         started=any(j.get('steps') for j in jobs)
         if r['conclusion']=='cancelled' and not started:continue
-        if r['conclusion']!='success':return {'state':'failed','run_id':r['id'],'url':url,'reason':r['conclusion'] or 'unknown'}
-        if not full_batch(name,jobs):continue
+        failure = batch_problem(name, jobs, r)
+        if r['conclusion'] != 'success':
+            reason = r['conclusion'] or 'unknown'
+            if failure:
+                reason += ': ' + failure
+            return {'state': 'failed', 'run_id': r['id'], 'url': url, 'reason': reason}
+        if failure:
+            incomplete = incomplete or {'state': 'missing', 'run_id': r['id'], 'url': url, 'reason': failure}
+            continue
         finish=max(timestamp(j['completed_at']) for j in jobs if j['name'] in REQUIRED[name])
         age=now-finish
         if not 0<=age<MAX_AGE:return {'state':'missing','reason':'full batch evidence expired'}
         return {'state':'success','run_id':r['id'],'attempt':r['run_attempt'],'url':url,'finished':finish,'reason':'direct full batch on exact SHA'}
-    return {'state':'missing','reason':'no applicable full batch on exact SHA'}
+    return incomplete or {'state':'missing','reason':'no applicable full batch on exact SHA'}
 
 
 def preflight(name,client=None,sha=None,expected=None,force=None,run_id=None):

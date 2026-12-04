@@ -18,6 +18,10 @@
 | Описать несколько запусков и выбрать один | [Руководство выбора запуска](authoring/launch-choice-guide.md) |
 | Задать свой предел описания до prepare/start | [Параметры сборки](authoring/compile-parameters-guide.md), [полный пример](compile-parameters/README.md) |
 | Объявить вопросы до старта или во время Run | [Решения Run](authoring/run-decision-authoring-reference.yaml), [ответы проекта](authoring/extension-authoring-reference.yaml) |
+| Выбрать ветку по записанному решению, Core 0.13.101+ | [Choice по решению Run](workflows/decision-choice/README.md) |
+| Разрешать одну попытку по решению владельца, Core 0.13.103+ | [`owner_attempt`](workflows/owner-attempt/README.md) |
+| Запустить эпик, Core 0.13.96+ | [Результаты без Git](workflows/epic-artifacts/README.md), [сценарий с MR](workflows/epic-merge-request/README.md) |
+| Приложить файл или URL, Core 0.13.105+ | [Пример вложений](workflows/csv-report/README.md#attachment-example) |
 | Продолжить другим workflow или возобновить тем же | [Руководство продолжения](authoring/continuation-guide.md): `checkpoint`/`continuation` — ревизия 7; `resumable` — ревизия 8 |
 | Показать прогресс программы | [Диагностика прогресса](troubleshooting.md#монитор-пишет-прогресс-не-сообщается-у-долгой-программы) |
 | Открыть stdout/stderr программы | [Диагностика вывода](troubleshooting.md#stdout_limit--stderr_limit-у-программы-которая-много-пишет), [live output в привязке](authoring/extension-authoring-reference.yaml) |
@@ -48,6 +52,7 @@
 | `workflow_composition` | Folder `/2`, extension `/3`, Project `/3` или `/4`; lowering в native Call/Choice/Parallel, fields children требуют своих native ревизий; нужен build с этой capability | [Imports, parents, layers, groups](authoring/workflow-composition-authoring-reference.yaml), [пример](workflow-composition/README.md) |
 | `workflow_composition_with_points` | Extension `/5`, folder `/3`, sidecar `/1`, Project `/3` или `/4`; native Call v1, Parallel v2, projection v5, blocked v6, resumable v8; отдельный opt-in, b2 | [Единый контракт](authoring/unified-composition-authoring-reference.yaml), [запускаемый пример](unified-composition/README.md) |
 | `project_compile_parameters` | Core `0.13.90+`, Project `/3`–`/5`, `prifly-compile-parameters/1`, `prifly-compile-values/1`; существующие Call и StepDefinition contracts | [Руководство](authoring/compile-parameters-guide.md), [объявление](authoring/compile-parameters-authoring-reference.yaml), [значение проекта](authoring/compile-values-authoring-reference.yaml), [полный пример](compile-parameters/README.md) |
+| `run_storage_generation` | Поколение 1, `storage runs preview` и подтверждённый `retire` для обоих профилей | [Поколение хранения Run](authoring/storage-recovery-guide.md#run-storage-generation) |
 | `storage_budget_management` | CLI `storage budget show`, reviewed `set`, storage 10; YAML quota field отсутствует | [Восстановление storage](authoring/storage-recovery-guide.md) |
 | `on_error` | `on_error` у стадии | workflow |
 | `json_projection` | `pointer` и `projected_schema_ref` в binding | workflow |
@@ -67,12 +72,15 @@
 | `parallel` | `kind: parallel` с `branches` и `join` | workflow |
 | `map` | `kind: map` с запечатанной коллекцией | workflow |
 | `wait` | `kind: wait` с корреляцией | workflow |
-| `epic_orchestration` | Явный граф `epic-plan/1` и совместимый хост `epic-host/1` | [Граф эпика](authoring/epic-plan-guide.md) |
+| `run_chat_link` | Записанная хостом ссылка для всей команды | [Передача адреса](authoring/epic-plan-guide.md#чат-и-ответ-в-full) |
+| `monitor_decision_answer` | Ответ на текущий вопрос в Full | [Ответ через хост](authoring/epic-plan-guide.md#чат-и-ответ-в-full) |
+| `epic_orchestration` | Граф `epic-plan/1`, хост `epic-host/1` и привязка связанного Run через `epic-command/2` | [Граф эпика](authoring/epic-plan-guide.md), [результат связанного Run](authoring/epic-plan-guide.md#результат-связанного-run) |
 | `epic_resource_wait` | Ресурсы стадий в `extend.yaml` и работающий хост связанного Run | [Ожидание ресурса](authoring/epic-plan-guide.md#ожидание-ресурса) |
 | `epic_parallelism_control` | Начальный `parallelism` в `epic-plan/1`, смена лимита через `epic-parallelism-command/1` | [Начальный лимит](authoring/epic-plan-guide.md#начальный-лимит) |
 | `schedule` | `schedule` у ожидания; отдельной публичной команды schedule в этой сборке нет | workflow |
 | `live_guards` | объявляется при создании Run, не в графе | — |
 | `reported_cost` | `reported_costs` в отчёте хоста | — |
+| `artifact_attachments` | [Ссылки и вложения агента](authoring/step-authoring-reference.yaml) | Любой порт шага, контракт вложений /1 |
 | `artifact_publication` | `hooks.<имя>.artifact` с `cardinality` | step |
 | `artifact_publication_checks` | `content_check_refs` у artifact-хука | step |
 | `artifact_close` | `cardinality: keyed_many` и закрытие хука | step |
@@ -95,8 +103,8 @@
 | `assisted_session_timing` | `session_limits.active_timeout_ms` | step |
 | `exclusive_resources` | `resources` в `extend.yaml`: имя, `limit` и корневые стадии, которые его держат (`call` — со всеми попытками внутри); лимит машины — в `local.yaml`; **состояние 42**. Второй Run на такой стадии получает `resource_busy` с держателем и допускается на следующем `run drive`; `capacity show` и монитор называют держателей | extension, troubleshooting |
 | `light_task_board` | — `monitor --ui light`; отдельные read/mapping contracts **Light /1**, без нового YAML поля; настройка, поля mapping и границы приёмки в [Light guide](authoring/light-guide.md) | — |
-| `shared_schema_migration` | `run.schema_migration` в [справочнике](authoring/schema-migration-guide.md); migration `/1`, Run/read `45`, authority `/2`; development change, release acceptance отдельно | schema-migration-guide |
-| `project_launch_schema_migration` | `project schema-migration inspect/set/clear`; `choice.build_key`, exact refs и `generation` в [справочнике](authoring/schema-migration-guide.md#saved-launch-choice); choice `/1`, summary/start `/10`, Project `/3+`; development после `0.13.90` | schema-migration-guide |
+| `shared_schema_migration` | `run.schema_migration` в [справочнике](authoring/schema-migration-guide.md); migration `/1`, Run/read `45`, authority `/2`; Core `0.13.89+` | schema-migration-guide |
+| `project_launch_schema_migration` | `project schema-migration inspect/set/clear`; `choice.build_key`, exact refs и `generation` в [справочнике](authoring/schema-migration-guide.md#saved-launch-choice); choice `/1`, summary/start `/10`, Project `/3+`; Core `0.13.91+` | schema-migration-guide |
 | `project_task_queue` | Явная локальная `project queue`, TaskInput revision/owner/generation, selection flags questionnaire/prepare/start; queue-bound **state/read 44**, summary/start **/4**. Claim не запускает работу; пример selection и reconcile в project-profile reference | project-profile |
 | `program_live_output` | `live_output: true` и `output_limit_bytes` у программы в `execution_bindings` (`extend.yaml` проекта или `workflow.yaml` пакета); **состояние 43**. Монитор и `run output RUN --attempt ID` показывают последние 64 КиБ stdout и stderr, пока программа работает; без флага вывод не раскрывается. `output_limit_bytes` (до 16 МиБ) — сколько программа может напечатать в каждый поток, иначе 64 КиБ; `--prepare` показывает оба | extension, troubleshooting |
 | `program_progress` | ничего не объявляется: программа шага пишет строки `program-progress/1` в fd 4 (`PRIFLY_PROGRESS_FD`) — фаза, пояснение, `current/total`; `run progress RUN` и карточка шага в мониторе показывают последнюю с давностью; это диагностика, не результат (fd 3) и не вердикт; контракт `schemas/core/program-progress.schema.json` | step, troubleshooting |
@@ -124,6 +132,8 @@
 | `project_worktree_naming` | `worktree_naming.template/bindings` — **Project profile /4**; summary/start `/5`, authority claims `/4`, claim view `/3`; [полный пример](workflows/named-worktree/README.md) | project-profile |
 | `project_owned_naming_inputs` | `worktree_naming.inputs.NAME.schema` и binding `naming_input`; **Project profile /5**, summary/start `/8`, authority claims `/5`, claim view `/4`; snapshot до 128 KiB; [CLI probe](workflows/project-owned-naming/README.md) | project-profile |
 | `workflow_resume` | `resumable` в корне — **ревизия 8**; `prifly project continue` тем же launch возобновляет Run с точки остановки; повторный перенос и inherited `--from-stage` — в continuation-guide, статус исправляющего релиза и маршрут writer cancel/resolve указаны там | workflow, continuation-guide |
+| `owner_attempt` | `kind: owner_attempt` в WorkflowRevision 10 и `prifly-workflow/2`. Согласие владельца разрешает одну попытку с закреплённой целью. | [Workflow v2](workflows/owner-attempt/workflows/series.yaml), [пример](workflows/owner-attempt/README.md) |
+| `choice_runtime_decision` | Choice читает ответ Core через `$decisions.STAGE.ID` в **ревизии 9**. В журнале сохраняются Attempt и digest записи. | [Пример](workflows/decision-choice/README.md), workflow |
 | `next_awaiting_host` | поведение чтения, `core-next/42`: `run next` отвечает `awaiting_host` и `next_command`, когда выданное задание ждёт хоста (раньше — `idle`); `step_effects` и `effects` называют объявленный эффект шагов; текстовый `run status` печатает строки `effect` | troubleshooting |
 | `program_external_write` | `effects.class: external_write` и блок `external_write` у программы (`prifly-step/1`, `operation: process`) — **контракт 14**. `retry_class` решает судьбу прерванной программы: `idempotent` — `project continue` запускает шаг снова; `deduplicated`, `reconcile_required`, `never` — Run `uncertain` (`external_write_unreconciled`) до `run resolve`; `pure` отказывается | step, continuation-guide, troubleshooting |
 

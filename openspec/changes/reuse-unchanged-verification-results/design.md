@@ -74,12 +74,12 @@ module cache; custom compiler flags/external workspace или GOFLAGS отклю
 ### 2. Проект использует helper вместо повторного полного состава
 
 В текущем `.prifly/workflows/aif-classic/extend.yaml` standing `gate_checks`
-становится `make ci-check-once GO=...`, OpenSpec validation и diff check.
+выполняет `make check-fast GO=...`, OpenSpec validation и diff check.
 Убрать полный `make e2e` из обычного состава; explicit scenario tests из плана
 остаются обязательными. Обновить AGENTS.md, README, Codex/Claude PROJECT.md:
-implement выполняет затронутые проверки; итоговый снимок получает полный
-локальный gate перед commit, verify/commit используют helper. Изменение при
-repair требует новых checks. Проверка полноты плана и review продолжаются.
+implement и verify проверяют затронутые входы. Перед commit `make check-commit`
+проверяет байты индекса и выбирает проверки. Изменение при repair требует новых
+проверок. Проверка полноты плана и review продолжаются.
 
 Не редактировать installed upstream bridge: это drift импортированного
 package. Новые instructions не подменяют его routing, gate artifact и
@@ -170,3 +170,17 @@ protected tag, job-scoped credentials и approval environment. CLI/schema
 Rollback возвращает standing composition к raw `ci-check` и отключает CI
 preflight reuse, сохраняя полный состав и exact-SHA tag gate. Private cache
 можно удалить без миграции Authority или historical records.
+
+### Выбор проверок по изменённым входам
+
+Один скрипт выбирает проверки локально и в CI. Для обычных документов он
+проверяет явный список путей, содержимое Markdown и локальные ссылки.
+Встроенные документы, нормативные спецификации и фикстуры идут к потребителям.
+Недоступная база сравнения в CI или неизвестный путь ведут к полному набору.
+Локальная проверка перед commit сверяет рабочие байты с индексом до и после
+запуска выбранного набора. Она не записывает evidence полного набора.
+
+PR проверяет итог слияния с целевой веткой. Push в `main` сравнивает новый
+коммит с предыдущим состоянием ветки. Ручной `verify` сохраняет полный состав
+и проверку точного SHA. Все автоматические пути сообщают выбранный набор.
+Release helper и `qualify` сохраняют проверку свежести и сериализацию по SHA.

@@ -12,6 +12,8 @@ Authoring — исходные YAML-файлы, которые compiler прев
 |---|---|
 | Project profile, hosts, launches, worktree naming, queue selection | [project-profile](../examples/authoring/project-profile-authoring-reference.yaml) |
 | Workflow stages, bindings, defaults, choice/call/repeat/parallel/map/wait | [workflow](../examples/authoring/workflow-authoring-reference.yaml) |
+| Одна попытка по решению владельца, WorkflowRevision 10 | [Workflow v2 с `owner_attempt`](../examples/workflows/owner-attempt/workflows/series.yaml) |
+| Граф эпика, подтверждения и типы входов | [Граф эпика](../examples/authoring/epic-plan-guide.md) |
 | Step executor, session limits, effects, workspace trees, model, hooks | [step](../examples/authoring/step-authoring-reference.yaml) |
 | Instructions/context resources и substitutions | [context](../examples/authoring/context-authoring-reference.yaml) |
 | Automatic result/content checks | [check](../examples/authoring/check-authoring-reference.yaml) |
@@ -61,6 +63,7 @@ Project extend работает с declared root stages и routes. Вставк�
 `choice` имеет true/false/unknown; unknown не становится false.
 `call` запускает native child workflow внутри того же Run, не отдельный project start.
 `repeat` задаёт явный finite `max_iterations`; обычный backward edge вместо repeat отказывается.
+`owner_attempt` запрашивает отдельное решение на каждую попытку с закреплённой целью. [Запускаемый пример](../examples/workflows/owner-attempt/README.md).
 `parallel` задаёт branches/join/quorum/remainder; `map` фиксирует коллекцию до создания children.
 `wait` связывает declared correlation и schedule с устойчивым состоянием; late event не отменяет stop/cancel.
 `partial` — declared workflow outcome, а `blocked` — verdict шага с собственными revision/schema требованиями.
@@ -113,4 +116,4 @@ Unified composition: [пример](../examples/unified-composition/README.md).
 Низкоуровневая capability без публичного CLI handler описывается как contract boundary, а не выдуманная команда.
 Например, наличие `schedule` в capabilities не доказывает наличие top-level `prifly schedule`.
 
-См. также [индекс capabilities](capabilities.md), [команды](commands.md), [нормативный workflow contract](https://github.com/StenHigh/prifly/blob/v0.13.90/openspec/specs/workflow-and-context/spec.md).
+См. также [индекс capabilities](capabilities.md), [команды](commands.md), [нормативный workflow contract](https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/openspec/specs/workflow-and-context/spec.md).

@@ -10,6 +10,13 @@ Questionnaire показывает declared questions. `preflight` собира�
 `autonomous` выбирает только разрешённые automatic recommendations. Он не разрешает scope-changing ответ без владельца.
 Решение Run не создаёт Approval, Grant или новый effect.
 
+## Как проверить выбор ветки
+
+Для Choice ревизии 9 найдите событие `stage.choice_decided` в `prifly run events RUN`.
+Поле `inputs[].field_ref` называет шаг и ID решения. Поле `inputs[].decision` указывает Attempt и digest определения.
+Если запись есть, `record_number` задаёт её позицию в `prifly run decisions RUN`, начиная с 1.
+`record_digest` фиксирует канонические JSON-байты всей записи. Поле `route` показывает выбранный переход. [Пример трёх маршрутов](../examples/workflows/decision-choice/README.md).
+
 ## Во время Run
 
 ```text
@@ -49,11 +56,30 @@ Receipt question tool, preselection, timeout и молчание не являю
 "$PRIFLY_BIN" --project "$authority_root" run next "$RUN" --json
 ```
 
+В Full откройте «Результаты и решения» и отправьте форму текущего вопроса. Для задачи эпика используйте [ответ в связанном чате или Full](epics.md#epic-task-answer). Прямая команда выше применима к обычным Run.
+
 Для ответа используйте `pending_request_digest` и `run_version` текущего `run decisions`.
 `request_digest` receipt команды — другое значение.
 Сохранённый answer ещё не означает новую delivery. Capacity, stop или resource могут удерживать выполнение.
 Получите свежий task только после handoff. Старый envelope после yield не разрешает работу.
 Без работающего host/driver нет обещания автоматического пробуждения.
+
+## Вопрос о следующей попытке
+
+Стадия `owner_attempt` открывает запрос `decision-request/3` в WorkflowRevision 10.
+Команда `run decisions RUN --json` показывает запрос и его `pending_request_digest`.
+В `owner_target` проверьте действие (`action_ref`), цель (`target_ref`) и отчёт (`report_ref`).
+Если автор указал `target_pointer`, поле `target_label` показывает закреплённое значение. В Classic это полный SHA принятого исправления.
+
+Ответ `true` разрешает одну попытку для указанной цели. Ответ `false` ведёт на объявленный маршрут остановки.
+После следующего исправления Core создаёт новый запрос. Каждый запрос требует отдельного ответа владельца.
+Если связь прервалась, перечитайте `run decisions`. Статус `answered` в записи исходного вопроса подтверждает приём.
+Если запись по-прежнему `pending`, сверьте digest открытого вопроса перед отправкой ответа.
+
+После согласия поле `records[].authorized_attempt_id` связывает запись с допущенной попыткой.
+После отказа маршрут `on_stop` может читать выходы `owner_target` и `owner_report` стадии.
+Core 0.13.105+ сохраняет эти выходы и при отказе на первом вопросе. Они указывают на цель и отчёт из записи отказа.
+[Сквозной пример согласия и остановки](../examples/workflows/owner-attempt/README.md).
 
 ## Отчёт обо всех вопросах Attempt
 

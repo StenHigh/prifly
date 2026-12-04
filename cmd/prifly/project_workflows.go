@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -761,7 +763,7 @@ func writeProjectProfileNode(root string, document *yaml.Node) error {
 	if err := encoder.Close(); err != nil {
 		return err
 	}
-	return replaceProjectRunner(filepath.Join(root, ".prifly", "project.yaml"), buffer.String())
+	return replaceProjectFile(filepath.Join(root, ".prifly", "project.yaml"), buffer.Bytes(), 0644)
 }
 
 func registerProjectWorkflow(root, name string, origin projectWorkflowOrigin, launch projectLaunch) error {
@@ -821,24 +823,27 @@ func unregisterProjectWorkflow(root, name string, launchIDs []string) error {
 	return writeProjectProfileNode(root, document)
 }
 
-func projectDeclaredPackageIDs(root string, profile projectProfile) (map[string]string, error) {
-	ids := map[string]string{}
-	for name, pkg := range profile.Packages {
-		folder, err := projectPackageSourceLocation(root, pkg.Source)
+// Both add and update compare the candidate against the other declared packages.
+func projectWorkflowPackageIDAvailable(root string, profile projectProfile, name, candidateID string) error {
+	for _, other := range slices.Sorted(maps.Keys(profile.Packages)) {
+		if other == name {
+			continue
+		}
+		folder, err := projectPackageSourceLocation(root, profile.Packages[other].Source)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		value, err := projectYAMLDocument(filepath.Join(folder, "workflow.yaml"))
 		if err != nil {
-			return nil, refusal("project_profile_invalid", "package "+name+": "+err.Error())
+			return refusal("project_profile_invalid", "package "+other+": "+err.Error())
 		}
 		object, _ := value.(map[string]any)
 		packageValue, _ := object["package"].(map[string]any)
-		if id, _ := packageValue["id"].(string); id != "" {
-			ids[id] = name
+		if id, _ := packageValue["id"].(string); id == candidateID {
+			return refusal("project_workflow_package_conflict", "package "+candidateID+" is already declared by "+other)
 		}
 	}
-	return ids, nil
+	return nil
 }
 
 func projectWorkflowNameAvailable(root string, profile projectProfile, name string) error {
@@ -1004,14 +1009,9 @@ func installProjectWorkflow(ctx context.Context, root string, profile projectPro
 		staging.discard()
 		return projectWorkflowAddResult{}, err
 	}
-	ids, err := projectDeclaredPackageIDs(root, profile)
-	if err != nil {
+	if err := projectWorkflowPackageIDAvailable(root, profile, name, inspection.source.ID); err != nil {
 		staging.discard()
 		return projectWorkflowAddResult{}, err
-	}
-	if other, exists := ids[inspection.source.ID]; exists {
-		staging.discard()
-		return projectWorkflowAddResult{}, refusal("project_workflow_package_conflict", "package "+inspection.source.ID+" is already declared by "+other)
 	}
 	origin, err := projectWorkflowOriginFor(staging.folder, request, checkout, folder)
 	if err != nil {
@@ -1409,7 +1409,11 @@ func (c *cli) projectWorkflowsUpdate(ctx context.Context, args []string) error {
 		// settings and its model profile defaults, so following this advice
 		// destroyed decisions nobody meant to discard.
 		advice := "; copy extend.yaml and the project/ subtree aside, then remove and add the folder again, or keep maintaining it by hand"
-		if len(projectWorkflowTeamFiles(folder)) == 0 {
+		team, err := projectWorkflowTeamFiles(folder)
+		if err != nil {
+			return err
+		}
+		if len(team) == 0 {
 			advice = "; remove and add the folder again, or keep maintaining it by hand"
 		}
 		return refusal("project_workflow_modified", "local changes in "+strings.Join(projectWorkflowDriftPaths(ctx, origin, folder), ", ")+advice)
@@ -1450,43 +1454,40 @@ func (c *cli) projectWorkflowsUpdate(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	defer staging.discard()
 	upstreamExtend, err := projectOptionalFileDigest(filepath.Join(staging.folder, "extend.yaml"))
 	if err != nil {
-		staging.discard()
 		return err
 	}
 	// The team's extend.yaml is configuration, not upstream content: it moves
 	// into the new tree byte for byte, and only its upstream twin is reported.
 	if data, err := readFile(filepath.Join(folder, "extend.yaml"), flow.MaxDocumentBytes); err == nil {
 		if err := os.WriteFile(filepath.Join(staging.folder, "extend.yaml"), data, 0644); err != nil {
-			staging.discard()
 			return err
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		staging.discard()
 		return err
 	}
 	// So does the team's project/ subtree, and an upstream that ships a folder
 	// of that name is refused rather than merged with the team's files.
 	if err := carryProjectOwnedFolder(folder, staging.folder); err != nil {
-		staging.discard()
 		return err
 	}
 	inspection, err := inspectProjectWorkflowFolder(staging.root, staging.folder)
 	if err != nil {
-		staging.discard()
 		return err
 	}
 	next := origin
 	next.Ref, next.Commit, next.ExtendDigest = targetRef, checkout.commit, upstreamExtend
 	if next.Digest, err = projectWorkflowTreeDigest(staging.folder); err != nil {
-		staging.discard()
 		return err
 	}
-	if err := swapProjectWorkflowFolder(staging, folder, name); err != nil {
+	if err := projectWorkflowPackageIDAvailable(root, profile, name, inspection.source.ID); err != nil {
 		return err
 	}
-	if err := updateProjectWorkflowOrigin(root, name, next); err != nil {
+	if err := swapProjectWorkflowFolder(staging, folder, name, func() error {
+		return updateProjectWorkflowOrigin(root, name, next)
+	}); err != nil {
 		return err
 	}
 	result.Current = projectWorkflowRevision{Commit: next.Commit, Digest: next.Digest}
@@ -1503,33 +1504,34 @@ func (c *cli) projectWorkflowsUpdate(ctx context.Context, args []string) error {
 	return c.emit(result)
 }
 
-// swapProjectWorkflowFolder replaces the installed folder with the staged one
-// through two renames, so no moment leaves a half-written folder declared in
-// project.yaml.
-func swapProjectWorkflowFolder(staging projectWorkflowStaging, folder, name string) error {
-	// MkdirTemp only reserves a unique name: rename cannot replace even an
-	// empty directory on every platform, so the placeholder is removed first.
-	// ponytail: a concurrent process could take the name in between; two
-	// updates of one folder at once are not a supported workflow.
+// Keep the old folder until the profile records the new revision. On failure,
+// restore it before allowing another invocation to inspect the installed tree.
+func swapProjectWorkflowFolder(staging projectWorkflowStaging, folder, name string, writeProfile func() error) error {
 	previous, err := os.MkdirTemp(filepath.Dir(folder), ".previous-"+name+"-")
 	if err != nil {
-		staging.discard()
 		return err
 	}
 	if err := os.Remove(previous); err != nil {
-		staging.discard()
 		return err
 	}
 	if err := os.Rename(folder, previous); err != nil {
-		staging.discard()
 		return err
+	}
+	restore := func(cause error) error {
+		if err := os.Rename(previous, folder); err != nil {
+			return errors.Join(cause, fmt.Errorf("restore previous workflow from %s: %w", previous, err))
+		}
+		return cause
 	}
 	if err := os.Rename(staging.folder, folder); err != nil {
-		_ = os.Rename(previous, folder)
-		staging.discard()
-		return err
+		return restore(err)
 	}
-	staging.discard()
+	if err := writeProfile(); err != nil {
+		if moveErr := os.Rename(folder, staging.folder); moveErr != nil {
+			return errors.Join(err, fmt.Errorf("move new workflow out of the way to restore %s: %w", previous, moveErr))
+		}
+		return restore(err)
+	}
 	return os.RemoveAll(previous)
 }
 
@@ -1616,12 +1618,18 @@ func (c *cli) projectWorkflowsRemove(ctx context.Context, args []string) error {
 		}
 	}
 	sort.Strings(launchIDs)
+	team, err := projectWorkflowTeamFiles(folder)
+	if err != nil {
+		return err
+	}
 	if err := unregisterProjectWorkflow(root, name, launchIDs); err != nil {
 		return err
 	}
-	team := projectWorkflowTeamFiles(folder)
 	if err := os.RemoveAll(folder); err != nil {
 		return err
+	}
+	if c.format == "text" && os.Getenv("LOG_LEVEL") == "debug" {
+		fmt.Fprintf(c.errout, "[FIX] removed workflow folder with %d team files\n", len(team))
 	}
 	return c.emit(projectWorkflowRemoveResult{SchemaVersion: "project-workflow-remove/1", Repository: root, Name: name, Folder: pkg.Source, RemovedLaunches: launchIDs, RemovedTeamFiles: team})
 }
@@ -1630,17 +1638,24 @@ func (c *cli) projectWorkflowsRemove(ctx context.Context, args []string) error {
 // team rather than upstream. It exists so a removal can say what it takes with
 // it: extend.yaml carries the settings and the model profile defaults, and a
 // folder deleted without naming them loses decisions silently.
-func projectWorkflowTeamFiles(folder string) []string {
-	digests, err := projectWorkflowFileDigests(folder)
-	if err != nil {
-		return nil
-	}
-	team := []string{}
-	for name := range digests {
-		if projectOwnedPath(name) {
+func projectWorkflowTeamFiles(folder string) ([]string, error) {
+	var team []string
+	err := fs.WalkDir(os.DirFS(folder), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if name != "." && !projectOwnedPath(name) {
+				return fs.SkipDir
+			}
+		} else if projectOwnedPath(name) {
 			team = append(team, name)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, refusal("project_workflow_folder_invalid", "cannot list team files: "+err.Error())
 	}
 	sort.Strings(team)
-	return team
+	return team, nil
 }

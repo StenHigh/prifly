@@ -32,6 +32,16 @@ func (e *Engine) load(ctx context.Context, id string) (Run, local.ReadView, erro
 	return r, v, err
 }
 
+// liveRun is the current control observation for an executing process. An
+// observation needs neither the event cursor nor an older journal snapshot.
+func (e *Engine) liveRun(ctx context.Context, id string) (Run, error) {
+	snapshot, err := e.Store.CurrentSnapshot(ctx, id)
+	if err != nil {
+		return Run{}, err
+	}
+	return e.decodeSnapshot(snapshot)
+}
+
 func (e *Engine) decodeSnapshot(snapshot local.Snapshot) (Run, error) {
 	var r Run
 	if err := decodeState(snapshot.Data, &r); err != nil {
@@ -487,10 +497,14 @@ func (e *Engine) View(ctx context.Context, id string) (RunView, error) {
 	return view, nil
 }
 func (e *Engine) Events(ctx context.Context, id string, after int64, limit int) (local.ReadView, error) {
+	return e.EventsAt(ctx, id, -1, after, limit)
+}
+
+func (e *Engine) EventsAt(ctx context.Context, id string, cut, after int64, limit int) (local.ReadView, error) {
 	if _, err := e.readAccess(ctx); err != nil {
 		return local.ReadView{}, err
 	}
-	v, err := e.Store.Read(ctx, id, after, limit)
+	v, err := e.Store.ReadAt(ctx, id, cut, after, limit)
 	if err != nil {
 		return v, err
 	}
@@ -684,6 +698,9 @@ func nextKind(r Run) (string, string) {
 		return "publication_checks", r.PendingArtifactPublication.ID
 	}
 	if r.PendingDecision != nil {
+		if target := r.PendingDecision.OwnerTarget; target != nil && !r.cancelRequestedFor(target.InvocationID) {
+			return "waiting_decision", r.PendingDecision.DecisionID
+		}
 		attempt := r.Attempts[r.PendingDecision.AttemptID]
 		// A mixed Run does not upgrade a legacy session's waiting contract.
 		if attempt != nil && !timedSession(attempt) && r.Activations[attempt.ActivationID] != nil && !r.cancelRequestedFor(r.Activations[attempt.ActivationID].InvocationID) {

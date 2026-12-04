@@ -90,10 +90,17 @@ func (g *generator) schema(t reflect.Type) map[string]any {
 			fields = func(t reflect.Type) {
 				for i := 0; i < t.NumField(); i++ {
 					field := t.Field(i)
+					if ownerAttemptField(t, field.Name) {
+						continue
+					}
 					if t == reflect.TypeFor[prifly.Run]() && field.Name == "SchemaMigration" {
 						continue
 					}
 					if (t == reflect.TypeFor[projectwire.LaunchSummary]() || t == reflect.TypeFor[projectwire.StartResult]()) && (field.Name == "SchemaMigrationID" || field.Name == "SchemaMigrationChoice") {
+						continue
+					}
+					// Only ChoiceDecisionV2 exposes the scoped decision record.
+					if t == reflect.TypeFor[prifly.ChoiceInput]() && field.Name == "Decision" {
 						continue
 					}
 					if field.PkgPath != "" {
@@ -264,6 +271,9 @@ func (g *generator) schema(t reflect.Type) map[string]any {
 					if !g.continuation && continuationRequired(t, field.Name) {
 						optional = false
 					}
+					if t == reflect.TypeFor[prifly.DecisionRequest]() && (field.Name == "AttemptID" || field.Name == "EnvelopeDigest") {
+						optional = false
+					}
 					if !optional {
 						required = append(required, key)
 					}
@@ -322,59 +332,265 @@ func (g *generator) describe(def, field, text string) {
 }
 func enum(values ...string) map[string]any { return map[string]any{"enum": values} }
 
-// profileContracts are the generated contract sets, in the order they were
-// introduced. Selecting one generates it and everything before it, which is what
-// the chains of ORs used to spell out one profile at a time.
+// profileContracts lists the public bundles in their published dependency order.
+// Each row declares its feature flag, constraints and own document metadata.
+// The selected row determines the bundle identity. Earlier rows contribute
+// only their enabled features and constraints.
 var profileContracts = []struct {
-	flag, description string
-	enable            func(*generator)
+	flag, help             string
+	enable, constrain      func(*generator)
+	id, title, description string
 }{
-	{"core", "generate core-workflow/1 public contracts", func(g *generator) { g.core = true }},
-	{"invocations", "generate core invocation state/read version 2 contracts", func(g *generator) { g.invocations = true }},
-	{"repeats", "generate core repeat state/read version 3 contracts", func(g *generator) { g.repeats = true }},
-	{"contexts", "generate core context state/read version 4 contracts", func(g *generator) { g.contexts = true }},
-	{"sessions", "generate assisted session state/read version 5 contracts", func(g *generator) { g.sessions = true }},
-	{"waivers", "generate quality waiver state/read version 6 contracts", func(g *generator) { g.waivers = true }},
-	{"parallel", "generate branch fan-out state/read version 7 contracts", func(g *generator) { g.parallel = true }},
-	{"map", "generate sealed collection state/read version 8 contracts", func(g *generator) { g.maps = true }},
-	{"wait", "generate wait registration state/read version 9 contracts", func(g *generator) { g.waits = true }},
-	{"guard", "generate live guard state/read version 10 contracts", func(g *generator) { g.guards = true }},
-	{"reported-cost", "generate named reported cost state/read version 11 contracts", func(g *generator) { g.reportedCosts = true }},
-	{"artifact-publication", "generate early artifact publication state/read version 12 contracts", func(g *generator) { g.artifacts = true }},
-	{"artifact-closure", "generate artifact closure state/read version 13 contracts", func(g *generator) { g.closures = true }},
-	{"publication-subscription", "generate publication subscription state/read version 14 contracts", func(g *generator) { g.subscriptions = true }},
-	{"publication-checks", "generate checked artifact publication state/read version 15 contracts", func(g *generator) { g.publicationChecks = true }},
-	{"publication-new-only", "generate new-only publication source state/read version 16 contracts", func(g *generator) { g.publicationNewOnly = true }},
-	{"publication-failure", "generate terminal producer-failure interruption state/read version 17 contracts", func(g *generator) { g.publicationFailure = true }},
-	{"action-intent", "generate durable ActionIntent proposal state/read version 18 contracts", func(g *generator) { g.actionIntents = true }},
-	{"action-admission", "generate durable ActionAdmission state/read version 19 contracts", func(g *generator) { g.actionAdmissions = true }},
-	{"action-grant-admission", "generate ActionAdmission exact Grant state/read version 20 contracts", func(g *generator) { g.actionGrantAdmissions = true }},
-	{"action-delivery", "generate prepared ActionDelivery state/read version 21 contracts", func(g *generator) { g.actionDeliveries = true }},
-	{"fork", "generate linked Run fork state/read version 22 contracts", func(g *generator) { g.forks = true }},
-	{"workspace", "generate declared repository workspace state/read version 23 contracts", func(g *generator) { g.workspaces = true }},
-	{"workspace-tree", "generate workspace-tree state/read version 24 contracts", func(g *generator) { g.workspaceTrees = true }},
-	{"decision-state", "generate decision catalog state/read version 25 contracts", func(g *generator) { g.decisionState = true }},
-	{"neutral-start", "generate optional RunBrief state/read version 26 contracts", func(g *generator) { g.neutralStart = true }},
-	{"timed-session", "generate assisted timing state/read version 27 contracts", func(g *generator) { g.timedSessions = true }},
-	{"routed-session", "generate routed assisted session state/read version 28 contracts", func(g *generator) { g.routedSessions = true }},
-	{"effects-session", "generate enforced assisted effects state/read version 29 contracts", func(g *generator) { g.effectsSessions = true }},
-	{"materialized-session", "generate materialize-only tree and run failure state/read version 30 contracts", func(g *generator) { g.materializedSessions = true }},
-	{"stage-work", "generate named stage work state/read version 31 contracts", func(g *generator) { g.stageWork = true }},
-	{"environment-source", "generate declared execution value source state/read version 32 contracts", func(g *generator) { g.environmentSources = true }},
-	{"program-environment", "generate named program environment read version 33 contracts", func(g *generator) { g.programEnvironment = true }},
-	{"model-profile", "generate declared model profile session contracts", func(g *generator) { g.modelProfiles = true }},
-	{"profile-translation", "generate sealed model profile translation state/read version 35 contracts", func(g *generator) { g.profileTranslations = true }},
-	{"project-title", "generate sealed Project title state/read version 37 contracts", func(g *generator) { g.projectTitles = true }},
-	{"run-finish", "generate named Run finish next version 36 contracts", func(g *generator) { g.runFinish = true }},
-	{"recovery", "generate failed-stage recovery state/read version 38 contracts", func(g *generator) { g.recovery = true }},
-	{"external-write", "generate declared external write state/read version 39 contracts", func(g *generator) { g.externalWrite = true }},
-	{"continuation", "generate declared continuation state/read version 40 contracts", func(g *generator) { g.continuation = true }},
-	{"next-handoff", "generate next version 41 handoff contracts", func(g *generator) { g.nextHandoff = true }},
-	{"awaiting-host", "generate next version 42 awaiting-host contracts", func(g *generator) { g.awaitingHost = true }},
-	{"questions", "generate answered-questions state/read version 41 contracts", func(g *generator) { g.questions = true }},
-	{"resources", "generate exclusive-resources state/read version 42 contracts", func(g *generator) { g.resources = true }},
-	{"live-output", "generate program live-output state/read version 43 contracts", func(g *generator) { g.liveOutput = true }},
-	{"task-queue", "generate queue-bound Run state/read version 44 contracts", func(g *generator) { g.taskQueue = true }},
+	{"core", "generate core-workflow/1 public contracts", func(g *generator) { g.core = true }, nil,
+		"urn:prifly:core-public:1",
+		"Pri-Fly core workflow public DTO contracts",
+		"Generated shapes for core-workflow/1 with explicit versions and pinned configuration. Payload, graph, authority, quotas and cross-field semantic checks additionally run in the core. Foundation and baseline v1 schemas remain unchanged."},
+	{"invocations", "generate core invocation state/read version 2 contracts", func(g *generator) { g.invocations = true }, invocationConstraints,
+		"urn:prifly:core-invocation-public:2",
+		"Pri-Fly core invocation public DTO contracts",
+		"Scoped invocation state/read version 2, child linkage, per-invocation frontiers and local author registry. Legacy foundation, core version 1 and baseline WorkflowInvocation contracts remain unchanged. Tree ownership, pinned closure, control and budget invariants additionally run in the core."},
+	{"repeats", "generate core repeat state/read version 3 contracts", func(g *generator) { g.repeats = true }, repeatConstraints,
+		"urn:prifly:core-repeat-public:3",
+		"Pri-Fly bounded repeat public DTO contracts",
+		"Invocation state/read version 3 adds a bounded repeat frontier, exact business iteration identities and the latest durable decision. Earlier decisions remain in the journal. Delivered foundation, core version 1, choice and invocation version 2 bundles stay unchanged; ownership, pinned limits and atomic admission are additionally checked by the runtime."},
+	{"contexts", "generate core context state/read version 4 contracts", func(g *generator) { g.contexts = true }, contextConstraints,
+		"urn:prifly:core-context-public:4",
+		"Pri-Fly context and check public DTO contracts",
+		"Context state/read version 4, typed resources, local context transport version 2, source snapshots and check protocols. Shapes do not qualify execution capability, semantic isolation, evidence authority or a product acceptance gate. Exact ownership, data integrity, pinned limits and cross-field checks remain in runtime admission. All five delivered public bundles remain unchanged."},
+	{"sessions", "generate assisted session state/read version 5 contracts", func(g *generator) { g.sessions = true }, sessionConstraints,
+		"urn:prifly:core-session-public:5",
+		"Pri-Fly assisted session public DTO contracts",
+		"Session state/read version 5 records assisted execution: which authenticated principal holds an attempt, the pinned skill references it was handed, its claimed worktree and whether the host ever reported. A missing report is its own state and never an outcome. Shapes do not qualify host isolation, provider identity or a product acceptance gate; identity, claim ownership, deadlines and current controls remain runtime admission checks. All six delivered public bundles remain unchanged."},
+	{"waivers", "generate quality waiver state/read version 6 contracts", func(g *generator) { g.waivers = true }, waiverConstraints,
+		"urn:prifly:core-waiver-public:6",
+		"Pri-Fly quality waiver public DTO contracts",
+		"Waiver state/read version 6 records an explicit refusal to require one named quality check. A waiver is not a pass and produces no missing artifact: the check stays unpassed and the reduction stays visible as completed_with_waivers. Meaningfulness checks are outside this reach entirely. Shapes do not qualify who may waive, which reductions are acceptable or a product acceptance gate; approver access, protected classes and expiry remain runtime admission checks. All seven delivered public bundles remain unchanged."},
+	{"parallel", "generate branch fan-out state/read version 7 contracts", func(g *generator) { g.parallel = true }, parallelProfileConstraints,
+		"urn:prifly:core-parallel-public:7",
+		"Pri-Fly branch fan-out public DTO contracts",
+		"Parallel state/read version 7 records a fan-out as ordinary branch invocations and one durable join decision per settled branch. A satisfied join is not a successful outcome and a decision is evidence about one exact branch, never an instruction to run it again. This profile enters the declared branches one at a time, so a branch left out of a decided join was never entered rather than cancelled, and that disposition is recorded. Shapes do not qualify simultaneity, branch isolation or a product acceptance gate; the sealed branch order, budgets and pinned definitions remain runtime admission checks. All eight delivered public bundles remain unchanged."},
+	{"map", "generate sealed collection state/read version 8 contracts", func(g *generator) { g.maps = true }, mapConstraints,
+		"urn:prifly:core-map-public:8",
+		"Pri-Fly sealed collection public DTO contracts",
+		"Map state/read version 8 records a fan-out whose branches were derived from a collection sealed before anything was admitted: one entry per item, each carrying its typed identity, its position in the sealed collection and the artifact cut from it. A position is evidence about the collection, never a business identity, and the number 1 is not the string \"1\". An empty collection seals nothing and takes its own declared route rather than a join verdict about no branches. Shapes do not qualify simultaneity, item isolation or a product acceptance gate; the sealed identities, the declared item cap, budgets and pinned definitions remain runtime admission checks. All eight delivered public bundles remain unchanged."},
+	{"wait", "generate wait registration state/read version 9 contracts", func(g *generator) { g.waits = true }, waitConstraints,
+		"urn:prifly:core-wait-public:9",
+		"Pri-Fly wait registration public DTO contracts",
+		"Wait state/read version 9 records a durable promise that one exact signal may resolve one exact wait, and an inbox of what actually arrived. A registration is reserved before it is active, and a reserved one routes nothing. A wait resolves exactly once, on an event or on expiry, and expiry creates no event: a timeout is the absence of a signal, never a manufactured one. A refused delivery is kept with its reason, because never arriving and arriving unusable are different answers. The nonce correlates a signal to a wait and is not authentication; who may speak is the source adapter's question. Received time is the authority's and is what deadlines are judged by. Shapes do not qualify durable wakeup, timer ownership or a product acceptance gate; correlation, generation, caps and pinned definitions remain runtime admission checks. All nine delivered public bundles remain unchanged."},
+	{"guard", "generate live guard state/read version 10 contracts", func(g *generator) { g.guards = true }, guardConstraints,
+		"urn:prifly:core-guard-public:10",
+		"Pri-Fly live guard public DTO contracts",
+		"Guard state/read version 10 records the live rules one Run was registered with and the observations they were decided on. A guard reads only facts the Run already holds - its inputs and completed stage outputs - and watches nothing outside it. Logic is three-valued: true, false and unknown, where missing, null and false stay three different answers, and a type or read fault is recorded as an error rather than folded into unknown. A start guard gates an activation the graph has already chosen and never creates work; once the activation is open, the guard turning false does not take it back. A stop guard declares both its action and its reaction to unknown, and both refuse new ordinary work: there is no implicit fail-open. Firing creates the ordinary durable stop, released only by the ordinary explicit release; recovered facts never lift it by themselves. A true observed while the cursor is behind it is latched and cannot be erased by a later false, and while unprocessed observations exist the guarded scope admits nothing. Shapes do not qualify external sources, freshness, timers or a product acceptance gate; scope ownership, budgets and pinned definitions remain runtime admission checks. All ten delivered public bundles remain unchanged."},
+	{"reported-cost", "generate named reported cost state/read version 11 contracts", func(g *generator) { g.reportedCosts = true }, reportedCostConstraints,
+		"urn:prifly:core-reported-cost-public:11",
+		"Pri-Fly named reported cost public DTO contracts",
+		"Reported-cost state/read version 11 records exact non-negative decimal amounts that named sources claimed for one Attempt. Absence is unobserved, an explicit zero remains zero, and reports from different sources remain separate. Pri-Fly does not infer a price from usage, reconcile reports, convert currencies or qualify a provider bill. The assisted host principal and authority observation retain who transmitted the claims and when. Shapes do not add provider usage, rate cards, budgets, aggregation, late adjustments or a product acceptance gate. All twelve delivered public bundles remain unchanged."},
+	{"artifact-publication", "generate early artifact publication state/read version 12 contracts", func(g *generator) { g.artifacts = true }, artifactPublicationConstraints,
+		"urn:prifly:core-artifact-publication:12",
+		"Pri-Fly early artifact publication public DTO contracts",
+		"Artifact-publication state/read version 12 records a typed logical item only after the authority has copied and sealed the exact candidate bytes. Its ArtifactRef is distinct from the producer workspace path and from the eventual final StepResult. Exact command and logical-key retries retain the first accepted record without rereading a changed candidate. This slice does not add subscriptions, close manifests or executable per-item checks. All thirteen delivered public bundles remain unchanged."},
+	{"artifact-closure", "generate artifact closure state/read version 13 contracts", func(g *generator) { g.closures = true }, artifactClosureConstraints,
+		"urn:prifly:core-artifact-closure:13",
+		"Pri-Fly artifact closure public DTO contracts",
+		"Artifact-closure state/read version 13 records one authority-sealed exact manifest for a keyed-many artifact hook. Close requires the full ordered membership, is idempotent by logical hook identity, and forbids later items without settling the producer. This slice does not add subscription cursors, stream assignments or executable per-item checks. All fourteen delivered public bundles remain unchanged."},
+	{"publication-subscription", "generate publication subscription state/read version 14 contracts", func(g *generator) { g.subscriptions = true }, publicationSubscriptionConstraints,
+		"urn:prifly:core-publication-subscription:14",
+		"Pri-Fly publication subscription public DTO contracts",
+		"Publication-subscription state/read version 14 records an independent durable cursor and assignment ledger for each bounded repeat subscriber. Item, Closed and Interrupted deliveries remain distinct; a pending item stays pinned until its repeat body settles. Earlier bundles remain unchanged."},
+	{"publication-checks", "generate checked artifact publication state/read version 15 contracts", func(g *generator) { g.publicationChecks = true }, publicationChecksConstraints,
+		"urn:prifly:core-publication-checks:15",
+		"Pri-Fly checked artifact publication public DTO contracts",
+		"Checked artifact-publication state/read version 15 retains one sealed candidate while each declared per-item content check runs. The item becomes visible only with all passing evidence; pending candidates are not deliveries. Earlier bundles remain unchanged."},
+	{"publication-new-only", "generate new-only publication source state/read version 16 contracts", func(g *generator) { g.publicationNewOnly = true }, publicationNewOnlyConstraints,
+		"urn:prifly:core-publication-new-only:16",
+		"Pri-Fly new-only publication subscription public DTO contracts",
+		"New-only publication state/read version 16 records the authority event cut at which each publication wait or stream subscription began. Retained sources remain unchanged; a new-only source may consume only publications and closures committed after its durable cut. Earlier bundles remain unchanged."},
+	{"publication-failure", "generate terminal producer-failure interruption state/read version 17 contracts", func(g *generator) { g.publicationFailure = true }, publicationFailureConstraints,
+		"urn:prifly:core-publication-terminal-failure:17",
+		"Pri-Fly terminal producer-failure publication contracts",
+		"Publication state/read version 17 records an explicit terminal producer failure as an interruption, rather than pretending it was deadline expiry. Only source versions that opt into this policy take that route; earlier bundles remain unchanged."},
+	{"action-intent", "generate durable ActionIntent proposal state/read version 18 contracts", func(g *generator) { g.actionIntents = true }, actionIntentConstraints,
+		"urn:prifly:core-action-intent:18",
+		"Pri-Fly durable ActionIntent proposal contracts",
+		"Action-intent state/read version 18 records one exact tool operation proposed by the current assisted host, including its canonical digest and a copied sealed ToolDescriptor. Proposal is not an Action Admission, delivery or external effect; it consumes no approval or grant and never dispatches an adapter. Earlier bundles remain unchanged."},
+	{"action-admission", "generate durable ActionAdmission state/read version 19 contracts", func(g *generator) { g.actionAdmissions = true }, actionAdmissionConstraints,
+		"urn:prifly:core-action-admission:19",
+		"Pri-Fly durable ActionAdmission contracts",
+		"Action-admission state/read version 19 records one authority decision for a sealed ActionIntent and the exact control approvals consumed with it in the same SQLite transaction. It does not consume grants, create an ActionDelivery, dispatch an adapter or claim an external effect. Earlier bundles remain unchanged."},
+	{"action-grant-admission", "generate ActionAdmission exact Grant state/read version 20 contracts", func(g *generator) { g.actionGrantAdmissions = true }, actionGrantAdmissionConstraints,
+		"urn:prifly:core-action-grant-admission:20",
+		"Pri-Fly exact resource-scoped ActionGrantAdmission contracts",
+		"Action-grant-admission state/read version 20 records one exact resource-scoped Grant consumed atomically with any required approval and the ActionAdmission for a sealed ActionIntent. It does not create an ActionDelivery, dispatch an adapter or claim an external effect. Version 19 remains approval-only."},
+	{"action-delivery", "generate prepared ActionDelivery state/read version 21 contracts", func(g *generator) { g.actionDeliveries = true }, actionDeliveryConstraints,
+		"urn:prifly:core-action-delivery:21",
+		"Pri-Fly prepared ActionDelivery contracts",
+		"Action-delivery state/read version 21 records one prepared delivery before any adapter call. Prepared means not_started; no credential, dispatch, receipt or external effect exists. Version 20 remains admission-only."},
+	{"fork", "generate linked Run fork state/read version 22 contracts", func(g *generator) { g.forks = true }, forkConstraints,
+		"urn:prifly:core-fork:22",
+		"Pri-Fly linked Run fork contracts",
+		"Fork state/read version 22 records a new Core Run linked to one exact source Run version. It preserves the source unchanged, copies no approval, mutable worker state or action safety, and permits only explicit source outputs that are separately declared as new inputs. It does not add general trusted reuse, cross-project sharing or a transfer of external-effect authority."},
+	{"workspace", "generate declared repository workspace state/read version 23 contracts", func(g *generator) { g.workspaces = true }, workspaceConstraints,
+		"urn:prifly:core-workspace:23",
+		"Pri-Fly declared repository workspace contracts",
+		"Workspace state/read version 23 records the exact worktree or explicitly selected checkout handed to an assisted workspace-write host. It keeps authority scratch separate from repository files and does not create a provider, switch branches, reset, clean or remove a checkout. Earlier worktree-only session contracts remain unchanged."},
+	{"workspace-tree", "generate workspace-tree state/read version 24 contracts", func(g *generator) { g.workspaceTrees = true }, workspaceTreeConstraints,
+		"urn:prifly:core-workspace-tree:24",
+		"Pri-Fly workspace tree artifact contracts",
+		"Workspace-tree state/read version 24 records a declared, bounded native file manifest for an assisted repository workspace. The host reports a confined location; the runtime seals the exact files and owns all artifact references. Earlier session and workspace contracts remain unchanged."},
+	{"decision-state", "generate decision catalog state/read version 25 contracts", func(g *generator) { g.decisionState = true }, decisionStateConstraints,
+		"urn:prifly:core-decisions:25",
+		"Pri-Fly Run decision contracts",
+		"Decision state/read version 25 seals a declared catalog and its answered preflight sheet with one Run. The catalog names values only; it grants no authority, changes no graph and cannot capture an executor's undeclared native dialog. Earlier bundles remain unchanged."},
+	{"neutral-start", "generate optional RunBrief state/read version 26 contracts", func(g *generator) { g.neutralStart = true }, neutralStartConstraints,
+		"urn:prifly:core-neutral-start:26",
+		"Pri-Fly neutral Start contracts",
+		"Start v2 admits exact workflow, typed inputs and policy without a synthetic RunBrief. State/read 26 preserve its absence; prior contracts still require a brief. ExecutionEnvelope v1 remains unchanged and does not contain a brief field."},
+	{"timed-session", "generate assisted timing state/read version 27 contracts", func(g *generator) { g.timedSessions = true }, timedSessionConstraints,
+		"urn:prifly:core-timed-session:27",
+		"Pri-Fly timed assisted session contracts",
+		"State/read 27 preserves the remaining active work budget separately from declared decision waiting. Session 6 binds each delivery to its original envelope, decision context, generation and effective timing; legacy session 5 keeps its absolute deadline even in the same Run. Cooperative handover fences delivery through Core APIs, not the host process. Prior bundles remain unchanged."},
+	{"routed-session", "generate routed assisted session state/read version 28 contracts", func(g *generator) { g.routedSessions = true }, routedSessionConstraints,
+		"urn:prifly:core-routed-session:28",
+		"Pri-Fly routed assisted session contracts",
+		"State/read 28 hands every assisted step of a Run the same session 7 contract. A task names the StepResult verdicts its own node routes, so an executor no longer picks a legal verdict the graph cannot receive, and it names the deadline actually in force, whether the step declared session limits or inherited the runtime default. An absent deadline is absent rather than an empty string. Route targets, the rest of the graph and every prior bundle remain unchanged."},
+	{"effects-session", "generate enforced assisted effects state/read version 29 contracts", func(g *generator) { g.effectsSessions = true }, effectsSessionConstraints,
+		"urn:prifly:core-effects-session:29",
+		"Pri-Fly enforced assisted effects contracts",
+		"State/read 29 records, on the handoff of a step permitted no workspace effect, how each workspace the Run holds stood when the step began, and refuses the step's report with effect_not_permitted if one changed. The boundary that permitted_effects named since state 23 held by the executor's discipline alone; a dependent session paid for theirs with a reverted patch and a second test run. Session 7 tasks and submissions, route targets and every prior bundle remain unchanged."},
+	{"materialized-session", "generate materialize-only tree and run failure state/read version 30 contracts", func(g *generator) { g.materializedSessions = true }, materializedSessionConstraints,
+		"urn:prifly:core-materialized-session:30",
+		"Pri-Fly materialize-only tree and run failure contracts",
+		"State/read 30 lets a read-only assisted step be handed a captured tree: the handoff records the entries the engine materialized so settlement takes back exactly those, and the read view of a failed or cancelled Run names the diagnostic that stopped it. Session 7 tasks and submissions are unchanged."},
+	{"stage-work", "generate named stage work state/read version 31 contracts", func(g *generator) { g.stageWork = true }, stageWorkConstraints,
+		"urn:prifly:core-stage-work:31",
+		"Pri-Fly named stage work contracts",
+		"Read 31 answers what work a ready stage holds — an assisted step, a program the driver runs inside the call, or a control stage — so a host chooses how to call the driver before calling it. Reading names the work without doing it; session 7 tasks and submissions are unchanged."},
+	{"environment-source", "generate declared execution value source state/read version 32 contracts", func(g *generator) { g.environmentSources = true }, environmentSourceConstraints,
+		"urn:prifly:core-environment-source:32",
+		"Pri-Fly declared execution value source contracts",
+		"State/read 32 lets a sealed executor config name where a value comes from — an environment variable of the caller, a whole file, or one key of a NAME=value file — instead of carrying the value. The engine reads it at the moment the program starts, so nothing enters the Run, its digests or any document made from them, and a source that is absent or empty refuses the start by name rather than letting the program fail on authentication. A Run whose owner named no source is unchanged, and the next action, the preview and the step read keep their 31 contracts."},
+	{"program-environment", "generate named program environment read version 33 contracts", func(g *generator) { g.programEnvironment = true }, programEnvironmentConstraints,
+		"urn:prifly:core-program-environment:33",
+		"Pri-Fly named program environment contracts",
+		"Read 33 answers, for a ready stage whose work is a program, what that program would be given: every variable by name and, for a value read at dispatch, the place it comes from. Never a value. The answer is read from the configuration the Run sealed at its start, so a machine-local setting changed afterwards is visibly not part of this Run. It mints no state version: nothing new is recorded, every Run that can describe a program stage answers under it whatever version its state was sealed at, and the published capability document caps state_versions at 32 entries this build already fills. State, read, preview and step read keep the 32 contracts, and session 7 tasks and submissions are unchanged."},
+	{"model-profile", "generate declared model profile session contracts", func(g *generator) { g.modelProfiles = true }, modelProfileConstraints,
+		"urn:prifly:core-model-profile:34",
+		"Pri-Fly declared model profile contracts",
+		"A task names the profile of model its step's author asked for, read from the sealed plan rather than stored a second time: two places for one fact are two places it can disagree. The declaration is a property of the step, so the handoff is unchanged and no Run records it. Nothing here selects a model -- an assisted session exists before the Run and this authority holds no channel to it -- so the declaration travels to the host and what the host did with it is reported, never inferred. Every prior bundle describes the task without this field, byte for byte."},
+	{"profile-translation", "generate sealed model profile translation state/read version 35 contracts", func(g *generator) { g.profileTranslations = true }, profileTranslationConstraints,
+		"urn:prifly:core-profile-translation:35",
+		"Pri-Fly sealed model profile translation contracts",
+		"State/read 35 seals what the project decided a declared model profile name means for the host a Run was started with, and the task carries it beside the declaration with the source that said so. The values are opaque: this authority checks their shape, hands them to the host and reads no meaning from them -- selecting a model remains something it cannot do and does not claim. A machine-local edit made after the start is visibly not part of the Run, the same way the machine's environment already is. Every prior bundle describes the Run and the task without these fields, byte for byte."},
+	{"project-title", "generate sealed Project title state/read version 37 contracts", func(g *generator) { g.projectTitles = true }, nil,
+		"urn:prifly:core-project-title:37",
+		"Pri-Fly sealed Project title contracts",
+		"State/read 37 seals the optional human-facing Project title from the execution profile with a new Run. A renamed profile therefore does not rewrite prior Run history; a Run without a title remains explicitly unnamed."},
+	{"run-finish", "generate named Run finish next version 36 contracts", func(g *generator) { g.runFinish = true }, runFinishConstraints,
+		"urn:prifly:core-run-finish:36",
+		"Pri-Fly named Run finish contracts",
+		"Next 36 answers, for a Run that reached an outcome, where its graph stopped: the invocation, the finish stage and that stage's outcome, and -- where the sealed plan's own routing names exactly one such edge among the stages the Run settled -- the stage and verdict that reached it. Both halves were held already, the activation in the state and the edge in the plan, and a host that wanted the reason for an outcome ordered activations by hand and then opened the workflow source. An edge this build cannot name without choosing between candidates is absent rather than guessed, and absent means not named rather than none. It mints no state version: nothing is recorded and the answer is derived at read time, so a Run started before this build answers under it too. State, read, preview and step read keep the 35 contracts, and session 7 tasks and submissions are unchanged."},
+	{"recovery", "generate failed-stage recovery state/read version 38 contracts", func(g *generator) { g.recovery = true }, recoveryConstraints,
+		"urn:prifly:core-recovery:38",
+		"Pri-Fly failed-stage recovery contracts",
+		"State/read 38 records exact source evidence in a distinct linked Run. Reused gates remain source Attempts, while only work after the failed frontier is executed in the new Run. Previous state, read and event editions remain unchanged."},
+	{"external-write", "generate declared external write state/read version 39 contracts", func(g *generator) { g.externalWrite = true }, externalWriteConstraints,
+		"urn:prifly:core-external-write:39",
+		"Pri-Fly declared external write contracts",
+		"State/read 39 lets an assisted step declare that it changes a system this authority does not observe, and bound what it may change: the system, the changing operations and the exact target. The handoff carries that boundary to the host as the permission it acts under, verbatim -- the engine reaches nothing, receipts nothing and reads no meaning from the values, so nothing here is evidence that the change happened. Operations name changes only; reading the same system is not a change, needs no permission from here, and its absence forbids nothing. A step declaring the class without a boundary is refused, and so is one declaring a repeatable retry class, because a blind second attempt writes twice. Every prior bundle describes the handoff without this field, byte for byte."},
+	{"continuation", "generate declared continuation state/read version 40 contracts", func(g *generator) { g.continuation = true }, continuationConstraints,
+		"urn:prifly:core-continuation:40",
+		"Pri-Fly declared continuation contracts",
+		"State/read 40 carries what a workflow declares about continuing its work. The read names the Run's last accepted checkpoint -- the output a stage declared as the workflow's checkpoint, whose content is the author's and is never read here. A continuation takes exactly the inputs its workflow declares from the Run it continues and takes over that Run's claimed tree as it was left, so recovery/2 records no commit: the tree is the source's own. recovery/1 keeps the commit it chose its tree by. Every prior bundle is unchanged, byte for byte."},
+	{"next-handoff", "generate next version 41 handoff contracts", func(g *generator) { g.nextHandoff = true }, nextHandoffConstraints,
+		"urn:prifly:core-next-handoff:41",
+		"Pri-Fly next-action handoff contracts",
+		"Next 41 hands a Run to an executor that has none of the history before it: the accepted result that led to the current action -- after a blocked, the reason the step handed over -- the Run's last accepted checkpoint, the bounded repeats the action runs inside with the limit this Run applies and where the workflow goes when it is reached, and, once the Run has ended, the installed workflows that declare they continue it. Everything is derived at read time from what the Run and the installed packages already hold, so it mints no state version and the states that answered 36 answer 41. State, read, preview and step read keep the 40 contracts."},
+	{"awaiting-host", "generate next version 42 awaiting-host contracts", func(g *generator) { g.awaitingHost = true }, awaitingHostConstraints,
+		"urn:prifly:core-next-awaiting-host:42",
+		"Pri-Fly next-action awaiting-host contracts",
+		"Next 42 carries everything 41 does and names a task waiting for its host as the action awaiting_host, with the command that takes it, where 41 answered idle. It also names what each step of the Run declared it may change -- effects class, retry class and an external write's boundary -- from the sealed definitions, and what the step of the current action declares. Declarations, never observations. Derived at read time, so it mints no state version: the states that answered 41 answer 42. State, read, preview and step read keep the 40 contracts, and every earlier bundle is unchanged, byte for byte."},
+	{"questions", "generate answered-questions state/read version 41 contracts", func(g *generator) { g.questions = true }, questionConstraints,
+		"urn:prifly:core-questions:41",
+		"Pri-Fly answered-questions contracts",
+		"State/read 41 records, for every assisted report of a project Run, the questions the step met during the attempt and how each was answered: the question, the answer and its basis -- a decision the Run declares, an input of the step, the instructions it was handed, a person in the session or the executor's own judgement. The task says question_report required and a report without answered_questions is refused; an empty list is the host saying there were none. The list is the host's statement, kept on the attempt apart from the decision journal: it is no DecisionRecord, no Approval and no evidence of who answered. A runtime decision's record also keeps when it was requested, so the wait for its answer is measured. Next keeps 42 and every earlier bundle is unchanged, byte for byte."},
+	{"resources", "generate exclusive-resources state/read version 42 contracts", func(g *generator) { g.resources = true }, resourcesProfileConstraints,
+		"urn:prifly:core-resources:42",
+		"Pri-Fly exclusive-resource contracts",
+		"State/read 42 seals which root stages of a Run hold which exclusive resources, and each limit. An attempt of such a stage, or inside a call it makes, is admitted only while each of its resources has fewer holders than the limit among the attempts of every Run of the authority; otherwise it is refused as resource_busy, naming a holder, and nothing runs. Resource names are the project's and carry no meaning here. Next keeps 42 and every earlier bundle is unchanged, byte for byte."},
+	{"live-output", "generate program live-output state/read version 43 contracts", func(g *generator) { g.liveOutput = true }, liveOutputProfileConstraints,
+		"urn:prifly:core-live-output:43",
+		"Pri-Fly program live-output contracts",
+		"State/read 43 seals, in a program's executor config, whether its stdout and stderr are opened to readers of the Run and how much it may print per stream. A Run is sealed at 43 only when an executor declares either. The output itself is not Run state: the newest bytes are kept beside the Run and read as program-output-read/1. Next keeps 42 and every earlier bundle is unchanged, byte for byte."},
+	{"task-queue", "generate queue-bound Run state/read version 44 contracts", func(g *generator) { g.taskQueue = true }, taskQueueProfileConstraints,
+		"urn:prifly:core-task-queue:44",
+		"Pri-Fly queue-bound Run contracts",
+		"State/read 44 requires the immutable queue task selection and launch intent admitted with this Run. Ordinary Runs retain their previous contract. Queue ownership is local and does not change the Run outcome."},
+}
+
+func parallelProfileConstraints(g *generator) {
+	// Map introduced a successor fan-out shape. Only the original
+	// parallel bundle uses the parallel-specific constraints.
+	if !g.maps {
+		parallelConstraints(g)
+	}
+}
+
+func resourcesProfileConstraints(g *generator) {
+	g.property("runtime_Run", "schema_version", map[string]any{"const": prifly.CoreResourceStateVersion})
+	g.property("runtime_RunView", "schema_version", map[string]any{"const": prifly.CoreResourceReadVersion})
+	name := map[string]any{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"}
+	g.property("runtime_Run", "stage_resources", map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "array", "items": name, "minItems": 1}})
+	g.property("runtime_Run", "resource_limits", map[string]any{"type": "object", "propertyNames": name, "additionalProperties": map[string]any{"type": "integer", "minimum": 1, "maximum": prifly.MaxResourceLimit}})
+	g.describe("runtime_Run", "stage_resources", "For each stage of the root workflow, the exclusive resources its attempts hold, and every attempt inside a call it makes. The names are the project's; the engine reads no meaning into them.")
+	g.describe("runtime_Run", "resource_limits", "How many attempts of the whole authority may hold each resource at once, as this Run was started with. An attempt whose resource is full is refused as resource_busy and admitted on a later drive once a holder settles.")
+}
+
+func liveOutputProfileConstraints(g *generator) {
+	g.property("runtime_Run", "schema_version", map[string]any{"const": prifly.CoreLiveOutputStateVersion})
+	g.property("runtime_RunView", "schema_version", map[string]any{"const": prifly.CoreLiveOutputReadVersion})
+	g.property("runtime_ExecutorConfig", "output_limit_bytes", map[string]any{"type": "integer", "minimum": 1, "maximum": prifly.MaxProgramOutputBytes})
+	g.describe("runtime_ExecutorConfig", "live_output", "The program's stdout and stderr are opened to readers of the Run while it works: the newest 64 KiB of each, kept beside the Run, never a transcript and never its result. Absent: nothing of its output is readable beside the Run.")
+	g.describe("runtime_ExecutorConfig", "output_limit_bytes", "How much the program may print to each of stdout and stderr before it is stopped for it. Absent keeps 64 KiB.")
+}
+
+func taskQueueProfileConstraints(g *generator) {
+	g.property("runtime_Run", "schema_version", map[string]any{"const": prifly.CoreQueueStateVersion})
+	g.property("runtime_RunView", "schema_version", map[string]any{"const": prifly.CoreQueueReadVersion})
+	for _, contract := range []string{"QueueTaskBinding", "QueueTaskSummary", "QueueLaunchIntent"} {
+		raw, err := flow.ProtocolSchema(contract)
+		if err != nil {
+			panic(err)
+		}
+		var binding map[string]any
+		if err := json.Unmarshal(raw, &binding); err != nil {
+			panic(err)
+		}
+		for name, def := range binding["$defs"].(map[string]any) {
+			g.defs[name] = def
+		}
+	}
+	g.property("runtime_Run", "queue_task", map[string]any{"$ref": "#/$defs/QueueTaskBinding"})
+	g.property("runtime_Run", "queue_request_bytes", map[string]any{"type": "string", "minLength": 1, "contentEncoding": "base64", "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"})
+	def := g.defs["runtime_Run"].(map[string]any)
+	def["required"] = append(def["required"].([]string), "queue_task", "queue_request_bytes")
+	g.property("projectwire_LaunchSummary", "schema_version", map[string]any{"const": "project-launch-summary/4"})
+	g.property("projectwire_LaunchSummary", "queue_task", map[string]any{"$ref": "#/$defs/QueueTaskSelection"})
+	summaryDef := g.defs["projectwire_LaunchSummary"].(map[string]any)
+	delete(summaryDef["properties"].(map[string]any), "epic_task")
+	delete(g.defs, "projectwire_EpicLaunchReview")
+	summaryDef["required"] = append(summaryDef["required"].([]string), "review_digest")
+	g.property("projectwire_StartResult", "schema_version", map[string]any{"const": "project-start/4"})
+	g.property("projectwire_StartResult", "queue_task", map[string]any{"$ref": "#/$defs/QueueTaskBinding"})
+	g.property("projectwire_StartResult", "launch_summary", map[string]any{"$ref": "#/$defs/ProjectLaunchSummaryV4"})
+	for _, name := range []string{"projectwire_LaunchSummary", "projectwire_StartResult"} {
+		def := g.defs[name].(map[string]any)
+		def["required"] = append(def["required"].([]string), "queue_task", "author_package", "build_key")
+	}
+	def = g.defs["projectwire_StartResult"].(map[string]any)
+	def["required"] = append(def["required"].([]string), "launch_summary", "run_id", "next_command")
+	g.property("projectwire_QueueCommand", "schema_version", map[string]any{"const": "project-queue-command/1"})
+	g.property("projectwire_QueueCommand", "operation", enum("add", "update", "claim-next", "release", "complete", "reconcile"))
+	g.property("projectwire_QueueCommand", "result", map[string]any{"oneOf": []any{map[string]any{"$ref": "#/$defs/QueueTaskSummary"}, map[string]any{"$ref": "#/$defs/QueueLaunchIntent"}}})
 }
 
 // documentContracts are the author-facing documents, each produced whole by the
@@ -384,9 +600,12 @@ var documentContracts = []struct {
 	build             func() ([]byte, error)
 }{
 	{"light", "generate read-only Light contracts", lightSchema},
+	{"run-retirement", "generate Run retirement review and result", runRetirementSchema},
+	{"owner-attempt", "generate owner-authorized attempt contracts", ownerAttemptSchema},
 	{"schema-migration", "generate explicit shared schema migration contracts", schemaMigrationSchema},
 	{"launch-schema-migration", "generate saved launch migration choice contracts", launchSchemaMigrationSchema},
 	{"epic-orchestration", "generate epic orchestration and launch contracts", epicOrchestrationSchema},
+	{"epic-command-v2", "generate the linked Run binding command contract", epicCommandV2Schema},
 	{"epic-parallelism", "generate epic parallelism command and state contracts", epicParallelismSchema},
 	{"project-schema-migration", "generate Project selected migration contracts", projectSchemaMigrationSchema},
 	{"project-owned-naming", "generate project-owned naming inputs contracts", projectOwnedNamingSchema},
@@ -424,6 +643,9 @@ var documentContracts = []struct {
 	{"workflow-revision-v6", "generate WorkflowRevision v6 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV6") }},
 	{"workflow-revision-v7", "generate WorkflowRevision v7 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV7") }},
 	{"workflow-revision-v8", "generate WorkflowRevision v8 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV8") }},
+	{"workflow-revision-v9", "generate WorkflowRevision v9 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV9") }},
+	{"workflow-revision-v10", "generate WorkflowRevision v10 author contract", func() ([]byte, error) { return flow.ProtocolSchema("WorkflowRevisionV10") }},
+	{"choice-decision-v2", "generate ChoiceDecision v2 evidence contract", func() ([]byte, error) { return json.Marshal(choiceSchemaV2()) }},
 	{"run-start-v2", "generate RunStart v2 contract", func() ([]byte, error) { return flow.ProtocolSchema("RunStartV2") }},
 	{"package-manifest-v2", "generate PackageManifest v2 contract", func() ([]byte, error) { return flow.ProtocolSchema("PackageManifestV2") }},
 	{"execution-bindings", "generate explicit execution bindings contract", func() ([]byte, error) { return prifly.PublicSchema("ExecutionBindings") }},
@@ -433,6 +655,7 @@ var documentContracts = []struct {
 	{"execution-bindings-v3", "generate execution bindings contract with opened output and an output limit", func() ([]byte, error) {
 		return prifly.PublicSchema("ExecutionBindingsV3")
 	}},
+	{"artifact-attachments", "generate the attachment command and Run read contracts", func() ([]byte, error) { return prifly.PublicSchema("AttachmentCommand") }},
 	{"program-progress", "generate program progress report and read contract", func() ([]byte, error) { return prifly.PublicSchema("ProgramProgress") }},
 	{"publication-source", "generate once artifact publication source author contract", func() ([]byte, error) { return flow.PublicationSourceSchema() }},
 	{"publication-source-v2", "generate each-publication source author contract", func() ([]byte, error) { return flow.PublicationSourceSchemaV2() }},
@@ -449,7 +672,7 @@ func main() {
 	decisions := flag.Bool("run-decisions", false, "generate Run decision bridge contracts")
 	profile := make([]*bool, len(profileContracts))
 	for i, contract := range profileContracts {
-		profile[i] = flag.Bool(contract.flag, false, contract.description)
+		profile[i] = flag.Bool(contract.flag, false, contract.help)
 	}
 	document := make([]*bool, len(documentContracts))
 	for i, contract := range documentContracts {
@@ -1099,333 +1322,13 @@ func main() {
 			}
 			g.defs[name] = shape
 		}
-		bundle["$id"] = "urn:prifly:core-public:1"
-		bundle["title"] = "Pri-Fly core workflow public DTO contracts"
-		bundle["description"] = "Generated shapes for core-workflow/1 with explicit versions and pinned configuration. Payload, graph, authority, quotas and cross-field semantic checks additionally run in the core. Foundation and baseline v1 schemas remain unchanged."
-		if g.invocations {
-			invocationConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-invocation-public:2"
-			bundle["title"] = "Pri-Fly core invocation public DTO contracts"
-			bundle["description"] = "Scoped invocation state/read version 2, child linkage, per-invocation frontiers and local author registry. Legacy foundation, core version 1 and baseline WorkflowInvocation contracts remain unchanged. Tree ownership, pinned closure, control and budget invariants additionally run in the core."
-		}
-		if g.repeats {
-			repeatConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-repeat-public:3"
-			bundle["title"] = "Pri-Fly bounded repeat public DTO contracts"
-			bundle["description"] = "Invocation state/read version 3 adds a bounded repeat frontier, exact business iteration identities and the latest durable decision. Earlier decisions remain in the journal. Delivered foundation, core version 1, choice and invocation version 2 bundles stay unchanged; ownership, pinned limits and atomic admission are additionally checked by the runtime."
-		}
-		if g.contexts {
-			contextConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-context-public:4"
-			bundle["title"] = "Pri-Fly context and check public DTO contracts"
-			bundle["description"] = "Context state/read version 4, typed resources, local context transport version 2, source snapshots and check protocols. Shapes do not qualify execution capability, semantic isolation, evidence authority or a product acceptance gate. Exact ownership, data integrity, pinned limits and cross-field checks remain in runtime admission. All five delivered public bundles remain unchanged."
-		}
-		if g.sessions {
-			sessionConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-session-public:5"
-			bundle["title"] = "Pri-Fly assisted session public DTO contracts"
-			bundle["description"] = "Session state/read version 5 records assisted execution: which authenticated principal holds an attempt, the pinned skill references it was handed, its claimed worktree and whether the host ever reported. A missing report is its own state and never an outcome. Shapes do not qualify host isolation, provider identity or a product acceptance gate; identity, claim ownership, deadlines and current controls remain runtime admission checks. All six delivered public bundles remain unchanged."
-		}
-		if g.waivers {
-			waiverConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-waiver-public:6"
-			bundle["title"] = "Pri-Fly quality waiver public DTO contracts"
-			bundle["description"] = "Waiver state/read version 6 records an explicit refusal to require one named quality check. A waiver is not a pass and produces no missing artifact: the check stays unpassed and the reduction stays visible as completed_with_waivers. Meaningfulness checks are outside this reach entirely. Shapes do not qualify who may waive, which reductions are acceptable or a product acceptance gate; approver access, protected classes and expiry remain runtime admission checks. All seven delivered public bundles remain unchanged."
-		}
-		if g.guards {
-			mapConstraints(&g)
-			waitConstraints(&g)
-			guardConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-guard-public:10"
-			bundle["title"] = "Pri-Fly live guard public DTO contracts"
-			bundle["description"] = "Guard state/read version 10 records the live rules one Run was registered with and the observations they were decided on. A guard reads only facts the Run already holds - its inputs and completed stage outputs - and watches nothing outside it. Logic is three-valued: true, false and unknown, where missing, null and false stay three different answers, and a type or read fault is recorded as an error rather than folded into unknown. A start guard gates an activation the graph has already chosen and never creates work; once the activation is open, the guard turning false does not take it back. A stop guard declares both its action and its reaction to unknown, and both refuse new ordinary work: there is no implicit fail-open. Firing creates the ordinary durable stop, released only by the ordinary explicit release; recovered facts never lift it by themselves. A true observed while the cursor is behind it is latched and cannot be erased by a later false, and while unprocessed observations exist the guarded scope admits nothing. Shapes do not qualify external sources, freshness, timers or a product acceptance gate; scope ownership, budgets and pinned definitions remain runtime admission checks. All ten delivered public bundles remain unchanged."
-		}
-		if g.reportedCosts {
-			reportedCostConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-reported-cost-public:11"
-			bundle["title"] = "Pri-Fly named reported cost public DTO contracts"
-			bundle["description"] = "Reported-cost state/read version 11 records exact non-negative decimal amounts that named sources claimed for one Attempt. Absence is unobserved, an explicit zero remains zero, and reports from different sources remain separate. Pri-Fly does not infer a price from usage, reconcile reports, convert currencies or qualify a provider bill. The assisted host principal and authority observation retain who transmitted the claims and when. Shapes do not add provider usage, rate cards, budgets, aggregation, late adjustments or a product acceptance gate. All twelve delivered public bundles remain unchanged."
-		}
-		if g.artifacts {
-			artifactPublicationConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-artifact-publication:12"
-			bundle["title"] = "Pri-Fly early artifact publication public DTO contracts"
-			bundle["description"] = "Artifact-publication state/read version 12 records a typed logical item only after the authority has copied and sealed the exact candidate bytes. Its ArtifactRef is distinct from the producer workspace path and from the eventual final StepResult. Exact command and logical-key retries retain the first accepted record without rereading a changed candidate. This slice does not add subscriptions, close manifests or executable per-item checks. All thirteen delivered public bundles remain unchanged."
-			if g.closures {
-				artifactClosureConstraints(&g)
-				bundle["$id"] = "urn:prifly:core-artifact-closure:13"
-				bundle["title"] = "Pri-Fly artifact closure public DTO contracts"
-				bundle["description"] = "Artifact-closure state/read version 13 records one authority-sealed exact manifest for a keyed-many artifact hook. Close requires the full ordered membership, is idempotent by logical hook identity, and forbids later items without settling the producer. This slice does not add subscription cursors, stream assignments or executable per-item checks. All fourteen delivered public bundles remain unchanged."
-				if g.subscriptions {
-					publicationSubscriptionConstraints(&g)
-					bundle["$id"] = "urn:prifly:core-publication-subscription:14"
-					bundle["title"] = "Pri-Fly publication subscription public DTO contracts"
-					bundle["description"] = "Publication-subscription state/read version 14 records an independent durable cursor and assignment ledger for each bounded repeat subscriber. Item, Closed and Interrupted deliveries remain distinct; a pending item stays pinned until its repeat body settles. Earlier bundles remain unchanged."
-					if g.publicationChecks {
-						publicationChecksConstraints(&g)
-						bundle["$id"] = "urn:prifly:core-publication-checks:15"
-						bundle["title"] = "Pri-Fly checked artifact publication public DTO contracts"
-						bundle["description"] = "Checked artifact-publication state/read version 15 retains one sealed candidate while each declared per-item content check runs. The item becomes visible only with all passing evidence; pending candidates are not deliveries. Earlier bundles remain unchanged."
-						if g.publicationNewOnly {
-							publicationNewOnlyConstraints(&g)
-							bundle["$id"] = "urn:prifly:core-publication-new-only:16"
-							bundle["title"] = "Pri-Fly new-only publication subscription public DTO contracts"
-							bundle["description"] = "New-only publication state/read version 16 records the authority event cut at which each publication wait or stream subscription began. Retained sources remain unchanged; a new-only source may consume only publications and closures committed after its durable cut. Earlier bundles remain unchanged."
-							if g.publicationFailure {
-								publicationFailureConstraints(&g)
-								bundle["$id"] = "urn:prifly:core-publication-terminal-failure:17"
-								bundle["title"] = "Pri-Fly terminal producer-failure publication contracts"
-								bundle["description"] = "Publication state/read version 17 records an explicit terminal producer failure as an interruption, rather than pretending it was deadline expiry. Only source versions that opt into this policy take that route; earlier bundles remain unchanged."
-								if g.actionIntents {
-									actionIntentConstraints(&g)
-									bundle["$id"] = "urn:prifly:core-action-intent:18"
-									bundle["title"] = "Pri-Fly durable ActionIntent proposal contracts"
-									bundle["description"] = "Action-intent state/read version 18 records one exact tool operation proposed by the current assisted host, including its canonical digest and a copied sealed ToolDescriptor. Proposal is not an Action Admission, delivery or external effect; it consumes no approval or grant and never dispatches an adapter. Earlier bundles remain unchanged."
-									if g.actionAdmissions {
-										actionAdmissionConstraints(&g)
-										bundle["$id"] = "urn:prifly:core-action-admission:19"
-										bundle["title"] = "Pri-Fly durable ActionAdmission contracts"
-										bundle["description"] = "Action-admission state/read version 19 records one authority decision for a sealed ActionIntent and the exact control approvals consumed with it in the same SQLite transaction. It does not consume grants, create an ActionDelivery, dispatch an adapter or claim an external effect. Earlier bundles remain unchanged."
-										if g.actionGrantAdmissions {
-											actionGrantAdmissionConstraints(&g)
-											bundle["$id"] = "urn:prifly:core-action-grant-admission:20"
-											bundle["title"] = "Pri-Fly exact resource-scoped ActionGrantAdmission contracts"
-											bundle["description"] = "Action-grant-admission state/read version 20 records one exact resource-scoped Grant consumed atomically with any required approval and the ActionAdmission for a sealed ActionIntent. It does not create an ActionDelivery, dispatch an adapter or claim an external effect. Version 19 remains approval-only."
-											if g.actionDeliveries {
-												actionDeliveryConstraints(&g)
-												bundle["$id"] = "urn:prifly:core-action-delivery:21"
-												bundle["title"] = "Pri-Fly prepared ActionDelivery contracts"
-												bundle["description"] = "Action-delivery state/read version 21 records one prepared delivery before any adapter call. Prepared means not_started; no credential, dispatch, receipt or external effect exists. Version 20 remains admission-only."
-												if g.forks {
-													forkConstraints(&g)
-													bundle["$id"] = "urn:prifly:core-fork:22"
-													bundle["title"] = "Pri-Fly linked Run fork contracts"
-													bundle["description"] = "Fork state/read version 22 records a new Core Run linked to one exact source Run version. It preserves the source unchanged, copies no approval, mutable worker state or action safety, and permits only explicit source outputs that are separately declared as new inputs. It does not add general trusted reuse, cross-project sharing or a transfer of external-effect authority."
-													if g.workspaces {
-														workspaceConstraints(&g)
-														bundle["$id"] = "urn:prifly:core-workspace:23"
-														bundle["title"] = "Pri-Fly declared repository workspace contracts"
-														bundle["description"] = "Workspace state/read version 23 records the exact worktree or explicitly selected checkout handed to an assisted workspace-write host. It keeps authority scratch separate from repository files and does not create a provider, switch branches, reset, clean or remove a checkout. Earlier worktree-only session contracts remain unchanged."
-														if g.workspaceTrees {
-															workspaceTreeConstraints(&g)
-															bundle["$id"] = "urn:prifly:core-workspace-tree:24"
-															bundle["title"] = "Pri-Fly workspace tree artifact contracts"
-															bundle["description"] = "Workspace-tree state/read version 24 records a declared, bounded native file manifest for an assisted repository workspace. The host reports a confined location; the runtime seals the exact files and owns all artifact references. Earlier session and workspace contracts remain unchanged."
-														}
-													}
-												}
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
+		for _, contract := range profileContracts[:selected+1] {
+			if contract.constrain != nil {
+				contract.constrain(&g)
 			}
 		}
-		if g.decisionState {
-			decisionStateConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-decisions:25"
-			bundle["title"] = "Pri-Fly Run decision contracts"
-			bundle["description"] = "Decision state/read version 25 seals a declared catalog and its answered preflight sheet with one Run. The catalog names values only; it grants no authority, changes no graph and cannot capture an executor's undeclared native dialog. Earlier bundles remain unchanged."
-		}
-		if g.neutralStart {
-			neutralStartConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-neutral-start:26"
-			bundle["title"] = "Pri-Fly neutral Start contracts"
-			bundle["description"] = "Start v2 admits exact workflow, typed inputs and policy without a synthetic RunBrief. State/read 26 preserve its absence; prior contracts still require a brief. ExecutionEnvelope v1 remains unchanged and does not contain a brief field."
-		}
-		if g.timedSessions {
-			timedSessionConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-timed-session:27"
-			bundle["title"] = "Pri-Fly timed assisted session contracts"
-			bundle["description"] = "State/read 27 preserves the remaining active work budget separately from declared decision waiting. Session 6 binds each delivery to its original envelope, decision context, generation and effective timing; legacy session 5 keeps its absolute deadline even in the same Run. Cooperative handover fences delivery through Core APIs, not the host process. Prior bundles remain unchanged."
-		}
-		if g.routedSessions {
-			routedSessionConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-routed-session:28"
-			bundle["title"] = "Pri-Fly routed assisted session contracts"
-			bundle["description"] = "State/read 28 hands every assisted step of a Run the same session 7 contract. A task names the StepResult verdicts its own node routes, so an executor no longer picks a legal verdict the graph cannot receive, and it names the deadline actually in force, whether the step declared session limits or inherited the runtime default. An absent deadline is absent rather than an empty string. Route targets, the rest of the graph and every prior bundle remain unchanged."
-		}
-		if g.effectsSessions {
-			effectsSessionConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-effects-session:29"
-			bundle["title"] = "Pri-Fly enforced assisted effects contracts"
-			bundle["description"] = "State/read 29 records, on the handoff of a step permitted no workspace effect, how each workspace the Run holds stood when the step began, and refuses the step's report with effect_not_permitted if one changed. The boundary that permitted_effects named since state 23 held by the executor's discipline alone; a dependent session paid for theirs with a reverted patch and a second test run. Session 7 tasks and submissions, route targets and every prior bundle remain unchanged."
-		}
-		if g.materializedSessions {
-			materializedSessionConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-materialized-session:30"
-			bundle["title"] = "Pri-Fly materialize-only tree and run failure contracts"
-			bundle["description"] = "State/read 30 lets a read-only assisted step be handed a captured tree: the handoff records the entries the engine materialized so settlement takes back exactly those, and the read view of a failed or cancelled Run names the diagnostic that stopped it. Session 7 tasks and submissions are unchanged."
-		}
-		if g.stageWork {
-			stageWorkConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-stage-work:31"
-			bundle["title"] = "Pri-Fly named stage work contracts"
-			bundle["description"] = "Read 31 answers what work a ready stage holds — an assisted step, a program the driver runs inside the call, or a control stage — so a host chooses how to call the driver before calling it. Reading names the work without doing it; session 7 tasks and submissions are unchanged."
-		}
-		if g.environmentSources {
-			environmentSourceConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-environment-source:32"
-			bundle["title"] = "Pri-Fly declared execution value source contracts"
-			bundle["description"] = "State/read 32 lets a sealed executor config name where a value comes from — an environment variable of the caller, a whole file, or one key of a NAME=value file — instead of carrying the value. The engine reads it at the moment the program starts, so nothing enters the Run, its digests or any document made from them, and a source that is absent or empty refuses the start by name rather than letting the program fail on authentication. A Run whose owner named no source is unchanged, and the next action, the preview and the step read keep their 31 contracts."
-		}
-		// A profile enables every profile before it, so the block that runs
-		// last is the one that names the bundle. These are in ladder order for
-		// that reason: out of order, 34 and 35 were published carrying 33's
-		// identity, and 35 pinned the Run state to 34.
-		if g.programEnvironment {
-			programEnvironmentConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-program-environment:33"
-			bundle["title"] = "Pri-Fly named program environment contracts"
-			bundle["description"] = "Read 33 answers, for a ready stage whose work is a program, what that program would be given: every variable by name and, for a value read at dispatch, the place it comes from. Never a value. The answer is read from the configuration the Run sealed at its start, so a machine-local setting changed afterwards is visibly not part of this Run. It mints no state version: nothing new is recorded, every Run that can describe a program stage answers under it whatever version its state was sealed at, and the published capability document caps state_versions at 32 entries this build already fills. State, read, preview and step read keep the 32 contracts, and session 7 tasks and submissions are unchanged."
-		}
-		if g.modelProfiles {
-			modelProfileConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-model-profile:34"
-			bundle["title"] = "Pri-Fly declared model profile contracts"
-			bundle["description"] = "A task names the profile of model its step's author asked for, read from the sealed plan rather than stored a second time: two places for one fact are two places it can disagree. The declaration is a property of the step, so the handoff is unchanged and no Run records it. Nothing here selects a model -- an assisted session exists before the Run and this authority holds no channel to it -- so the declaration travels to the host and what the host did with it is reported, never inferred. Every prior bundle describes the task without this field, byte for byte."
-		}
-		if g.profileTranslations {
-			profileTranslationConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-profile-translation:35"
-			bundle["title"] = "Pri-Fly sealed model profile translation contracts"
-			bundle["description"] = "State/read 35 seals what the project decided a declared model profile name means for the host a Run was started with, and the task carries it beside the declaration with the source that said so. The values are opaque: this authority checks their shape, hands them to the host and reads no meaning from them -- selecting a model remains something it cannot do and does not claim. A machine-local edit made after the start is visibly not part of the Run, the same way the machine's environment already is. Every prior bundle describes the Run and the task without these fields, byte for byte."
-		}
-		if g.projectTitles {
-			bundle["$id"] = "urn:prifly:core-project-title:37"
-			bundle["title"] = "Pri-Fly sealed Project title contracts"
-			bundle["description"] = "State/read 37 seals the optional human-facing Project title from the execution profile with a new Run. A renamed profile therefore does not rewrite prior Run history; a Run without a title remains explicitly unnamed."
-		}
-		if g.runFinish {
-			runFinishConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-run-finish:36"
-			bundle["title"] = "Pri-Fly named Run finish contracts"
-			bundle["description"] = "Next 36 answers, for a Run that reached an outcome, where its graph stopped: the invocation, the finish stage and that stage's outcome, and -- where the sealed plan's own routing names exactly one such edge among the stages the Run settled -- the stage and verdict that reached it. Both halves were held already, the activation in the state and the edge in the plan, and a host that wanted the reason for an outcome ordered activations by hand and then opened the workflow source. An edge this build cannot name without choosing between candidates is absent rather than guessed, and absent means not named rather than none. It mints no state version: nothing is recorded and the answer is derived at read time, so a Run started before this build answers under it too. State, read, preview and step read keep the 35 contracts, and session 7 tasks and submissions are unchanged."
-		}
-		if g.recovery {
-			recoveryConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-recovery:38"
-			bundle["title"] = "Pri-Fly failed-stage recovery contracts"
-			bundle["description"] = "State/read 38 records exact source evidence in a distinct linked Run. Reused gates remain source Attempts, while only work after the failed frontier is executed in the new Run. Previous state, read and event editions remain unchanged."
-		}
-		if g.externalWrite {
-			externalWriteConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-external-write:39"
-			bundle["title"] = "Pri-Fly declared external write contracts"
-			bundle["description"] = "State/read 39 lets an assisted step declare that it changes a system this authority does not observe, and bound what it may change: the system, the changing operations and the exact target. The handoff carries that boundary to the host as the permission it acts under, verbatim -- the engine reaches nothing, receipts nothing and reads no meaning from the values, so nothing here is evidence that the change happened. Operations name changes only; reading the same system is not a change, needs no permission from here, and its absence forbids nothing. A step declaring the class without a boundary is refused, and so is one declaring a repeatable retry class, because a blind second attempt writes twice. Every prior bundle describes the handoff without this field, byte for byte."
-		}
-		if g.continuation {
-			continuationConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-continuation:40"
-			bundle["title"] = "Pri-Fly declared continuation contracts"
-			bundle["description"] = "State/read 40 carries what a workflow declares about continuing its work. The read names the Run's last accepted checkpoint -- the output a stage declared as the workflow's checkpoint, whose content is the author's and is never read here. A continuation takes exactly the inputs its workflow declares from the Run it continues and takes over that Run's claimed tree as it was left, so recovery/2 records no commit: the tree is the source's own. recovery/1 keeps the commit it chose its tree by. Every prior bundle is unchanged, byte for byte."
-		}
-		if g.nextHandoff {
-			nextHandoffConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-next-handoff:41"
-			bundle["title"] = "Pri-Fly next-action handoff contracts"
-			bundle["description"] = "Next 41 hands a Run to an executor that has none of the history before it: the accepted result that led to the current action -- after a blocked, the reason the step handed over -- the Run's last accepted checkpoint, the bounded repeats the action runs inside with the limit this Run applies and where the workflow goes when it is reached, and, once the Run has ended, the installed workflows that declare they continue it. Everything is derived at read time from what the Run and the installed packages already hold, so it mints no state version and the states that answered 36 answer 41. State, read, preview and step read keep the 40 contracts."
-		}
-		if g.awaitingHost {
-			awaitingHostConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-next-awaiting-host:42"
-			bundle["title"] = "Pri-Fly next-action awaiting-host contracts"
-			bundle["description"] = "Next 42 carries everything 41 does and names a task waiting for its host as the action awaiting_host, with the command that takes it, where 41 answered idle. It also names what each step of the Run declared it may change -- effects class, retry class and an external write's boundary -- from the sealed definitions, and what the step of the current action declares. Declarations, never observations. Derived at read time, so it mints no state version: the states that answered 41 answer 42. State, read, preview and step read keep the 40 contracts, and every earlier bundle is unchanged, byte for byte."
-		}
-		if g.questions {
-			questionConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-questions:41"
-			bundle["title"] = "Pri-Fly answered-questions contracts"
-			bundle["description"] = "State/read 41 records, for every assisted report of a project Run, the questions the step met during the attempt and how each was answered: the question, the answer and its basis -- a decision the Run declares, an input of the step, the instructions it was handed, a person in the session or the executor's own judgement. The task says question_report required and a report without answered_questions is refused; an empty list is the host saying there were none. The list is the host's statement, kept on the attempt apart from the decision journal: it is no DecisionRecord, no Approval and no evidence of who answered. A runtime decision's record also keeps when it was requested, so the wait for its answer is measured. Next keeps 42 and every earlier bundle is unchanged, byte for byte."
-		}
-		if g.resources {
-			g.property("runtime_Run", "schema_version", map[string]any{"const": prifly.CoreResourceStateVersion})
-			g.property("runtime_RunView", "schema_version", map[string]any{"const": prifly.CoreResourceReadVersion})
-			name := map[string]any{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"}
-			g.property("runtime_Run", "stage_resources", map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "array", "items": name, "minItems": 1}})
-			g.property("runtime_Run", "resource_limits", map[string]any{"type": "object", "propertyNames": name, "additionalProperties": map[string]any{"type": "integer", "minimum": 1, "maximum": prifly.MaxResourceLimit}})
-			g.describe("runtime_Run", "stage_resources", "For each stage of the root workflow, the exclusive resources its attempts hold, and every attempt inside a call it makes. The names are the project's; the engine reads no meaning into them.")
-			g.describe("runtime_Run", "resource_limits", "How many attempts of the whole authority may hold each resource at once, as this Run was started with. An attempt whose resource is full is refused as resource_busy and admitted on a later drive once a holder settles.")
-			bundle["$id"] = "urn:prifly:core-resources:42"
-			bundle["title"] = "Pri-Fly exclusive-resource contracts"
-			bundle["description"] = "State/read 42 seals which root stages of a Run hold which exclusive resources, and each limit. An attempt of such a stage, or inside a call it makes, is admitted only while each of its resources has fewer holders than the limit among the attempts of every Run of the authority; otherwise it is refused as resource_busy, naming a holder, and nothing runs. Resource names are the project's and carry no meaning here. Next keeps 42 and every earlier bundle is unchanged, byte for byte."
-		}
-		if g.liveOutput {
-			g.property("runtime_Run", "schema_version", map[string]any{"const": prifly.CoreLiveOutputStateVersion})
-			g.property("runtime_RunView", "schema_version", map[string]any{"const": prifly.CoreLiveOutputReadVersion})
-			g.property("runtime_ExecutorConfig", "output_limit_bytes", map[string]any{"type": "integer", "minimum": 1, "maximum": prifly.MaxProgramOutputBytes})
-			g.describe("runtime_ExecutorConfig", "live_output", "The program's stdout and stderr are opened to readers of the Run while it works: the newest 64 KiB of each, kept beside the Run, never a transcript and never its result. Absent: nothing of its output is readable beside the Run.")
-			g.describe("runtime_ExecutorConfig", "output_limit_bytes", "How much the program may print to each of stdout and stderr before it is stopped for it. Absent keeps 64 KiB.")
-			bundle["$id"] = "urn:prifly:core-live-output:43"
-			bundle["title"] = "Pri-Fly program live-output contracts"
-			bundle["description"] = "State/read 43 seals, in a program's executor config, whether its stdout and stderr are opened to readers of the Run and how much it may print per stream. A Run is sealed at 43 only when an executor declares either. The output itself is not Run state: the newest bytes are kept beside the Run and read as program-output-read/1. Next keeps 42 and every earlier bundle is unchanged, byte for byte."
-		}
-		if g.taskQueue {
-			g.property("runtime_Run", "schema_version", map[string]any{"const": prifly.CoreQueueStateVersion})
-			g.property("runtime_RunView", "schema_version", map[string]any{"const": prifly.CoreQueueReadVersion})
-			for _, contract := range []string{"QueueTaskBinding", "QueueTaskSummary", "QueueLaunchIntent"} {
-				raw, err := flow.ProtocolSchema(contract)
-				if err != nil {
-					panic(err)
-				}
-				var binding map[string]any
-				if err := json.Unmarshal(raw, &binding); err != nil {
-					panic(err)
-				}
-				for name, def := range binding["$defs"].(map[string]any) {
-					g.defs[name] = def
-				}
-			}
-			g.property("runtime_Run", "queue_task", map[string]any{"$ref": "#/$defs/QueueTaskBinding"})
-			g.property("runtime_Run", "queue_request_bytes", map[string]any{"type": "string", "minLength": 1, "contentEncoding": "base64", "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"})
-			def := g.defs["runtime_Run"].(map[string]any)
-			def["required"] = append(def["required"].([]string), "queue_task", "queue_request_bytes")
-			g.property("projectwire_LaunchSummary", "schema_version", map[string]any{"const": "project-launch-summary/4"})
-			g.property("projectwire_LaunchSummary", "queue_task", map[string]any{"$ref": "#/$defs/QueueTaskSelection"})
-			summaryDef := g.defs["projectwire_LaunchSummary"].(map[string]any)
-			delete(summaryDef["properties"].(map[string]any), "epic_task")
-			delete(g.defs, "projectwire_EpicLaunchReview")
-			summaryDef["required"] = append(summaryDef["required"].([]string), "review_digest")
-			g.property("projectwire_StartResult", "schema_version", map[string]any{"const": "project-start/4"})
-			g.property("projectwire_StartResult", "queue_task", map[string]any{"$ref": "#/$defs/QueueTaskBinding"})
-			g.property("projectwire_StartResult", "launch_summary", map[string]any{"$ref": "#/$defs/ProjectLaunchSummaryV4"})
-			for _, name := range []string{"projectwire_LaunchSummary", "projectwire_StartResult"} {
-				def := g.defs[name].(map[string]any)
-				def["required"] = append(def["required"].([]string), "queue_task", "author_package", "build_key")
-			}
-			def = g.defs["projectwire_StartResult"].(map[string]any)
-			def["required"] = append(def["required"].([]string), "launch_summary", "run_id", "next_command")
-			g.property("projectwire_QueueCommand", "schema_version", map[string]any{"const": "project-queue-command/1"})
-			g.property("projectwire_QueueCommand", "operation", enum("add", "update", "claim-next", "release", "complete", "reconcile"))
-			g.property("projectwire_QueueCommand", "result", map[string]any{"oneOf": []any{map[string]any{"$ref": "#/$defs/QueueTaskSummary"}, map[string]any{"$ref": "#/$defs/QueueLaunchIntent"}}})
-
-			bundle["$id"] = "urn:prifly:core-task-queue:44"
-			bundle["title"] = "Pri-Fly queue-bound Run contracts"
-			bundle["description"] = "State/read 44 requires the immutable queue task selection and launch intent admitted with this Run. Ordinary Runs retain their previous contract. Queue ownership is local and does not change the Run outcome."
-		}
-
-		if g.waits && !g.guards {
-			mapConstraints(&g)
-			waitConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-wait-public:9"
-			bundle["title"] = "Pri-Fly wait registration public DTO contracts"
-			bundle["description"] = "Wait state/read version 9 records a durable promise that one exact signal may resolve one exact wait, and an inbox of what actually arrived. A registration is reserved before it is active, and a reserved one routes nothing. A wait resolves exactly once, on an event or on expiry, and expiry creates no event: a timeout is the absence of a signal, never a manufactured one. A refused delivery is kept with its reason, because never arriving and arriving unusable are different answers. The nonce correlates a signal to a wait and is not authentication; who may speak is the source adapter's question. Received time is the authority's and is what deadlines are judged by. Shapes do not qualify durable wakeup, timer ownership or a product acceptance gate; correlation, generation, caps and pinned definitions remain runtime admission checks. All nine delivered public bundles remain unchanged."
-		}
-		if g.maps && !g.waits && !g.guards {
-			mapConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-map-public:8"
-			bundle["title"] = "Pri-Fly sealed collection public DTO contracts"
-			bundle["description"] = "Map state/read version 8 records a fan-out whose branches were derived from a collection sealed before anything was admitted: one entry per item, each carrying its typed identity, its position in the sealed collection and the artifact cut from it. A position is evidence about the collection, never a business identity, and the number 1 is not the string \"1\". An empty collection seals nothing and takes its own declared route rather than a join verdict about no branches. Shapes do not qualify simultaneity, item isolation or a product acceptance gate; the sealed identities, the declared item cap, budgets and pinned definitions remain runtime admission checks. All eight delivered public bundles remain unchanged."
-		}
-		if g.parallel && !g.maps {
-			parallelConstraints(&g)
-			bundle["$id"] = "urn:prifly:core-parallel-public:7"
-			bundle["title"] = "Pri-Fly branch fan-out public DTO contracts"
-			bundle["description"] = "Parallel state/read version 7 records a fan-out as ordinary branch invocations and one durable join decision per settled branch. A satisfied join is not a successful outcome and a decision is evidence about one exact branch, never an instruction to run it again. This profile enters the declared branches one at a time, so a branch left out of a decided join was never entered rather than cancelled, and that disposition is recorded. Shapes do not qualify simultaneity, branch isolation or a product acceptance gate; the sealed branch order, budgets and pinned definitions remain runtime admission checks. All eight delivered public bundles remain unchanged."
-		}
+		contract := profileContracts[selected]
+		bundle["$id"], bundle["title"], bundle["description"] = contract.id, contract.title, contract.description
 	} else {
 		g.property("runtime_TelemetryQuery", "mode", enum("catalog", "records", "aggregate"))
 		g.property("runtime_TelemetryQuery", "limit", map[string]any{"type": "integer", "minimum": 1, "maximum": 1000})

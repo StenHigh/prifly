@@ -1,0 +1,14 @@
+authoring: prifly-step/2
+id: example:step/epic-review-answer
+version: 1.0.0
+title: Ask in the task chat before repeating review
+kind: worker
+inputs:
+  task: {schema_ref: "{{schema_epic-report}}", required: true}
+outputs:
+  report: {schema_ref: "{{schema_epic-report}}", required_for: [pass]}
+executor: {adapter_ref: "{{assisted}}", operation: session}
+instructions_ref: "{{context_epic-review-answer}}"
+effects: {class: none, retry_class: pure}
+session_limits: {active_timeout_ms: null}
+result_schema_ref: "{{result}}"

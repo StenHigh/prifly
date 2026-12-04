@@ -7,12 +7,25 @@
 или флаг, а затем ведёт туда, где оно описано полностью.
 
 Это не список всех отказов и не вторая спецификация: нормативные правила
-остаются в [OpenSpec](https://github.com/StenHigh/prifly/blob/v0.13.90/openspec/specs). Сюда попадает только то, на чём
+остаются в [OpenSpec](https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/openspec/specs). Сюда попадает только то, на чём
 действительно спотыкались.
 
 Строки отказов приведены дословно, чтобы их можно было искать по выводу CLI.
 
 ## Прогон
+
+### `schema_invalid`: `/description` длиннее разрешённого `maxLength`
+
+Сравните effective limit и фактическое число Unicode code points в Problem.
+Пакет может объявить [параметр сборки](authoring/compile-parameters-guide.md) для `maxLength` своей строковой схемы.
+Core `0.13.90+` с capability `project_compile_parameters` применяет owner value до prepare/start на Project profile `/3`–`/5`.
+Установленный пакет должен содержать декларацию `compile-parameters.yaml` и совпадающую подстановку в schema.
+
+Сохраните целое число, например `32000`, в `project/compile-values.yaml` по [примеру](authoring/compile-values-authoring-reference.yaml).
+Повторите prepare и review, затем start с новым `review_digest`.
+Изменение после review получает `project_start_stale_launch`.
+`project_compile_parameter_invalid`, `project_compile_parameter_unknown` и `project_compile_parameter_binding` требуют исправления значения, имени или привязки по справочнику.
+Полный воспроизводимый пакет находится в [примере](compile-parameters/README.md).
 
 ### `ambiguous_branch`, StageActivation failed, переход в `on_error`, ни одной Attempt
 
@@ -122,7 +135,7 @@ location — **не** отказ: runtime берёт объявленный path
 Форма binding — в том же
 [`authoring/step-authoring-reference.yaml`](authoring/step-authoring-reference.yaml);
 обязанности стороны host — в
-[cli-protocol](https://github.com/StenHigh/prifly/blob/v0.13.90/openspec/specs/cli-protocol/spec.md).
+[cli-protocol](https://github.com/StenHigh/prifly/blob/7d98621f9a78af60b808e05f345ed5ad659e0bc1/openspec/specs/cli-protocol/spec.md).
 
 ### После `project workflows update` программа шага перестала запускаться
 

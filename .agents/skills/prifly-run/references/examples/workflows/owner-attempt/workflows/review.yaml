@@ -1,0 +1,28 @@
+authoring: prifly-workflow/1
+id: example:workflow/review
+version: 1.0.0
+policy_ref: "{{policy}}"
+allowed_outcomes: [succeeded, partial, rejected]
+inputs:
+  candidate: {schema_ref: "{{schema_revision}}", required: true}
+  previous_report: {schema_ref: "{{schema_revision}}", required: true}
+outputs:
+  candidate: {schema_ref: "{{schema_revision}}", required_for: [succeeded, partial]}
+  report: {schema_ref: "{{schema_revision}}", required_for: [succeeded, partial]}
+limits: {max_step_instances: 1, max_control_transitions: 4}
+entry: review
+stages:
+  review:
+    kind: step
+    step_ref: "{{step_review}}"
+    input_bindings: {candidate: $inputs.candidate, previous_report: $inputs.previous_report}
+    on: {pass: done, needs_revision: revised, fail: error, no_work: error, blocked: error}
+  done:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {candidate: $inputs.candidate, report: $stages.review.report}
+  revised:
+    kind: finish
+    outcome: partial
+    output_bindings: {candidate: $stages.review.candidate, report: $stages.review.report}
+  error: {kind: finish, outcome: rejected}

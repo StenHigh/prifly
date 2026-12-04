@@ -1139,6 +1139,15 @@ func (e *Engine) settleAssisted(ctx context.Context, runID, attemptID string) er
 // another process holds the Run, and the many re-reads of one task never pass
 // for a new start. Only the first take is kept.
 func (e *Engine) TakeSession(ctx context.Context, runID, attemptID string) (local.ApplyResult, error) {
+	return e.TakeSessionAs(ctx, runID, attemptID, "")
+}
+
+// TakeSessionAs records the name supplied by the receiving host on its first
+// acknowledgement. Authentication continues to use the session principal.
+func (e *Engine) TakeSessionAs(ctx context.Context, runID, attemptID, host string) (local.ApplyResult, error) {
+	if host != "" && !validEpicID(host) {
+		return local.ApplyResult{}, fault("invalid_request", "invalid host identifier")
+	}
 	if e.ReadOnly {
 		return local.ApplyResult{}, local.ErrReadOnly
 	}
@@ -1160,7 +1169,11 @@ func (e *Engine) TakeSession(ctx context.Context, runID, attemptID string) (loca
 		}
 		return local.ApplyResult{Receipt: receipt, Duplicate: true}, nil
 	}
-	return e.apply(ctx, e.owner, commandID, runID, "attempt.session_taken", map[string]any{"attempt_id": attemptID}, &view.Snapshot.Version, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
+	payload := map[string]any{"attempt_id": attemptID}
+	if host != "" {
+		payload["host"] = host
+	}
+	return e.apply(ctx, e.owner, commandID, runID, "attempt.session_taken", payload, &view.Snapshot.Version, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		current := r.Attempts[attemptID]
 		if current == nil || current.Session == nil {
 			return local.Change{}, local.Reject("not_found", "no assisted attempt with this identity")
@@ -1176,7 +1189,11 @@ func (e *Engine) TakeSession(ctx context.Context, runID, attemptID string) (loca
 		}
 		taken := obs
 		current.Session.Taken = &taken
-		data, err := canonical(map[string]any{"observation": obs, "attempt_id": current.ID})
+		event := map[string]any{"observation": obs, "attempt_id": current.ID}
+		if host != "" {
+			event["host"] = host
+		}
+		data, err := canonical(event)
 		return local.Change{Events: []local.EventInput{{Type: "attempt.session_taken", Version: 1, Data: data}}}, err
 	})
 }

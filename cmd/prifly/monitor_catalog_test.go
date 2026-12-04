@@ -166,7 +166,14 @@ func TestMonitorSearchBeforePagination(t *testing.T) {
 		id := fmt.Sprintf("run:%03d", i)
 		m.runs["test"][id] = monitorRun{RunSummary: prifly.RunSummary{ID: id, Subject: fmt.Sprintf("task %03d", i), Status: "completed"}}
 	}
-	for _, tc := range []struct{ query, want string }{{"?page=5", `"run_id":"run:200"`}, {"?q=task+250", `"filtered":1`}, {"?q=task+250", `"run_id":"run:250"`}} {
+	asked := m.runs["test"]["run:250"]
+	asked.Status = "running"
+	asked.Branch = &prifly.MonitorBranchFacts{Reason: prifly.MonitorBranchReason{MonitorReason: prifly.MonitorReason{Code: "decision"}, Question: &prifly.MonitorDecisionTarget{Decision: "continue", Attempt: "attempt:qa", Digest: "sha256:sealed", Record: "2"}}}
+	older := m.runs["test"]["run:249"]
+	older.Board = &prifly.MonitorBoard{Reasons: []prifly.MonitorReason{{Code: "decision"}}}
+	m.runs["test"]["run:249"] = older
+	m.runs["test"]["run:250"] = asked
+	for _, tc := range []struct{ query, want string }{{"?attention=decision", `"filtered":1`}, {"?attention=decision", `"run_id":"run:250"`}, {"?page=5", `"run_id":"run:200"`}, {"?q=task+250", `"filtered":1`}, {"?q=task+250", `"run_id":"run:250"`}} {
 		rec := httptest.NewRecorder()
 		m.listHTTP(rec, httptest.NewRequest("GET", "/api/runs"+tc.query, nil))
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), tc.want) {
@@ -252,6 +259,22 @@ func TestMonitorRelatedRunsKeepProvenanceAndPages(t *testing.T) {
 	rootRows := read("&q=%23154").Runs
 	if len(rootRows) != 2 || rootRows[0].ID != "run:154" || rootRows[1].ID != "run:independent" {
 		t.Fatalf("roots are not chronological: %+v", rootRows)
+	}
+	branches := rootRows[0].BranchOutcomes
+	if len(branches) != 116 {
+		t.Fatalf("expected every leaf across child pages, got %d", len(branches))
+	}
+	var gotRecovery bool
+	for _, tip := range branches {
+		if tip.ID == "run:recovery" {
+			gotRecovery = tip.RunCount == 3 && tip.Outcome != nil && *tip.Outcome == "succeeded"
+		}
+		if tip.ID == "run:foreign" || tip.ID == "run:continuation" {
+			t.Fatalf("unrelated or non-leaf tip %s", tip.ID)
+		}
+	}
+	if !gotRecovery {
+		t.Fatal("terminal continuation missing")
 	}
 	if tip := rootRows[0].LatestDescendant; tip == nil || tip.ID != "run:recovery" || tip.Status != "completed" || tip.Outcome == nil || *tip.Outcome != "succeeded" {
 		t.Fatalf("successful latest descendant hidden: %+v", tip)

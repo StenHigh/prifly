@@ -5,30 +5,48 @@ GOFMT ?= $(dir $(GO))gofmt
 GO_TEST_ENV := python3 -B test/e2e/go_test_environment.py
 TEST_TIMEOUT ?= 20m
 RACE_TIMEOUT ?= 60m
+CHECK_BASE ?= origin/main
+CHANGE_CHECK := $(GO_TEST_ENV) python3 -B scripts/test-changed.py --go "$(GO)" --timeout "$(TEST_TIMEOUT)" --base "$(CHECK_BASE)" $(if $(filter 1,$(CHECK_COMMITTED)),--committed)
 export GOTOOLCHAIN := local
 export GOTELEMETRY := off
 export GOCACHE := $(CURDIR)/.cache/go-build
 export GOMODCACHE := $(CURDIR)/.cache/go-mod
 
-.PHONY: build test ui-check race vet check ci-check ci-check-once check-fast test-changed test-shard test-rest shard-check scripts-check qualify fmt schemas schemas-check release-ci-check staticcheck-check vuln-check e2e examples release
+.PHONY: build test ui-check race race-shard race-shard-check race-rest vet check ci-check ci-check-once check-commit check-fast test-changed test-shard test-rest shard-check scripts-check qualify fmt schemas schemas-check release-ci-check staticcheck-check vuln-check e2e examples release
 build:
 	$(GO) build -trimpath -buildvcs=false -o bin/prifly ./cmd/prifly
 test:
 	$(GO_TEST_ENV) $(GO) test -timeout $(TEST_TIMEOUT) ./...
 race:
 	$(GO_TEST_ENV) $(GO) test -race -timeout $(RACE_TIMEOUT) ./...
-# While developing: the packages an edit can affect, the ones that import them,
-# and the tests that read the edited files by path. Never a substitute for
-# ci-check before a commit leaves the machine, nor for qualify before a release.
+# Use the same selection for development, staged commits and PRs.
 test-changed:
-	$(GO_TEST_ENV) python3 scripts/test-changed.py --go "$(GO)"
-check-fast: test-changed fmt-check refusal-check
+	$(CHANGE_CHECK)
+check-fast:
+	$(CHANGE_CHECK) --verify
+check-commit:
+	python3 -B scripts/ensure-ci-check.py --go "$(GO)" --for-commit --affected
 # CI splits the engine's tests across parallel jobs. Each test is in exactly one
 # shard; shard-check proves it, so a test that fell out of every shard fails the
 # build instead of passing unrun.
 SHARDS ?= 3
 SHARD ?= 0
 RUNTIME_PACKAGE := ./internal/runtime
+RACE_SHARDED_PACKAGES := cmd/prifly internal/runtime
+RACE_TEST := $(GO_TEST_ENV) $(GO) test -race -timeout $(RACE_TIMEOUT) -count=1 -json
+race-shard:
+	@set -eu; \
+	pattern=$$($(GO_TEST_ENV) python3 -B scripts/test-shard.py --go "$(GO)" --package "./$(RACE_PACKAGE)" --race --shards $(SHARDS) --shard $(SHARD)); \
+	$(RACE_TEST) -run "$$pattern" "./$(RACE_PACKAGE)"
+race-shard-check:
+	$(GO_TEST_ENV) python3 -B scripts/test-shard.py --go "$(GO)" --package "./$(RACE_PACKAGE)" --race --shards $(SHARDS) --shard $(SHARD) --check-log "$(RACE_LOG)"
+race-rest:
+	@set -eu; \
+	all=$$($(GO) list -race ./...); \
+	sharded=$$($(GO) list -race $(addprefix ./,$(RACE_SHARDED_PACKAGES))); \
+	rest=$$(printf '%s\n' "$$all" | grep -Fxv -e "$$(printf '%s' "$$sharded")"); \
+	test -n "$$rest"; \
+	$(RACE_TEST) $$rest
 test-shard:
 	$(GO_TEST_ENV) $(GO) test -timeout $(TEST_TIMEOUT) -run "$$(python3 scripts/test-shard.py --go "$(GO)" --package $(RUNTIME_PACKAGE) --shards $(SHARDS) --shard $(SHARD))" $(RUNTIME_PACKAGE)
 test-rest:
@@ -40,12 +58,7 @@ ui-check:
 	node cmd/prifly/light_ui_test.cjs
 scripts-check:
 	python3 -B test/e2e/test_fixture_environment.py
-	python3 -B scripts/test_light_projection.py
-	python3 -B scripts/test_release_ci_contract.py
-	python3 -B scripts/test_ensure_release_checks.py
-	python3 -B scripts/test_ensure_ci_check.py
-	python3 -B scripts/test_test_changed.py
-	python3 -B scripts/test_tag_release.py
+	python3 -B -m unittest discover -s scripts -p 'test_*.py'
 # Before a release only, on the exact commit that will be tagged: the race
 # detector and the full end-to-end suite. scripts/tag-release.py refuses a
 # commit GitHub has not qualified.

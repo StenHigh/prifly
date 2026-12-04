@@ -2,6 +2,8 @@
 
 # Новый запуск
 
+Если хост передал связь с задачей эпика, начните с [запуска в привязанном чате](epics.md#epic-task-launch).
+
 ## Выберите только объявленный launch
 
 ```sh
@@ -168,9 +170,11 @@ Checkout и запуск без Git workspace не требуют naming values.
 <a id="compile-parameters"></a>
 ## Предел схемы через параметр сборки
 
-Параметр сборки задаёт разрешённый пакетом предел до проверки task. Требуется Project profile `/3` или новее.
+Параметр сборки задаёт разрешённый пакетом предел до проверки task.
+Минимальная версия Core — `0.13.90`; нужны capability `project_compile_parameters` и Project profile `/3`–`/5`.
 Пакет объявляет параметр в `compile-parameters.yaml` версии `prifly-compile-parameters/1`.
 [Объявление](../examples/authoring/compile-parameters-authoring-reference.yaml) показывает тип, диапазон, default и точный binding к `maxLength` строковой schema.
+[Руководство](../examples/authoring/compile-parameters-guide.md) связывает все файлы; [полный пример](../examples/compile-parameters/README.md) показывает root, child и project-owned worker.
 
 1. Проверьте имя и диапазон объявленного параметра.
 2. Создайте `.prifly/workflows/NAME/project/compile-values.yaml` по [примеру](../examples/authoring/compile-values-authoring-reference.yaml).
@@ -199,3 +203,11 @@ Continue проверяет carried task по объявленному конт�
 `compile --value` остаётся разовым legacy input compilation; declared compile parameter задаётся только через owner file.
 Подстановка параметра разрешена только в его declared schema bindings.
 Package profiles и references не могут объявлять одноимённый параметр.
+
+## Повторный запуск с одобренной миграцией
+
+Capability `project_launch_schema_migration` позволяет один раз сохранить проверенный выбор для exact build.
+Используйте [inspect/set/clear](schema-migration.md#saved-launch-choice); upstream YAML менять не требуется.
+Затем обычные prepare/start выбирают запись по проекту и launch. Prepare показывает источник `saved` и generation.
+Start требует новый проверенный launch digest. Другая сборка получает отказ с причиной, пока владелец не проверит выбор.
+Разовый непустой `--schema-migration` имеет приоритет и не сохраняется автоматически.

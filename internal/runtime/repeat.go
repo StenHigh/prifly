@@ -26,7 +26,7 @@ func (r Run) iterationBody(parentID, bodyID string) (*Invocation, error) {
 		return nil, local.ErrIntegrity
 	}
 	caller := r.Activations[body.CallerActivationID]
-	if caller == nil || caller.Kind != "repeat" || caller.Status != "waiting" || caller.Settled != nil || r.currentBody(caller) != body || !r.childMatchesCaller(body, caller) {
+	if caller == nil || (caller.Kind != "repeat" && caller.Kind != flow.OwnerAttemptStage) || caller.Status != "waiting" || caller.Settled != nil || r.currentBody(caller) != body || !r.childMatchesCaller(body, caller) {
 		return nil, local.ErrIntegrity
 	}
 	return body, nil
@@ -120,7 +120,7 @@ func (e *Engine) evaluateRepeat(r Run, p *flow.Plan, a *Activation) (RepeatDecis
 	if body == nil || body.Settled == nil || body.Status != "completed" && body.Status != "failed" || body.Iteration == nil || *body.Iteration > p.Workflow.Definition.Stages[a.StageID].MaxIterations {
 		return RepeatDecision{}, local.Reject("repeat_blocked", "repeat body has no settled result")
 	}
-	limit, err := repeatLimit(p, r.WorkflowConfigurations[p.Digest], a.StageID)
+	limit, err := r.automaticRepeatLimit(p, a)
 	if err != nil {
 		return RepeatDecision{}, err
 	}
@@ -192,11 +192,15 @@ func (e *Engine) decideRepeat(ctx context.Context, r Run, view local.ReadView, p
 }
 
 func (e *Engine) commitRepeat(ctx context.Context, loaded Run, view local.ReadView, p *flow.Plan, activation *Activation, commandID string, decision RepeatDecision, nextInputs map[string]ArtifactRef) (local.ApplyResult, error) {
+	if activation == nil || activation.Repeat == nil {
+		return local.ApplyResult{}, local.ErrIntegrity
+	}
+	limit, err := loaded.automaticRepeatLimit(p, activation)
+	if err != nil {
+		return local.ApplyResult{}, err
+	}
 	payload := map[string]any{"decision": decision, "next_input_refs": nextInputs}
 	return e.applyPackageAdmission(ctx, loaded, e.owner, commandID, loaded.ID, "stage.repeat_decided", payload, &view.Snapshot.Version, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
-		if activation == nil {
-			return local.Change{}, local.ErrIntegrity
-		}
 		a := r.Activations[activation.ID]
 		if err := checkRepeatActivation(*r, p, a, "waiting"); err != nil {
 			return local.Change{}, err
@@ -207,10 +211,6 @@ func (e *Engine) commitRepeat(ctx context.Context, loaded Run, view local.ReadVi
 		}
 		if decision.SchemaVersion != RepeatDecisionVersion || decision.ID != repeatDecisionID(r.ID, a.ID, *body.Iteration) || decision.RunID != r.ID || decision.InvocationID != a.InvocationID || decision.ActivationID != a.ID || decision.StageID != a.StageID || decision.WorkflowRef != planRef(p) || decision.BodyInvocationID != body.ID || decision.Iteration != *body.Iteration || decision.BodyStatus != body.Status || (decision.BodyOutcome == nil) != (body.Outcome == nil) || decision.BodyOutcome != nil && *decision.BodyOutcome != *body.Outcome || decision.Inputs == nil || decision.Observed != (Observation{}) {
 			return local.Change{}, local.Reject("stage_conflict", "repeat decision does not belong to this body")
-		}
-		limit, err := repeatLimit(p, r.WorkflowConfigurations[p.Digest], a.StageID)
-		if err != nil {
-			return local.Change{}, err
 		}
 		if err := checkRepeatRoute(p.Workflow.Definition.Stages[a.StageID], limit, decision); err != nil {
 			return local.Change{}, err
@@ -303,4 +303,63 @@ func checkRepeatRoute(stage flow.Stage, limit int64, d RepeatDecision) error {
 		return local.Reject("stage_conflict", "repeat decision route differs from pinned plan")
 	}
 	return nil
+}
+
+// automaticRepeatLimit reserves the next entire body before creating it.
+// Every ancestor keeps its compiled base path, including the eventual exit.
+// An earlier extra iteration is counted once in every enclosing invocation,
+// even if a sibling is still running it. No reservation crosses an owner body.
+func (r Run) automaticRepeatLimit(p *flow.Plan, a *Activation) (int64, error) {
+	limit, err := repeatLimit(p, r.WorkflowConfigurations[p.Digest], a.StageID)
+	if err != nil {
+		return 0, err
+	}
+	steps, transitions, eligible := p.OwnerRepeatCost(a.StageID)
+	if !eligible || a.Repeat.IterationCount >= limit {
+		return limit, nil
+	}
+	lineage, plans, err := r.invocationPlans(a.InvocationID)
+	if err != nil {
+		return 0, err
+	}
+	// Only shared ancestors compete. Stop at the nearest owner body, whose
+	// finite budget is isolated from its caller.
+	type remaining struct{ steps, transitions int64 }
+	headroom := make(map[string]remaining, len(lineage))
+	for i, ancestor := range lineage {
+		s, c := plans[i].AutomaticHeadroom()
+		headroom[ancestor.ID] = remaining{s, c}
+		if ancestor.OwnerRecordNumber != 0 {
+			break
+		}
+	}
+	root := plans[len(plans)-1]
+	for _, caller := range r.Activations {
+		if caller.Repeat == nil || caller.Repeat.IterationCount <= 1 {
+			continue
+		}
+		parents, callerPlans, err := r.invocationPlansFromRoot(caller.InvocationID, root)
+		if err != nil {
+			return 0, err
+		}
+		priorSteps, priorTransitions, ok := callerPlans[0].OwnerRepeatCost(caller.StageID)
+		if !ok {
+			continue
+		}
+		extra := caller.Repeat.IterationCount - 1
+		for _, parent := range parents {
+			if free, shared := headroom[parent.ID]; shared {
+				headroom[parent.ID] = remaining{free.steps - extra*priorSteps, free.transitions - extra*priorTransitions}
+			}
+			if parent.OwnerRecordNumber != 0 {
+				break
+			}
+		}
+	}
+	for _, free := range headroom {
+		if steps > free.steps || transitions > free.transitions {
+			return a.Repeat.IterationCount, nil
+		}
+	}
+	return limit, nil
 }

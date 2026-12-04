@@ -8,6 +8,9 @@ import (
 	"github.com/stenhigh/prifly/internal/flow"
 )
 
+//go:embed run-retirement.schema.json
+var runRetirementContracts []byte
+
 //go:embed storage-budget-status.schema.json
 var storageBudgetStatusContracts []byte
 
@@ -25,6 +28,9 @@ var publicContracts []byte
 
 //go:embed core-public.schema.json
 var corePublicContracts []byte
+
+//go:embed choice-decision-v2.schema.json
+var choiceDecisionV2Contracts []byte
 
 //go:embed choice-decision.schema.json
 var choiceContracts []byte
@@ -189,6 +195,9 @@ var workflowCompositionPointsContracts []byte
 //go:embed light.schema.json
 var lightContracts []byte
 
+//go:embed owner-attempt.schema.json
+var ownerAttemptContracts []byte
+
 //go:embed schema-migration.schema.json
 var schemaMigrationPublicContracts []byte
 
@@ -204,8 +213,14 @@ var epicOrchestrationPublicContracts []byte
 //go:embed epic-parallelism.schema.json
 var epicParallelismPublicContracts []byte
 
+//go:embed epic-command-v2.schema.json
+var epicCommandV2Contracts []byte
+
+//go:embed attachments.schema.json
+var attachmentContracts []byte
+
 func publicBundles() [][]byte {
-	return append(historicalPublicBundles(), workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts, epicParallelismPublicContracts)
+	return append(historicalPublicBundles(), choiceDecisionV2Contracts, workflowCompositionContracts, workflowCompositionPointsContracts, projectOwnedNamingContracts, schemaMigrationPublicContracts, projectSchemaMigrationPublicContracts, launchSchemaMigrationPublicContracts, epicOrchestrationPublicContracts, epicCommandV2Contracts, epicParallelismPublicContracts, ownerAttemptContracts, attachmentContracts, runRetirementContracts)
 }
 
 func historicalPublicBundles() [][]byte {
@@ -248,4 +263,14 @@ func PublicSchema(name string) ([]byte, error) {
 		return json.Marshal(bundle)
 	}
 	return nil, &flow.Problem{Code: "unsupported_contract", Message: "Unknown explicitly selected public contract"}
+}
+
+// ValidatePublicSchema validates a JSON response against a named schema from
+// the embedded public contract bundles.
+func ValidatePublicSchema(name string, data []byte) error {
+	schema, err := PublicSchema(name)
+	if err != nil {
+		return err
+	}
+	return flow.ValidateEmbeddedSchema(schema, data)
 }

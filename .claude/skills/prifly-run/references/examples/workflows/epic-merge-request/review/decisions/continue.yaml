@@ -1,0 +1,12 @@
+authoring: prifly-run-decision/1
+id: continue_review
+title: Run one more bounded review series
+description: Three simulated rounds left open findings.
+phase: runtime
+required: false
+automatic: false
+choices:
+  - {id: "yes", title: Continue in this Run, value: "yes"}
+  - {id: "no", title: End the review, value: "no"}
+sensitivity: scope-changing
+destination: {kind: session_context, name: continue_review}

@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "Pri-Fly · Монитор задач",
+  "short_name": "Pri-Fly",
+  "lang": "ru",
+  "description": "Состояние задач, результаты и уведомления Pri-Fly",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#10171f",
+  "theme_color": "#10171f",
+  "icons": [
+    {
+      "src": "/monitor-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/monitor-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

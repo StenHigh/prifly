@@ -91,6 +91,76 @@ class Evidence(unittest.TestCase):
         (self.root/'code.go').write_text('staged');self.git('add','code.go');(self.root/'code.go').write_text('different')
         self.assertEqual(self.ensure(for_commit=True),2);self.assertEqual(self.count,[])
 
+    def test_commit_refuses_changes_to_unstaged_source(self):
+        (self.root/'code.go').write_text('staged')
+        self.git('add','code.go')
+        (self.root/'Makefile').write_text('working copy only')
+        self.assertEqual(self.ensure(for_commit=True),2)
+        self.assertEqual(self.count,[])
+
+    def test_commit_refuses_untracked_and_ignored_source(self):
+        for name in ('helper.py','ignored-helper.py'):
+            with self.subTest(name=name):
+                path=self.root/name
+                path.write_text('working copy only')
+                self.assertEqual(self.ensure(for_commit=True),2)
+                path.unlink()
+        self.assertEqual(self.count,[])
+
+    def test_commit_checks_raw_bytes_even_for_assume_unchanged_files(self):
+        self.git('update-index','--assume-unchanged','code.go')
+        (self.root/'code.go').write_text('hidden by git diff')
+        self.assertEqual(self.ensure(for_commit=True),2)
+        self.assertEqual(self.count,[])
+
+    def test_commit_ignores_generated_cache_but_not_intent_to_add(self):
+        cache=self.root/'.cache'
+        cache.mkdir()
+        (cache/'generated').write_text('build output')
+        self.assertEqual(self.ensure(for_commit=True),0)
+        (self.root/'helper.py').touch()
+        self.git('add','-N','helper.py')
+        self.assertEqual(self.ensure(for_commit=True),2)
+        self.assertEqual(self.count,['ci-check'])
+
+    def test_only_ignored_machine_local_profile_is_exempt_from_commit_inputs(self):
+        profile=self.root/'.prifly'
+        profile.mkdir()
+        ignore=profile/'.gitignore'
+        ignore.write_text('local.yaml\n')
+        self.git('add','.prifly/.gitignore')
+        before=m.source_snapshot(self.root)
+        local=profile/'local.yaml'
+        local.write_text('authority_root: /tmp/local-authority\n')
+        self.assertNotEqual(m.source_snapshot(self.root),before)
+        self.assertEqual(self.ensure(for_commit=True),0)
+
+        ignore.write_text('local.example.yaml\n')
+        self.git('add','.prifly/.gitignore')
+        self.assertEqual(self.ensure(for_commit=True),2)
+
+        ignore.write_text('local.yaml\n')
+        self.git('add','.prifly/.gitignore')
+        self.git('add','--force','.prifly/local.yaml')
+        local.write_text('authority_root: /tmp/another-local-authority\n')
+        self.assertEqual(self.ensure(for_commit=True),2)
+        self.assertEqual(self.count,['ci-check'])
+
+    def test_commit_refuses_an_index_change_during_execution(self):
+        file=self.root/'code.go'
+        file.write_text('staged')
+        self.git('add','code.go')
+
+        def mutate(root,go,target,log,env):
+            file.write_text('another staged version')
+            self.git('add','code.go')
+            file.write_text('staged')
+            return self.execute(root,go,target,log,env)
+
+        with patch.object(m,'execute',side_effect=mutate):
+            self.assertEqual(self.ensure(for_commit=True),2)
+        self.assertFalse(self.receipt().exists())
+
     def test_concurrent_calls_have_one_full_batch(self):
         def slow(*args):time.sleep(.05);return self.execute(*args)
         result=[]

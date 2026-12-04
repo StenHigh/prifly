@@ -218,6 +218,9 @@ func (c *cli) projectCompile(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if *explain && source.Composition == nil {
+		return refusal("project_composition_marker_required", "--explain requires a composed workflow")
+	}
 	for name := range compiledValues {
 		if source.CompileParameterNames[name] {
 			return refusal("project_compile_parameter_invalid", name+": use project/compile-values.yaml for a declared compile parameter")
@@ -257,13 +260,10 @@ func (c *cli) projectCompile(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	complete = true
 	if *explain {
-		if result.Composition == nil {
-			return refusal("project_composition_marker_required", "--explain requires a composed workflow")
-		}
 		result.Explanation = projectCompositionExplain(source, options, result.Components)
 	}
+	complete = true
 	return c.emit(result)
 }
 
@@ -987,7 +987,11 @@ func projectFolderWorkflowDefinition(value any) (map[string]any, error) {
 			result[key] = field
 		}
 	}
-	result["authoring"] = "prifly-workflow/1"
+	result["authoring"] = flow.WorkflowAuthoringVersion
+	stages, _ := result["stages"].(map[string]any)
+	if result["schema_version"] == flow.WorkflowRevisionOwnerAttemptVersion || flow.AuthoringUsesOwnerAttempt(stages) {
+		result["authoring"] = flow.WorkflowOwnerAuthoringVersion
+	}
 	return result, nil
 }
 
@@ -1701,7 +1705,7 @@ func projectApplyExtensions(component *projectCompileComponent, components []pro
 	return err
 }
 
-func projectValidatePackageWorkflows(components []projectCompileComponent, base flow.Registry, raisedByInsertion bool, reported *[]string, nativeCallContext bool) error {
+func projectValidatePackageWorkflows(components []projectCompileComponent, base flow.Registry, catalog *prifly.DecisionCatalog, raisedByInsertion bool, reported *[]string, nativeCallContext bool) error {
 	registry := make(flow.Registry, len(base)+len(components))
 	for ref, data := range base {
 		registry[ref] = data
@@ -1722,12 +1726,15 @@ func projectValidatePackageWorkflows(components []projectCompileComponent, base 
 			// owner did not write and cannot get changed. Requiring it of them
 			// was a refusal with no exit; the rule now applies to the stages the
 			// insertion authored, and the rest are named here instead.
-			_, unclosed, err := flow.CompileCoreExtended(component.Bytes, "json", registry, resources, raisedByInsertion)
+			plan, unclosed, err := flow.CompileCoreExtended(component.Bytes, "json", registry, resources, raisedByInsertion)
 			if err != nil {
 				if nativeCallContext {
 					return &prifly.Fault{Code: "project_compile_invalid_workflow", Message: "compiled workflow failed native validation", Cause: err}
 				}
 				return refusal("project_compile_invalid_workflow", err.Error())
+			}
+			if err := prifly.ValidateChoiceDecisions(plan, catalog); err != nil {
+				return err
 			}
 			if len(unclosed) != 0 {
 				sort.Strings(unclosed)

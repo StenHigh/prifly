@@ -87,12 +87,8 @@ func (p *Plan) checkJoin(stage Stage, id, path string) error {
 	return nil
 }
 
-// A parallel stage exposes no stage outputs yet: consuming branch results needs
-// an aggregate contract that is not settled. Referencing one is refused with
-// that reason rather than resolving to nothing.
-// checkParallelOutputReferences allows the one port a parallel stage produces
-// and refuses any other. A reference to a port the stage cannot produce must
-// fail by name rather than resolve to nothing at run time.
+// checkParallelOutputReferences checks references to the single output port
+// produced by a parallel or map stage.
 func (p *Plan) checkParallelOutputReferences() error {
 	stages := p.Workflow.Definition.Stages
 	refuse := func(binding Binding, path string) error {
@@ -146,6 +142,7 @@ func (p *Plan) checkCoreGraph() error {
 	edges := make(map[string][]graphEdge, len(stages))
 	indegree := make(map[string]int, len(stages))
 	referenced := make(map[outputKey]bool)
+	fanOutOutputsChecked := false
 	for _, id := range keys(stages) {
 		stage := stages[id]
 		path := "/definition/stages/" + escapePointer(id)
@@ -163,6 +160,10 @@ func (p *Plan) checkCoreGraph() error {
 				edges[id] = append(edges[id], graphEdge{target: branch.Next, publicationStage: p.itemPredicatePublicationStage(branch.Predicate)})
 				indegree[branch.Next]++
 				if err := predicateFields(branch.Predicate, branchPath+"/predicate", func(ref FieldRef, _ string) error {
+					if ref.From == RecordedDecisionSource {
+						// The empty port tracks a producer even when it has no outputs.
+						referenced[outputKey{ref.StageID, ""}] = true
+					}
 					if ref.From == "stage_output" {
 						referenced[outputKey{ref.StageID, ref.Port}] = true
 					}
@@ -182,7 +183,7 @@ func (p *Plan) checkCoreGraph() error {
 				indegree[route.target]++
 			}
 		}
-		if stage.Kind == "repeat" {
+		if stage.Kind == "repeat" || stage.Kind == OwnerAttemptStage {
 			body := p.Repeats[id]
 			if stage.LimitConfiguration != "" {
 				input, exists := w.Inputs[stage.LimitConfiguration]
@@ -212,7 +213,7 @@ func (p *Plan) checkCoreGraph() error {
 				edges[id] = append(edges[id], graphEdge{target: target, verdict: outcome, repeatRoute: "on_complete"})
 				indegree[target]++
 			}
-			for _, route := range []struct{ name, target string }{{"on_limit", stage.OnLimit}, {"on_unknown", stage.OnUnknown}} {
+			for _, route := range []struct{ name, target string }{{"on_limit", stage.OnLimit}, {"on_unknown", stage.OnUnknown}, {"on_stop", stage.OnStop}} {
 				if route.target == "" {
 					continue
 				}
@@ -222,7 +223,11 @@ func (p *Plan) checkCoreGraph() error {
 				edges[id] = append(edges[id], graphEdge{target: route.target, repeatRoute: route.name})
 				indegree[route.target]++
 			}
-			if err := predicateFields(stage.Until, path+"/until", func(ref FieldRef, _ string) error {
+			if stage.Kind == OwnerAttemptStage {
+				if err := p.checkOwnerAction(stage, body, path); err != nil {
+					return err
+				}
+			} else if err := predicateFields(stage.Until, path+"/until", func(ref FieldRef, _ string) error {
 				if ref.From == "stage_output" {
 					referenced[outputKey{ref.StageID, ref.Port}] = true
 				}
@@ -256,10 +261,11 @@ func (p *Plan) checkCoreGraph() error {
 				indegree[route.target]++
 			}
 		}
-		if stage.Kind == "parallel" || stage.Kind == "map" {
+		if !fanOutOutputsChecked && (stage.Kind == "parallel" || stage.Kind == "map") {
 			if err := p.checkParallelOutputReferences(); err != nil {
 				return err
 			}
+			fanOutOutputsChecked = true
 		}
 		for _, verdict := range keys(stage.On) {
 			if stage.Kind == "call" && !slices.Contains(p.Calls[id].Workflow.AllowedOutcomes, verdict) {
@@ -336,6 +342,33 @@ func (p *Plan) checkCoreGraph() error {
 		return problem("cycle", "/definition/stages", "stage graph contains a cycle; repeats require an explicit supported operator")
 	}
 	p.Sequence = queue
+	if w.SchemaVersion == WorkflowRevisionOwnerAttemptVersion {
+		// Only choices can stand between an automatic limit and the owner. A
+		// choice can instead finish when there is no accepted repair to review.
+		leadsToOwner := make(map[string]bool)
+		for i := len(queue) - 1; i >= 0; i-- {
+			id := queue[i]
+			stage := stages[id]
+			switch stage.Kind {
+			case OwnerAttemptStage:
+				leadsToOwner[id] = true
+			case "choice":
+				for _, edge := range edges[id] {
+					if leadsToOwner[edge.target] {
+						leadsToOwner[id] = true
+						break
+					}
+				}
+			case "repeat":
+				if leadsToOwner[stage.OnLimit] {
+					if p.ownerRepeats == nil {
+						p.ownerRepeats = make(map[string]bool)
+					}
+					p.ownerRepeats[id] = true
+				}
+			}
+		}
+	}
 	available := map[string]map[outputKey]bool{w.Definition.Entry: {}}
 	costs := make(map[string]executionCost)
 	if p.Checks != nil {
@@ -357,6 +390,7 @@ func (p *Plan) checkCoreGraph() error {
 	if work > 1_000_000 {
 		return problem("graph_validation_limit", "/definition", "nested graph proof exceeds one million work units")
 	}
+	strictAdmission := p.compilation == nil || !p.compilation.pinnedReplay
 	for _, id := range queue {
 		stage, facts := stages[id], available[id]
 		path := "/definition/stages/" + escapePointer(id)
@@ -384,6 +418,11 @@ func (p *Plan) checkCoreGraph() error {
 				branchPath := fmt.Sprintf("%s/branches/%d", path, i)
 				if err := checkChildInputBindings(branch.InputBindings, child.Workflow.Inputs, true, branchPath+"/input_bindings", check); err != nil {
 					return err
+				}
+				if strictAdmission {
+					if err := p.checkChildDepth(child); err != nil {
+						return err
+					}
 				}
 				summed, err := p.addCost(increment, child.bounds.prefix)
 				if err != nil {
@@ -422,7 +461,7 @@ func (p *Plan) checkCoreGraph() error {
 			// would be no bound at all, since the list is not known until run time.
 			body := p.Maps[id]
 			increment.transitions = 2
-			if err := checkChildInputBindings(stage.InputBindings, body.Workflow.Inputs, false, path+"/input_bindings", check); err != nil {
+			if err := checkChildInputBindings(stage.InputBindings, body.Workflow.Inputs, strictAdmission, path+"/input_bindings", check, stage.ItemInput); err != nil {
 				return err
 			}
 			if stage.Items != nil {
@@ -437,11 +476,10 @@ func (p *Plan) checkCoreGraph() error {
 				}
 				increment = summed
 			}
-			p.bounds.depth = max(p.bounds.depth, body.bounds.depth+1)
-			if p.bounds.depth > w.Limits.MaxChildDepth {
-				return problem("limit_exceeded", "/limits/max_child_depth", "child invocations exceed the workflow's descendant depth limit")
+			if err := p.checkChildDepth(body); err != nil {
+				return err
 			}
-		case "call", "repeat":
+		case "call", "repeat", OwnerAttemptStage:
 			child := p.BodyPlan(id)
 			if stage.Kind == "call" {
 				if err := checkChildInputBindings(stage.InputBindings, child.Workflow.Inputs, true, path+"/input_bindings", check); err != nil {
@@ -456,10 +494,16 @@ func (p *Plan) checkCoreGraph() error {
 				}); err != nil {
 					return err
 				}
-				if err := checkChildInputBindings(stage.NextBindings, child.Workflow.Inputs, stage.MaxIterations > 1, path+"/next_bindings", func(binding Binding, target Port, required bool, bindingPath string) error {
+				if err := checkChildInputBindings(stage.NextBindings, child.Workflow.Inputs, stage.MaxIterations > 1 || stage.Kind == OwnerAttemptStage, path+"/next_bindings", func(binding Binding, target Port, required bool, bindingPath string) error {
 					return p.checkRepeatBinding(binding, target, required, child, id, stage.ContinueOn, facts, bindingPath)
 				}); err != nil {
 					return err
+				}
+				if stage.Kind == OwnerAttemptStage {
+					if err := p.checkChildDepth(child); err != nil {
+						return err
+					}
+					break
 				}
 				if err := p.checkStreamRepeat(stage, id, child, path); err != nil {
 					return err
@@ -470,9 +514,8 @@ func (p *Plan) checkCoreGraph() error {
 					return err
 				}
 			}
-			p.bounds.depth = max(p.bounds.depth, child.bounds.depth+1)
-			if p.bounds.depth > w.Limits.MaxChildDepth {
-				return problem("limit_exceeded", "/limits/max_child_depth", "child invocations exceed the workflow's descendant depth limit")
+			if err := p.checkChildDepth(child); err != nil {
+				return err
 			}
 		case "finish":
 			if err := p.checkFinishBindings(stage, path, check); err != nil {
@@ -482,6 +525,9 @@ func (p *Plan) checkCoreGraph() error {
 		case "choice":
 			for i, branch := range stage.Branches {
 				if err := predicateFields(branch.Predicate, fmt.Sprintf("%s/branches/%d/predicate", path, i), func(ref FieldRef, fieldPath string) error {
+					if ref.From == RecordedDecisionSource {
+						return p.checkDecisionField(ref, facts, fieldPath)
+					}
 					return p.checkFieldRef(ref, facts, fieldPath)
 				}); err != nil {
 					return err
@@ -500,7 +546,7 @@ func (p *Plan) checkCoreGraph() error {
 			}
 		}
 		if stage.Kind == "repeat" {
-			bodyCost, err := p.repeatCost(stage, p.Repeats[id], "", "")
+			bodyCost, err := p.repeatCost(id, stage, p.Repeats[id], "", "")
 			if err != nil {
 				return err
 			}
@@ -514,6 +560,10 @@ func (p *Plan) checkCoreGraph() error {
 			p.bounds.outcomes[stage.Outcome] = maxCost(p.bounds.outcomes[stage.Outcome], cost)
 		}
 		produced := make(map[outputKey]OutputPort)
+		decisionProducer := outputKey{id, ""}
+		if referenced[decisionProducer] && stage.Kind == "step" {
+			produced[decisionProducer] = OutputPort{}
+		}
 		for name, port := range p.StageOutputs(id) {
 			key := outputKey{id, name}
 			if referenced[key] {
@@ -542,7 +592,7 @@ func (p *Plan) checkCoreGraph() error {
 				}
 			}
 			if stage.Kind == "repeat" {
-				bodyCost, err := p.repeatCost(stage, p.Repeats[id], edge.repeatRoute, edge.verdict)
+				bodyCost, err := p.repeatCost(id, stage, p.Repeats[id], edge.repeatRoute, edge.verdict)
 				if err != nil {
 					return err
 				}
@@ -578,6 +628,9 @@ func (p *Plan) checkCoreGraph() error {
 			}
 			for key, port := range produced {
 				guaranteed := edge.verdict != "" && slices.Contains(port.RequiredFor, edge.verdict)
+				if stage.Kind == OwnerAttemptStage && edge.repeatRoute == "on_stop" {
+					guaranteed = slices.Contains(port.RequiredFor, "on_stop")
+				}
 				if stage.Kind == "repeat" && (edge.repeatRoute == "on_limit" || edge.repeatRoute == "on_unknown") {
 					guaranteed = requiredForAll(port, stage.ContinueOn)
 				}
@@ -725,6 +778,21 @@ func (p *Plan) checkOpaqueJSON(binding Binding, available map[outputKey]bool, pa
 	if source.Format != "json" {
 		return problem("port_type_mismatch", path, subject+" must be JSON")
 	}
+	return nil
+}
+
+func (p *Plan) checkDecisionField(ref FieldRef, available map[outputKey]bool, path string) error {
+	step, exists := p.Steps[ref.StageID]
+	if !exists || step.Executor.Operation != "session" {
+		return problem("invalid_predicate", path+"/stage_id", "decision producer must be a local assisted step")
+	}
+	if _, reachable := available[outputKey{ref.StageID, ""}]; !reachable {
+		return problem("unavailable_output", path+"/stage_id", "decision producer precedes no incoming path")
+	}
+	if p.DecisionIDs == nil {
+		p.DecisionIDs = make(map[string]bool)
+	}
+	p.DecisionIDs[ref.Port] = true
 	return nil
 }
 

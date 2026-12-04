@@ -32,6 +32,13 @@ func startGrantRefs(grantID string) []any {
 }
 
 type StartOptions struct {
+	// ChatURL is navigation metadata supplied by the launch host.
+	ChatURL string
+	// LaunchHost records the selected project host on first creation. Like a
+	// display label, it does not change the identity of a replayed command.
+	LaunchHost            string
+	AttachmentSources     map[string]string // Original source files for frozen launch bytes, keyed by port or $brief.
+	AttachmentRoot        string            // Project source directory selected by the launch owner.
 	LaunchSchemaMigration *LaunchSchemaMigrationState
 	SavedLaunchReplay     *SavedLaunchSchemaMigrationReplay
 
@@ -702,6 +709,10 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 	if e.ReadOnly {
 		return local.ApplyResult{}, local.ErrReadOnly
 	}
+	chatURL := options.ChatURL
+	if options.EpicTask == nil && chatURL != "" && !ValidRunChatURL(chatURL) {
+		return local.ApplyResult{}, fault("run_chat_url_invalid", "expected an HTTPS chat URL or a Codex thread link")
+	}
 	if options.QueueTask == nil {
 		if err := e.checkUnboundQueueRun(ctx, e.IntendedRunID(options.CommandID)); err != nil {
 			return local.ApplyResult{}, err
@@ -749,6 +760,9 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 	}
 	plan, defs, resources, workflowRaw, bindings, err := e.compileFileWithBindings(options.WorkflowFile, options.ExecutionBindings)
 	if err != nil {
+		return local.ApplyResult{}, err
+	}
+	if err := ValidateChoiceDecisions(plan, options.DecisionCatalog); err != nil {
 		return local.ApplyResult{}, err
 	}
 	for _, workflow := range workflowPlans(plan) {
@@ -1333,7 +1347,48 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 		}
 		startPayload = map[string]any{"start": startPayload, "epic_task": binding}
 		epicWrites = e.epicAdmissionWrites(*binding, options.CommandID, runID)
+		chatURL, err = e.boundRunChat(ctx, binding)
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+	} else if chatURL != "" {
+		startPayload = map[string]any{"start": startPayload, "chat_url": chatURL}
 	}
+	attachmentRoot := options.AttachmentRoot
+	if options.WorkspaceClaim != nil {
+		attachmentRoot, err = e.claimWorkspacePath(*options.WorkspaceClaim)
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+	}
+	parents := maps.Clone(inputs)
+	if briefRef.ArtifactID != "" {
+		parents["$brief"] = briefRef
+	}
+	budget := newAttachmentBudget(nil)
+	var links []Attachment
+	truncated := false
+	for _, name := range slices.Sorted(maps.Keys(parents)) {
+		parent, data, err := e.Artifact(parents[name])
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+		path := options.AttachmentSources[name]
+		if path == "" {
+			path = options.Inputs[name]
+			if name == "$brief" {
+				path = options.BriefFile
+			}
+		}
+		root, documentDir := attachmentDocumentBase(attachmentRoot, options.AttachmentRoot, e.Root, path)
+		records, more, err := e.captureArtifactLinks(runID, root, documentDir, parent, data, "", "", budget)
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+		links = append(links, records...)
+		truncated = truncated || more
+	}
+	epicWrites = append(epicWrites, attachmentWrite(Run{ID: runID}, links, truncated, false))
 	return e.applyWithReadCut(ctx, ownershipCut, pin, pins, sourcePin, controlMutation, queueGuards, e.owner, options.CommandID, runID, "run.created", startPayload, &zero, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		if blocked != nil {
 			return local.Change{}, blocked
@@ -1521,6 +1576,9 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 		if migrationBinding != nil {
 			stateVersion = higherState(stateVersion, CoreSchemaMigrationStateVersion)
 		}
+		if hasOwnerStage(plan) {
+			stateVersion = CoreOwnerStateVersion
+		}
 		ledger := decisionInitialLedger(options.DecisionSheet, obs)
 		*r = Run{SchemaMigration: migrationBinding, QueueTask: options.QueueTask, QueueRequestBytes: queueRequestBytes, SchemaVersion: stateVersion, ID: runID, AuthorityID: e.Installation.ID, ProjectID: e.Config.ID, ProjectTitle: options.ProjectTitle, Profile: plan.Profile, TrustProfile: "core-local/cooperative", InteractionMode: "with_human", ExecutionMode: "managed", CapacityProfile: "foundation:one-slot", Status: "ready", RootInvocationID: rootID, WorkflowRef: workflowRef, Workflow: plan.Canonical, Definitions: defs, Executors: executors, EffectiveConfiguration: effective, Fork: fork, Recovery: provenance, Brief: briefRef, LockRef: lockRef, Inputs: inputs, Outputs: map[string]ArtifactRef{}, DecisionCatalog: options.DecisionCatalog, DecisionSheet: options.DecisionSheet, DecisionLedger: ledger, Ready: []string{startStage}, Active: []string{}, Activations: map[string]*Activation{}, Steps: map[string]*Step{}, Attempts: map[string]*Attempt{}, Stops: []Stop{}, Publications: []Publication{}, Diagnostics: []Diagnostic{}, Created: obs, CoreBuild: Version, Gaps: []TimingGap{}, Transitions: []StateChange{}, ModelProfileTranslations: options.ModelProfiles, StageResources: options.StageResources, ResourceLimits: options.ResourceLimits}
 		if configurations != nil {
@@ -1561,22 +1619,34 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 				return local.Change{}, err
 			}
 		}
-		if requiresContextState(plan) {
-			created, err := canonical(map[string]any{"observation": obs, "status": r.Status})
+		contextPinned := requiresContextState(plan)
+		if contextPinned || chatURL != "" || options.LaunchHost != "" {
+			creation := map[string]any{"observation": obs, "status": r.Status}
+			if options.LaunchHost != "" {
+				creation["launch_host"] = options.LaunchHost
+			}
+			if chatURL != "" {
+				creation["chat_url"] = chatURL
+			}
+			data, err := canonical(creation)
 			if err != nil {
 				return local.Change{}, err
 			}
+			change.Events = []local.EventInput{{Type: "run.created", Version: 1, Data: data}}
+		}
+		if contextPinned {
 			pinned, err := canonical(map[string]any{"observation": obs, "state_version": r.SchemaVersion, "package_lock_ref": r.LockRef})
-			events := []local.EventInput{{Type: "run.created", Version: 1, Data: created}, {Type: "run.context_pinned", Version: 1, Data: pinned}}
+			if err != nil {
+				return local.Change{}, err
+			}
+			change.Events = append(change.Events, local.EventInput{Type: "run.context_pinned", Version: 1, Data: pinned})
 			if provenance != nil {
 				recovered, encodeErr := canonical(map[string]any{"observation": obs, "recovery": provenance})
 				if encodeErr != nil {
 					return local.Change{}, encodeErr
 				}
-				events = append(events, local.EventInput{Type: "run.recovery_created", Version: 1, Data: recovered})
+				change.Events = append(change.Events, local.EventInput{Type: "run.recovery_created", Version: 1, Data: recovered})
 			}
-			change.Events = events
-			return change, err
 		}
 		return change, nil
 	}, epicWrites...)
@@ -1651,6 +1721,9 @@ func activateFor(r *Run, p *flow.Plan, invocationID, stageID, activationID, step
 		return err
 	}
 	a := &Activation{ID: activationID, StageID: stageID, InvocationID: invocationID, Kind: stage.Kind, Status: "ready", Created: obs}
+	if stage.Kind == flow.OwnerAttemptStage {
+		a.Owner = &OwnerAttemptProgress{}
+	}
 	if stage.Kind == "repeat" {
 		if !isRepeatState(r.SchemaVersion) {
 			return local.ErrIntegrity
@@ -1803,7 +1876,17 @@ func bindingRefsForBody(r Run, invocationID, bodyID string, bindings map[string]
 				}
 				return nil, errors.New("binding join producer has not settled")
 			}
-			if a != nil && (a.Kind == "call" || a.Kind == "repeat") {
+			if a != nil && a.isOwnerStopOutput(b.Port) {
+				ref, present, err := r.ownerStopOutput(a, b.Port)
+				if err != nil {
+					return nil, err
+				}
+				if present {
+					refs[name] = ref
+				}
+				continue
+			}
+			if a != nil && (a.Kind == "call" || a.Kind == "repeat" || a.Kind == flow.OwnerAttemptStage) {
 				child := r.currentBody(a)
 				if a.Status == "completed" && child != nil && child.Status == "completed" {
 					if ref, ok := child.Outputs[b.Port]; ok {

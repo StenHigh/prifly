@@ -1,0 +1,12 @@
+authoring: prifly-run-decision/1
+id: continue_epic_review
+title: Run another series of up to three review rounds
+description: Three rounds ended with findings. Decide whether this Run should continue reviewing.
+phase: runtime
+required: false
+automatic: false
+choices:
+  - {id: "yes", title: Continue this Run, value: "yes"}
+  - {id: "no", title: Finish with the current findings, value: "no"}
+sensitivity: scope-changing
+destination: {kind: session_context, name: continue_epic_review}

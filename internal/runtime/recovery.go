@@ -644,9 +644,9 @@ func activationSequences(events []local.Event) (map[string]int64, error) {
 	return sequences, nil
 }
 
-// recoveryTrace checks the actual settled path, including nested calls and
-// repeats. It only supports a sequential quality tail; unsupported control
-// shapes fail before any new Run or claim is created.
+// recoveryTrace checks the actual settled path, including nested calls,
+// repeats and owner attempts. Unsupported control shapes fail before any
+// new Run or claim is created.
 func recoveryTrace(source Run, oldPlan, newPlan *flow.Plan, newDefinitions []PinnedDefinition, newResources []PinnedResource, sequences map[string]int64, point recoveryPoint) ([]RecoveryReuse, map[string]map[string]ArtifactRef, error) {
 	if oldPlan == nil || newPlan == nil || oldPlan.Workflow.ID != newPlan.Workflow.ID || oldPlan.Workflow.Definition.Entry != newPlan.Workflow.Definition.Entry {
 		return nil, nil, local.Reject("recover_prefix_changed", "root workflow or entry changed")
@@ -713,13 +713,22 @@ func recoveryAcceptedTrace(source Run, oldPlan, newPlan *flow.Plan, newDefinitio
 			return err
 		}
 		caller := source.Activations[inv.CallerActivationID]
-		if caller == nil || caller.InvocationID != inv.ParentInvocationID || caller.Kind != "call" && caller.Kind != "repeat" {
-			return local.Reject("recover_topology_unsupported", "nested invocation has no supported caller")
+		if caller == nil || caller.InvocationID != inv.ParentInvocationID || caller.Kind != "call" && caller.Kind != "repeat" && caller.Kind != flow.OwnerAttemptStage {
+			return local.Reject("recover_topology_unsupported", "source Run history contains an unsupported nested caller")
 		}
 		oldChild := oldPlans[inv.ParentInvocationID].BodyPlan(caller.StageID)
 		newChild := newPlans[inv.ParentInvocationID].BodyPlan(caller.StageID)
 		if oldChild == nil || newChild == nil || oldChild.Workflow.ID != newChild.Workflow.ID || oldChild.Workflow.Definition.Entry != newChild.Workflow.Definition.Entry {
 			return local.Reject("recover_prefix_changed", "nested workflow or entry changed")
+		}
+		if caller.Kind == flow.OwnerAttemptStage {
+			stage := oldPlans[inv.ParentInvocationID].Workflow.Definition.Stages[caller.StageID]
+			record := source.ownerRecord(inv)
+			if record == nil || record.AuthorizedAttemptID == "" || inv.WorkflowRef != planRef(oldChild) ||
+				record.DefinitionID != stage.DecisionID || inv.Inputs[stage.TargetInput] != record.OwnerTarget.Target ||
+				inv.Inputs[stage.ReportInput] != record.OwnerTarget.Report {
+				return local.Reject("recover_trace_invalid", "source owner attempt is missing its original authorization: "+caller.StageID)
+			}
 		}
 		oldPlans[id], newPlans[id] = oldChild, newChild
 		return nil
@@ -768,9 +777,9 @@ func recoveryAcceptedTrace(source Run, oldPlan, newPlan *flow.Plan, newDefinitio
 			return nil, nil, err
 		}
 		switch activation.Kind {
-		case "step", "call", "repeat", "choice", "finish":
+		case "step", "call", "repeat", "choice", "finish", flow.OwnerAttemptStage:
 		default:
-			return nil, nil, local.Reject("recover_topology_unsupported", "source prefix contains unsupported stage kind "+activation.Kind)
+			return nil, nil, local.Reject("recover_topology_unsupported", "source Run history contains unsupported stage kind "+activation.Kind)
 		}
 		oldStage, oldOK := oldPlans[activation.InvocationID].Workflow.Definition.Stages[activation.StageID]
 		newStage, newOK := newPlans[activation.InvocationID].Workflow.Definition.Stages[activation.StageID]
@@ -806,6 +815,11 @@ func recoveryAcceptedTrace(source Run, oldPlan, newPlan *flow.Plan, newDefinitio
 				return nil, nil, local.Reject("recover_trace_invalid", "nested workflow has no accepted exports")
 			}
 			entry.Outputs = child.Outputs
+		} else if activation.Kind == flow.OwnerAttemptStage {
+			entry.Outputs, err = recoveryOwnerOutputs(source, activation, oldStage)
+			if err != nil {
+				return nil, nil, err
+			}
 		}
 		if activation.InvocationID == source.RootInvocationID && len(entry.Outputs) != 0 {
 			rootOutputs[activation.StageID] = entry.Outputs
@@ -813,6 +827,36 @@ func recoveryAcceptedTrace(source Run, oldPlan, newPlan *flow.Plan, newDefinitio
 		reused = append(reused, entry)
 	}
 	return reused, rootOutputs, nil
+}
+
+// Preserve the accepted body outputs and the reserved outputs of a declined
+// request. The decision stays in the Run that recorded it.
+func recoveryOwnerOutputs(source Run, activation *Activation, stage flow.Stage) (map[string]ArtifactRef, error) {
+	missing := local.Reject("recover_trace_invalid", "source owner attempt is missing its settled decision or exports: "+activation.StageID)
+	target, stopped, err := source.ownerStopOutput(activation, flow.OwnerTargetPort)
+	if err != nil {
+		return nil, missing
+	}
+	body := source.currentBody(activation)
+	if stopped {
+		report, _, err := source.ownerStopOutput(activation, flow.OwnerReportPort)
+		if err != nil {
+			return nil, missing
+		}
+		outputs := map[string]ArtifactRef{flow.OwnerTargetPort: target, flow.OwnerReportPort: report}
+		if body != nil && body.Status == "completed" {
+			maps.Copy(outputs, body.Outputs)
+		}
+		return outputs, nil
+	}
+	if body == nil && activation.Owner.RecordNumber == 0 && stage.OnError != "" {
+		return nil, nil
+	}
+	if body == nil || body.Status != "completed" || body.Outcome == nil ||
+		body.OwnerRecordNumber != activation.Owner.RecordNumber || stage.OnComplete[*body.Outcome] == "" && stage.OnError == "" {
+		return nil, missing
+	}
+	return body.Outputs, nil
 }
 
 // recoveryClaim is the source Run's tree: the claim still bound to it, or the

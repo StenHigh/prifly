@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/stenhigh/prifly/internal/flow"
@@ -63,6 +64,20 @@ func TestForkCreatesSeparateCoreRunWithProvenance(t *testing.T) {
 		t.Fatalf("source did not complete: %+v %v", source, err)
 	}
 	command := ForkCommand{SchemaVersion: "1", CommandID: "command:fork", RunID: sourceID, ExpectedRunVersion: view.Snapshot.Version, Payload: ForkPayload{WorkflowRef: source.WorkflowRef, BriefRef: source.Brief, Inputs: map[string]ArtifactRef{}, ReuseRefs: []ArtifactRef{}, Reason: "owner changed the work scope"}}
+	prepared, err := e.prepareFork(command, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := startRunID(e.owner, command.CommandID)
+	observed := e.clock.now()
+	first, err := prepared.change(e, id, view.Snapshot.Version, observed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repeated, err := prepared.change(e, id, view.Snapshot.Version, observed)
+	if err != nil || !reflect.DeepEqual(first, repeated) {
+		t.Fatalf("preparation produced different changes from the same inputs: %v", err)
+	}
 	createdCallback := false
 	e.AfterRunCreated = func() { createdCallback = true }
 	result, err := e.Fork(context.Background(), command)
@@ -77,8 +92,16 @@ func TestForkCreatesSeparateCoreRunWithProvenance(t *testing.T) {
 	if err != nil || createdView.Snapshot.Version != 1 || created.SchemaVersion != CoreForkStateVersion || created.Fork == nil || created.Fork.SourceRunID != sourceID || created.Fork.SourceRunVersion != view.Snapshot.Version {
 		t.Fatalf("forked run: %+v %+v %v", created, createdView, err)
 	}
+	history, err := e.Store.Read(context.Background(), createdID, 0, 10)
+	if err != nil || len(history.Events) != 2 || history.Events[0].StateAfter != nil || history.Events[1].StateAfter == nil {
+		t.Fatalf("Fork events do not end with a single state snapshot: %d %v", len(history.Events), err)
+	}
+	duplicate, err := e.Fork(context.Background(), command)
+	if err != nil || !duplicate.Duplicate || !reflect.DeepEqual(result.Receipt, duplicate.Receipt) {
+		t.Fatalf("Fork changed on replay: %+v %v", duplicate, err)
+	}
 	summary, err := e.MonitorSummary(context.Background(), createdID)
-	if err != nil || summary.ForkSourceRunID != sourceID || summary.ForkReason != command.Payload.Reason {
+	if err != nil || summary.ForkSourceRunID != sourceID || summary.ForkReason != command.Payload.Reason || !reflect.DeepEqual(summary.ParentStages, []string{"done"}) {
 		t.Fatalf("monitor lost fork provenance: %+v %v", summary, err)
 	}
 	stillSource, stillView, err := e.load(context.Background(), sourceID)
@@ -86,7 +109,7 @@ func TestForkCreatesSeparateCoreRunWithProvenance(t *testing.T) {
 		t.Fatalf("fork rewrote source: %+v %+v %v", stillSource, stillView, err)
 	}
 	summary, err = e.MonitorSummary(context.Background(), sourceID)
-	if err != nil || summary.ForkSourceRunID != "" || summary.ForkReason != "" {
+	if err != nil || summary.ForkSourceRunID != "" || summary.ForkReason != "" || summary.StagePosition == nil || summary.StagePosition.Kind != "finished" || !reflect.DeepEqual(summary.StagePosition.Stages, []string{"done"}) {
 		t.Fatalf("monitor invented parent for source: %+v %v", summary, err)
 	}
 }

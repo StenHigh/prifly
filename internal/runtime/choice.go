@@ -10,6 +10,14 @@ import (
 )
 
 const ChoiceDecisionVersion = "choice-decision/1"
+const ChoiceDecisionRecordVersion = "choice-decision/2"
+
+func choiceDecisionVersion(p *flow.Plan) string {
+	if flow.WorkflowRevisionAtLeast(p.Workflow.SchemaVersion, flow.WorkflowRevisionDecisionVersion) {
+		return ChoiceDecisionRecordVersion
+	}
+	return ChoiceDecisionVersion
+}
 
 // ChoiceDecision is a core control fact, not a worker result or a new input.
 // Its event and the selected transition commit together. Recovery reads that
@@ -41,10 +49,11 @@ type ChoiceEvaluation struct {
 }
 
 type ChoiceInput struct {
-	FieldRef             flow.FieldRef `json:"field_ref"`
-	SourceRef            *ArtifactRef  `json:"source_ref,omitempty"`
-	ProducerActivationID string        `json:"producer_activation_id,omitempty"`
-	Availability         string        `json:"availability"`
+	FieldRef             flow.FieldRef         `json:"field_ref"`
+	SourceRef            *ArtifactRef          `json:"source_ref,omitempty"`
+	ProducerActivationID string                `json:"producer_activation_id,omitempty"`
+	Availability         string                `json:"availability"`
+	Decision             *ChoiceDecisionRecord `json:"decision,omitempty"`
 }
 
 type choiceSourceValue struct {
@@ -58,7 +67,7 @@ func (e *Engine) evaluateChoice(r Run, p *flow.Plan, stageID string) ChoiceDecis
 
 func (e *Engine) evaluateChoiceFor(r Run, p *flow.Plan, invocationID, stageID string) ChoiceDecision {
 	stage := p.Workflow.Definition.Stages[stageID]
-	d := ChoiceDecision{SchemaVersion: ChoiceDecisionVersion, RunID: r.ID, InvocationID: invocationID, StageID: stageID, WorkflowRef: planRef(p), Selection: stage.Selection, Evaluations: []ChoiceEvaluation{}, Inputs: []ChoiceInput{}}
+	d := ChoiceDecision{SchemaVersion: choiceDecisionVersion(p), RunID: r.ID, InvocationID: invocationID, StageID: stageID, WorkflowRef: planRef(p), Selection: stage.Selection, Evaluations: []ChoiceEvaluation{}, Inputs: []ChoiceInput{}}
 	if a := r.activationForInvocation(invocationID, stageID); a != nil {
 		d.ActivationID = a.ID
 	}
@@ -116,6 +125,9 @@ func (e *Engine) evaluateChoiceFor(r Run, p *flow.Plan, invocationID, stageID st
 // choiceSource reads accepted immutable content against the pinned schema,
 // once per source. The aggregate byte bound also bounds the retained JSON cache.
 func (e *Engine) choiceSource(r Run, p *flow.Plan, invocationID string, ref flow.FieldRef, readBytes *int64, sources map[ArtifactRef]choiceSourceValue) (ChoiceInput, any, bool, error) {
+	if ref.From == flow.RecordedDecisionSource {
+		return recordedChoiceSource(r, invocationID, ref)
+	}
 	return e.conditionSource(r, p, invocationID, "", ref, readBytes, sources)
 }
 
@@ -141,7 +153,11 @@ func (e *Engine) conditionSource(r Run, p *flow.Plan, invocationID, bodyID strin
 		port = declared.Port
 		if a := r.activationForInvocation(invocationID, ref.StageID); a != nil {
 			input.ProducerActivationID = a.ID
-			if a.Kind == "call" || a.Kind == "repeat" {
+			if a.isOwnerStopOutput(ref.Port) {
+				// bindingRefsForBody reads these ports from the decision ledger, without a child.
+				break
+			}
+			if a.Kind == "call" || a.Kind == "repeat" || a.Kind == flow.OwnerAttemptStage {
 				child := r.currentBody(a)
 				if child == nil {
 					if a.Status != "failed" {
@@ -243,7 +259,7 @@ func (e *Engine) commitChoice(ctx context.Context, loaded Run, view local.ReadVi
 		if r.Profile != flow.CoreProfile || p.Profile != r.Profile || planRef(p) != workflowRef || a == nil || a.Kind != "choice" || a.Status != "ready" || a.Settled != nil || a.StepID != "" || a.StageID != stageID || a.InvocationID != invocationID || stage.Kind != "choice" {
 			return local.Change{}, local.Reject("stage_conflict", "choice activation or pinned plan differs")
 		}
-		if decision.SchemaVersion != ChoiceDecisionVersion || decision.RunID != r.ID || decision.WorkflowRef != workflowRef || decision.ActivationID != a.ID || decision.InvocationID != a.InvocationID || decision.ID != derivedID("decision", r.ID, a.ID) || decision.Selection != stage.Selection || decision.Observed != (Observation{}) {
+		if decision.SchemaVersion != choiceDecisionVersion(p) || decision.RunID != r.ID || decision.WorkflowRef != workflowRef || decision.ActivationID != a.ID || decision.InvocationID != a.InvocationID || decision.ID != derivedID("decision", r.ID, a.ID) || decision.Selection != stage.Selection || decision.Observed != (Observation{}) {
 			return local.Change{}, local.Reject("stage_conflict", "decision does not belong to this activation")
 		}
 		if err := checkChoiceRoute(stage, decision); err != nil {

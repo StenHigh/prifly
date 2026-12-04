@@ -110,12 +110,17 @@ func TestBusyAuthorityRetriesAndNeverRoutesOnError(t *testing.T) {
 			release := holdAuthorityWriteLock(t, e)
 			// Longer than the store's busy timeout, so SQLite really reports
 			// busy to the engine at least once before the lock is released.
-			// Both bounds sit just above that timeout: the test is about the
-			// retry happening at all, not about waiting.
-			observeCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+			// The successful write gets the normal observation deadline after
+			// scheduling the unlock. The held-lock case exercises expiry.
+			deadline := 3500 * time.Millisecond
+			if name == "retried" {
+				deadline = observationDeadline
+			}
+			observeCtx, cancel := context.WithTimeout(ctx, deadline)
 			defer cancel()
 			if name == "retried" {
-				time.AfterFunc(3200*time.Millisecond, release)
+				timer := time.AfterFunc(3200*time.Millisecond, release)
+				defer timer.Stop()
 			}
 			started := time.Now()
 			err := e.observe(observeCtx, runID, a.ID, local.ProcessObservation{Kind: "group_empty", Identity: identity})

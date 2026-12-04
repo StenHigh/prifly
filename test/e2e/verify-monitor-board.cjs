@@ -1,4 +1,5 @@
 'use strict';
+const {clickPanelAction}=require('./verify-monitor-personal.cjs');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
 const [base,target,binary,modulePath,chromium]=process.argv.slice(2);
 const {chromium:engine}=require(modulePath);
@@ -17,9 +18,13 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
  await page.clock.install();
  const checks=[];
  try {
-  await page.goto(base);await page.locator('#filter-summary').click();await page.locator('[name=view]').selectOption('board');await until(async()=>await page.locator('.board-column').count()===6,'six board columns missing');
+  await require('./verify-monitor-personal.cjs').verifyPersonal(browser,base,cli.partial,ids.resource);
+  checks.push('Compact views, exact notification route, two devices, hidden page and closed-window Web Push');
+  await require('./verify-monitor-family.cjs')(browser,base,cli,target);
+  checks.push('Run families: saved continuation path and return, 32 siblings, 69 chronological rows, narrow lanes and deep search');
+  await page.goto(base);await require('./verify-monitor-personal.cjs').setTechnicalViews(page);await page.locator('#filter-summary').click();await page.locator('[name=view]').selectOption('board');await until(async()=>await page.locator('.board-column').count()===6,'six board columns missing');
   await search(ids.parallel);
-  const parallel=page.locator('.board-card');assert.match(await parallel.innerText(),/reader-left/);assert.match(await parallel.innerText(),/reader-right/);assert.match(await parallel.innerText(),/Ожидается ответ/);assert.equal(await parallel.locator('xpath=..').getAttribute('data-category'),'waiting');
+  const parallel=page.locator('.board-card');assert.match(await parallel.innerText(),/reader-left/);assert.match(await parallel.innerText(),/reader-right/);assert.ok(await parallel.getByText('Нужен ответ',{exact:true}).isVisible());assert.equal(await parallel.locator('xpath=..').getAttribute('data-category'),'waiting');
   await page.screenshot({path:path.join(target,'parallel.png'),fullPage:true});
   assert.match(await parallel.innerText(),/Название задачи не записано/);checks.push('A1/A2/A4: pending decision, both saved branches, generic title fallback');
   await search(ids.resource);assert.equal(await page.locator('.board-card').locator('xpath=..').getAttribute('data-category'),'resource');assert.match(await page.locator('.board-card').innerText(),/heavy.*1\/1/);
@@ -84,14 +89,14 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   const keys=await page.locator('.board-card').evaluateAll(cards=>cards.map(c=>c.dataset.runKey));assert.equal(new Set(keys).size,50);
   for(let n=0;n<4;n++){await page.locator('#next').click();await until(async()=>new RegExp(`^${n+2} /`).test(await page.locator('#page').innerText()),'page did not advance');}
   assert.match(await page.locator('#page').innerText(),/^5 \/ /);assert.equal(await page.locator('.board-card').count(),50);
-  assert.ok(!requests.includes('/api/run') && !requests.some(p=>p.includes('artifact')),'board eagerly fetched Run details or artifacts');
+  assert.ok(!requests.includes('/api/run') && !requests.includes('/api/artifact'),'board eagerly fetched Run details or artifacts');
   checks.push('A7/A9: complete history >200, global filter, page 5, equal-title independent cards, compact metadata only');
   const grid=page.locator('.board-grid');await grid.evaluate(e=>{e.scrollLeft=e.scrollWidth;});
   await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:path.join(target,'board.png'),fullPage:true});
   for(const tab of ['workflow','facts','journal']) {
    const card=page.locator('.board-card').first();const link=card.locator(`nav a[href*="tab=${tab}"]`);await link.scrollIntoViewIfNeeded();
    const position=await page.evaluate(()=>({y:scrollY,x:document.querySelector('.board-grid').scrollLeft}));const run=await card.getAttribute('data-run-id');
-   await link.click();await until(async()=>!await page.locator('#detail').isHidden() && await page.locator(`[data-tab=${tab}]`).getAttribute('aria-pressed')==='true','detail tab was not selected');await until(async()=>!(await page.locator('#detail-title').innerText()).includes('Загрузка'),'detail never loaded');
+   await link.click();await until(async()=>!await page.locator('#detail').isHidden() && await page.locator(`button[data-tab=${tab}]`).getAttribute('aria-pressed')==='true','detail tab was not selected');await until(async()=>!(await page.locator('#detail-title').innerText()).includes('Загрузка'),'detail never loaded');
    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('run'),run);
    await page.locator('#back-to-runs').click();await until(async()=>!await page.locator('#run-list').isHidden(),'back did not restore list');assert.equal(await page.locator('[name=view]').inputValue(),'board');assert.equal(await page.locator('[name=status]').inputValue(),'completed');assert.match(await page.locator('#page').innerText(),/^5 \/ /);
    const returned=await page.evaluate(()=>({y:scrollY,x:document.querySelector('.board-grid').scrollLeft}));assert.ok(Math.abs(returned.y-position.y)<8,`vertical scroll lost: ${JSON.stringify({position,returned})}`);assert.ok(Math.abs(returned.x-position.x)<8,'board horizontal scroll lost');
@@ -116,18 +121,33 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   const compact=await mobile.newPage();
   const beforeViewport=async(locator,label)=>{
    await locator.waitFor();
-   const box=await locator.boundingBox();
+   let box;await until(async()=>!!(box=await locator.boundingBox()),label+' remained unavailable');
    assert.ok(box.x>=0 && box.x+box.width<=391 && box.y>=0 && box.y+box.height<=844,label);
   };
   const failList=route=>route.fulfill({status:503,body:'offline'});
   await compact.route('**/api/runs?*',failList);
-  await compact.goto(base);
+  await compact.goto(base+'/?view=related');
   await until(async()=>/Не удалось прочитать список/.test(await compact.locator('#connection').innerText()),'first list failure not shown');
   assert.doesNotMatch(await compact.locator('#connection').innerText(),/устаревшие/);
   await compact.unroute('**/api/runs?*',failList);
-  await compact.locator('#retry-list').click();
+  await compact.locator('#retry-list').press('Enter');
+  await until(()=>compact.evaluate(()=>document.activeElement.id==='runs-title'),'list retry lost keyboard focus');
   await beforeViewport(compact.locator('.run-title-cell a').first(),'first title in mobile viewport');
-  await beforeViewport(compact.locator('.run-status-cell .run-explanation a').first(),'first next step in mobile viewport');
+  const nextAction='.run-status-cell :is(.branch-outcome,.run-explanation) > a';
+  await beforeViewport(compact.locator(nextAction).first(),'first next step in mobile viewport');
+  await compact.evaluate(()=>{
+   const region=document.querySelector('#connection');
+   window.stableStatusChanges=0;
+   window.statusObserver=new MutationObserver(()=>window.stableStatusChanges++);
+   window.statusObserver.observe(region,{subtree:true,childList:true,characterData:true});
+  });
+  // Observe a complete poll between responses, including its asynchronous render.
+  for(let i=0;i<2;i++)await compact.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/api/runs')&&r.ok());
+  const statusChanges=await compact.evaluate(()=>{
+   window.statusObserver.disconnect();
+   return window.stableStatusChanges;
+  });
+  assert.equal(statusChanges,0,'polling rewrote an unchanged status');
   const pageFailure=route=>new URL(route.request().url()).searchParams.get('page')==='2'?failList(route):route.continue();
   await compact.route('**/api/runs?*',pageFailure);
   await compact.locator('#next').click();
@@ -138,7 +158,7 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   await compact.locator('[name=q]').fill(ids.uncertain);
   const matching=compact.locator('#runs [data-run-key]').filter({hasText:ids.uncertain}).first();
   await beforeViewport(matching.locator('.run-title-cell a'),'title and status together');
-  await beforeViewport(matching.locator('.run-status-cell .run-explanation > a'),'uncertain next step on mobile');
+  await beforeViewport(matching.locator(nextAction).first(),'uncertain next step on mobile');
   assert.ok(await compact.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await compact.screenshot({path:path.join(target,'table-mobile.png')});
   let driver=false, pinnedVersion;
@@ -152,8 +172,18 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   const focusKey=await matching.locator('.run-title-cell a').getAttribute('data-focus');
   await matching.locator('.run-title-cell a').focus();
   await compact.keyboard.press('Enter');
-  await beforeViewport(compact.locator('.detail-primary .run-explanation > a'),'mobile explanation before details');
+  const actions=compact.locator('.detail-primary .run-explanation > a');
+  await beforeViewport(actions.first(),'primary mobile action before details');
+  const focusKeys=await actions.evaluateAll(links=>links.map(link=>link.dataset.focus));
+  assert.equal(new Set(focusKeys).size,focusKeys.length,'each stage action keeps its own keyboard focus');
   assert.match(await compact.locator('.detail-primary').innerText(),/Связь с хостом потеряна|Исход обязательств не установлен/);
+  await compact.locator('#back-to-runs').focus();
+  await compact.keyboard.press('Tab');
+  assert.equal(await compact.evaluate(()=>document.activeElement.id),'skip-run');
+  const detailURL=compact.url();
+  await compact.keyboard.press('Enter');
+  assert.equal(await compact.evaluate(()=>document.activeElement.dataset.tab),'overview');
+  assert.equal(compact.url(),detailURL);
   await compact.locator('#overview-technical > summary').click();
   await compact.locator('[data-key=run-metadata] summary').click();
   await until(async()=>/Активность драйвера не подтверждена/.test(await compact.locator('#overview').innerText()),'driver inactive wording missing');
@@ -195,7 +225,39 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   const decision=direct.locator('#decision-target');
   assert.match(await decision.innerText(),/Ожидается ответ/);
   assert.equal(await direct.evaluate(()=>document.activeElement.id),'decision-target');
-  await direct.locator('#pin-run').click();
+  assert.match(await decision.innerText(),/prifly run decision/);
+  const joined=await getRun(runtime.joined.run_id);
+  await open(joined,{tab:'workflow'});
+  const joinedRows=direct.locator('#work-rows .work-row');
+  const merge=joinedRows.filter({hasText:'Собраны результаты двух ветвей'});
+  await merge.waitFor();
+  while(await direct.locator('#work-more').isVisible()){
+   const previous=await joinedRows.count();
+   await direct.locator('#work-more').click();
+   await direct.waitForFunction(n=>document.querySelectorAll('#work-rows .work-row').length>n,previous);
+  }
+  const links=await merge.locator('.work-connection').evaluateAll(lines=>lines.map(line=>[line.getAttribute('x1'),line.getAttribute('x2')]));
+  assert.equal(links.length,2);
+  assert.equal(new Set(links.map(line=>line[0])).size,2);
+  assert.equal(new Set(links.map(line=>line[1])).size,1);
+  for(const [title,count] of [['Задание отправлено ИИ-агенту «Codex App»',2],['ИИ-агент «reader-1» взял задание',1],['ИИ-агент «reader-2» взял задание',1],['Ждём остальные ветви',1]]){
+   const items=joinedRows.filter({hasText:title});
+   assert.equal(await items.count(),count,title);
+   assert.equal(await items.locator('.work-connection').count(),0);
+  }
+  await require('./verify-run-work-history.cjs')(direct,base,pending,target);
+  await open(pending,{tab:'workflow',graph_mode:'scheme'});
+  const prompt=direct.locator('#overview .question-notice a');
+  await beforeViewport(prompt,'pending question on mobile graph');
+  assert.equal(await prompt.getAttribute('href'),questionHref);
+  const signal=direct.locator('#graph-signals a[data-tone=answer]');
+  await signal.click();
+  await decision.waitFor();
+  assert.equal(await direct.evaluate(()=>document.activeElement.id),'decision-target');
+  await open(pending,{tab:'workflow',node:pending.run.pending_decision.attempt_id});
+  await direct.locator('#node .question-notice a').click();
+  await decision.waitFor();
+  await clickPanelAction(direct,'run-tools','pin-run');
   await open(failed);
   const failureLink=direct.locator('.detail-primary .run-explanation a').first();
   await failureLink.waitFor();
@@ -203,8 +265,8 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   const failureRoute=new URLSearchParams(failedHref.slice(1));
   assert.equal(failureRoute.get('tab'),'workflow');
   assert.ok(failureRoute.get('node'));
-  await direct.locator('#pin-run').click();
-  await direct.locator('#observe-link').click();
+  await clickPanelAction(direct,'run-tools','pin-run');
+  await clickPanelAction(direct,'monitor-menu','observe-link');
   const pair=direct.locator('.pinned-run');
   const pinQuestion=pair.nth(0).getByRole('link',{name:'Открыть вопрос',exact:true});
   await pinQuestion.waitFor();
@@ -213,7 +275,7 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   assert.equal(await pair.getByRole('link',{name:/Открыть Run/}).count(),2);
   await pinQuestion.click();
   assert.match(await decision.innerText(),/Ожидается ответ/);
-  await direct.locator('#observe-link').click();
+  await clickPanelAction(direct,'monitor-menu','observe-link');
   await until(async()=>await pair.count()===2,'Full lost the pinned pair');
   assert.deepEqual(await pair.evaluateAll(items=>items.map(item=>item.dataset.runId)),[pending.id,failed.id]);
   // Keep the native saved data intact. Alter the response only to check how an
@@ -246,7 +308,7 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
    if(kind!=='answered')assert.doesNotMatch(await direct.locator('.detail-primary').innerText(),/Открыть вопрос/);
   }
   await open(pending);
-  await direct.locator('.detail-primary').getByRole('link',{name:'Открыть результаты и решения',exact:true}).click();
+  await direct.locator('.detail-primary').getByRole('link',{name:'Открыть решения',exact:true}).click();
   await decision.getByText('Точная запись вопроса недоступна',{exact:true}).waitFor();
   await direct.unroute('**/api/run?*',altered);
   await direct.goto(base+'/'+failedHref);
@@ -276,6 +338,10 @@ async function until(check,message){const end=Date.now()+20000;while(Date.now()<
   await until(async()=>await direct.evaluate(()=>document.activeElement.id)==='execution-tree-title','missing Attempt did not focus the tree heading');
   checks.push('F01–F05: exact question, saved-link answer and incomplete/ambiguous data, scoped failure, pinned actions, nested mobile return and fallback');
   await mobile.close();
+  await require('./verify-artifact-readers.cjs')(context,base);
+  await require('./verify-epic-reader.cjs')(context,base,pending);
+  checks.push('Epic reader: pinned child Run, restored attempt and cut, stale iframe ignored');
+  checks.push('Artifact readers: searched diff file and gallery keyboard focus');
   checks.push('Mobile title/status/next step, first-read failure and recovery, failed new page, same-revision driver observation');
   assert.deepEqual(errors,[]);assert.deepEqual(consoleErrors,[]);await page.screenshot({path:path.join(target,'table.png')});
   fs.writeFileSync(path.join(target,'browser.json'),JSON.stringify({outcome:'passed',checks,console_page_errors:errors,console_errors:consoleErrors,card_population:(await listing()).total,artifacts:['board.png','parallel.png','table.png','trace.zip']},null,2));

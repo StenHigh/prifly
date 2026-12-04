@@ -1,6 +1,9 @@
 package flow
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 type definitionIdentity struct{ id, version string }
 
@@ -8,6 +11,8 @@ type definitionIdentity struct{ id, version string }
 // It never expands one cached definition into all of its runtime invocations.
 type compilation struct {
 	pinned Registry
+	// pinnedReplay retains the fan-out checks used by previously admitted Runs.
+	pinnedReplay bool
 	// raisedByInsertion says this document reached the verdict revision because
 	// a project inserted a stage declaring impossible verdicts, not because its
 	// author wrote it at that revision. The distinction decides who the
@@ -90,6 +95,19 @@ func (p *Plan) StageOutputs(stageID string) map[string]OutputPort {
 	switch stage.Kind {
 	case "step":
 		return p.Steps[stageID].Outputs
+	case OwnerAttemptStage:
+		body := p.BodyPlan(stageID)
+		if body == nil {
+			return nil
+		}
+		outputs := maps.Clone(body.Workflow.Outputs)
+		if outputs == nil {
+			outputs = map[string]OutputPort{}
+		}
+		for port, input := range map[string]string{OwnerTargetPort: stage.TargetInput, OwnerReportPort: stage.ReportInput} {
+			outputs[port] = OutputPort{Port: body.Workflow.Inputs[input].Port, RequiredFor: []string{"on_stop"}}
+		}
+		return outputs
 	case "call", "repeat":
 		if child := p.BodyPlan(stageID); child != nil {
 			return child.Workflow.Outputs
@@ -162,7 +180,7 @@ func (p *Plan) BodyPlan(stageID string) *Plan {
 	switch p.Workflow.Definition.Stages[stageID].Kind {
 	case "call":
 		return p.Calls[stageID]
-	case "repeat":
+	case "repeat", OwnerAttemptStage:
 		return p.Repeats[stageID]
 	}
 	return nil
@@ -226,10 +244,10 @@ func (p *Plan) NextJoin(stageID, verdict string) (string, error) {
 	return next, nil
 }
 
-func checkChildInputBindings(bindings map[string]Binding, inputs map[string]InputPort, requireInputs bool, path string, check func(Binding, Port, bool, string) error) error {
+func checkChildInputBindings(bindings map[string]Binding, inputs map[string]InputPort, requireInputs bool, path string, check func(Binding, Port, bool, string) error, suppliedInputs ...string) error {
 	for _, name := range keys(inputs) {
 		input := inputs[name]
-		if _, exists := bindings[name]; requireInputs && input.Required && input.Configuration == nil && !exists {
+		if _, exists := bindings[name]; requireInputs && input.Required && input.Configuration == nil && !exists && !slices.Contains(suppliedInputs, name) {
 			return problem("missing_binding", path+"/"+escapePointer(name), "required child input has no binding")
 		}
 	}
@@ -256,6 +274,14 @@ type executionBounds struct {
 	outcomes map[string]executionCost
 	prefix   executionCost
 	depth    int
+}
+
+func (p *Plan) checkChildDepth(child *Plan) error {
+	p.bounds.depth = max(p.bounds.depth, child.bounds.depth+1)
+	if p.bounds.depth > p.Workflow.Limits.MaxChildDepth {
+		return problem("limit_exceeded", "/limits/max_child_depth", "child invocations exceed the workflow's descendant depth limit")
+	}
+	return nil
 }
 
 func maxCost(a, b executionCost) executionCost {

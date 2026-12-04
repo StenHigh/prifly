@@ -464,7 +464,7 @@ func (e *Engine) executePendingCheck(ctx context.Context, loaded Run, _ local.Re
 				if err == nil && (currentVersion != version || currentSequence != sequence) {
 					version, sequence = currentVersion, currentSequence
 					var current Run
-					current, _, err = e.load(readCtx, r.ID)
+					current, err = e.liveRun(readCtx, r.ID)
 					if err == nil {
 						if current.cancelRequestedFor(check.Request.InvocationID) {
 							readCancel()
@@ -496,7 +496,7 @@ func (e *Engine) executePendingCheck(ctx context.Context, loaded Run, _ local.Re
 		BeforeStart: func() error {
 			readCtx, readCancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer readCancel()
-			current, _, err := e.load(readCtx, r.ID)
+			current, err := e.liveRun(readCtx, r.ID)
 			if err != nil {
 				return err
 			}

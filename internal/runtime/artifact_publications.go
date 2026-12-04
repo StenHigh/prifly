@@ -222,11 +222,15 @@ func (e *Engine) publishArtifactAs(ctx context.Context, c PublishCommand, r Run,
 	if err != nil {
 		return local.ApplyResult{}, err
 	}
+	writes, err := e.capturePublishedAttachments(ctx, r, attempt, artifact, data)
+	if err != nil {
+		return local.ApplyResult{}, err
+	}
 	if len(hook.Artifact.ContentCheckRefs) != 0 {
-		return e.prepareArtifactPublicationChecks(ctx, c, r, attempt, activation, hook, itemKey, artifact, current, receipt)
+		return e.prepareArtifactPublicationChecks(ctx, c, r, attempt, activation, hook, itemKey, artifact, current, receipt, writes...)
 	}
 
-	result, err := e.apply(ctx, actor, c.CommandID, c.RunID, "step.publication", c, nil, local.CommandPublication, func(currentRun *Run, snapshot local.Snapshot, obs Observation) (local.Change, error) {
+	result, err := e.applyWithReadCut(ctx, nil, nil, nil, nil, nil, nil, actor, c.CommandID, c.RunID, "step.publication", c, nil, local.CommandPublication, func(currentRun *Run, snapshot local.Snapshot, obs Observation) (local.Change, error) {
 		publisher, currentActivation, err := current(currentRun, obs)
 		if err != nil {
 			return local.Change{}, err
@@ -241,6 +245,6 @@ func (e *Engine) publishArtifactAs(ctx context.Context, c PublishCommand, r Run,
 			return change, err
 		}
 		return e.commitArtifactPublication(currentRun, snapshot, obs, rootPlan, c, itemKey, artifact, hook, actor, []EvidenceRef{})
-	})
+	}, writes...)
 	return receipt(result, err)
 }

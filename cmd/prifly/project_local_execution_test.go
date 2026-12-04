@@ -148,3 +148,61 @@ func TestProjectLocalExecutableAllowRejectsUnsafeInputs(t *testing.T) {
 		t.Fatal("symlink local.yaml admitted")
 	}
 }
+
+func TestProjectLocalSetRefusalPreservesSettings(t *testing.T) {
+	t.Parallel()
+	root, _ := newProjectFixture(t)
+	path := filepath.Join(root, ".prifly", "local.yaml")
+	if code, _, stderr := runCLI(t, "project", "local", "set", "--repository", root, "--env", "APP_ENV=dev"); code != 0 {
+		t.Fatalf("set literal: %d %s", code, stderr)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := runCLI(t, "project", "local", "set", "--repository", root, "--env-from", "APP_ENV=env:DEPLOY_ENV"); code == 0 || !strings.Contains(stderr, "project_local_invalid") {
+		t.Fatalf("conflicting source: %d %s", code, stderr)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("refused set changed local.yaml: %v", err)
+	}
+	requireLocalMode(t, path, 0600)
+	if code, _, stderr := runCLI(t, "project", "local", "set", "--repository", root, "--env", "BUILD_MODE=dev"); code != 0 {
+		t.Fatalf("independent set after refusal: %d %s", code, stderr)
+	}
+}
+
+func TestProjectLocalPermissions(t *testing.T) {
+	t.Parallel()
+	root, authority := newProjectFixture(t)
+	path := filepath.Join(root, ".prifly", "local.yaml")
+	requireLocalMode(t, path, 0600)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := runCLI(t, "project", "init", "--repository", root, "--state-root", authority); code != 0 {
+		t.Fatalf("attach to existing profile: %d %s", code, stderr)
+	}
+	requireLocalMode(t, path, 0600)
+	for _, args := range [][]string{{"--env", "APP_ENV=dev"}, {"--executable", "/opt/prifly"}} {
+		if code, _, stderr := runCLI(t, append([]string{"project", "local", "set", "--repository", root}, args...)...); code != 0 {
+			t.Fatalf("%s: %d %s", args[0], code, stderr)
+		}
+		requireLocalMode(t, path, 0600)
+	}
+}
+
+func requireLocalMode(t *testing.T, path string, want os.FileMode) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != want {
+		t.Fatalf("local.yaml permissions = %04o, want %04o", got, want)
+	}
+}

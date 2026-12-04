@@ -27,28 +27,46 @@ type projectPreflight struct {
 	Declared       bool
 }
 
+type projectStartMode uint8
+
+const (
+	projectStartLaunch projectStartMode = iota
+	projectStartContinuation
+	projectStartRecovery
+)
+
+type projectStartOptions struct {
+	mode    projectStartMode
+	prepare bool
+}
+
 // project start is intentionally the only executable Project entry point. It
 // seals declared YAML into a disposable package and uses the existing engine.
-// An assisted step waits for its host; a managed step uses its approved worker.
 func (c *cli) projectStart(ctx context.Context, args []string) error {
-	return c.projectPrepareAndStart(ctx, args, false, false, false)
+	return c.projectPrepareAndStart(ctx, args, projectStartOptions{mode: projectStartLaunch})
 }
 
 func (c *cli) projectContinue(ctx context.Context, args []string) error {
-	if index := slices.Index(args, "--prepare"); index >= 0 {
-		return c.projectPrepareAndStart(ctx, append(append([]string{}, args[:index]...), args[index+1:]...), true, true, false)
-	}
-	return c.projectPrepareAndStart(ctx, args, false, true, false)
+	return c.projectStartOrPrepare(ctx, args, projectStartContinuation)
 }
 
 func (c *cli) projectRecover(ctx context.Context, args []string) error {
-	if index := slices.Index(args, "--prepare"); index >= 0 {
-		return c.projectPrepareAndStart(ctx, append(append([]string{}, args[:index]...), args[index+1:]...), true, false, true)
-	}
-	return c.projectPrepareAndStart(ctx, args, false, false, true)
+	return c.projectStartOrPrepare(ctx, args, projectStartRecovery)
 }
 
-func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare, continuation, recovering bool) error {
+func (c *cli) projectStartOrPrepare(ctx context.Context, args []string, mode projectStartMode) error {
+	options := projectStartOptions{mode: mode}
+	if index := slices.Index(args, "--prepare"); index >= 0 {
+		options.prepare = true
+		args = slices.Delete(slices.Clone(args), index, index+1)
+	}
+	return c.projectPrepareAndStart(ctx, args, options)
+}
+
+func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocation projectStartOptions) error {
+	prepare := invocation.prepare
+	continuation := invocation.mode == projectStartContinuation
+	recovering := invocation.mode == projectStartRecovery
 	f := flags("project start")
 	queueFlags := projectQueueFlags(f)
 	schemaMigration := f.String("schema-migration", "", "explicit recorded schema migration decision")
@@ -105,6 +123,13 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		return usageError("project continuation or recovery requires --expected-launch-digest from --prepare")
 	}
 	epicSelected := *epicID != "" || *epicTask != "" || *epicChat != ""
+	var chatURL string
+	if !epicSelected {
+		chatURL = hostRunChatURL(*host)
+		if chatURL != "" && !prifly.ValidRunChatURL(chatURL) {
+			return refusal("run_chat_url_invalid", "expected an HTTPS chat URL or a Codex thread link")
+		}
+	}
 	if epicSelected && (*epicID == "" || *epicTask == "" || *epicChat == "" || *host == "" || queueFlags.present() || continuation || recovering) {
 		return usageError("epic launches require --epic-run, --epic-task, --epic-chat and --host together")
 	}
@@ -1148,10 +1173,19 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		// never became a Run, and the next start was refused by it.
 		return cleanupStart(err)
 	}
-	startOptions := prifly.StartOptions{LaunchSchemaMigration: savedMigration, SchemaMigrationID: *schemaMigration, CommandID: *command, ProjectTitle: profile.Title, WorkflowFile: workflowPath, Brief: briefBytes, Inputs: inputPaths, InputRefs: refs, WorkspaceMode: *workspace}
+	startOptions := prifly.StartOptions{AttachmentRoot: root, LaunchSchemaMigration: savedMigration, SchemaMigrationID: *schemaMigration, CommandID: *command, ProjectTitle: profile.Title, WorkflowFile: workflowPath, Brief: briefBytes, Inputs: inputPaths, InputRefs: refs, WorkspaceMode: *workspace}
+	startOptions.AttachmentSources = make(map[string]string, len(inputPaths)+1)
+	for port, path := range inputPaths {
+		startOptions.AttachmentSources[port] = path
+	}
+	if *brief != "" {
+		startOptions.AttachmentSources["$brief"] = projectRequestFile(root, *brief)
+	}
 	startOptions.WorkspaceClaim = claim
 	startOptions.QueueTask = queueBinding
 	startOptions.EpicTask = epicBinding
+	startOptions.ChatURL = chatURL
+	startOptions.LaunchHost = *host
 	if neutral {
 		startOptions.SchemaVersion, startOptions.ExecutionBindings = "2", execution
 		startOptions.Inputs, startOptions.InputValues = nil, inputValues
@@ -1173,11 +1207,12 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 	if preflight.Declared {
 		startOptions.DecisionCatalog, startOptions.DecisionSheet = &preflight.Catalog, &preflight.Sheet
 	}
-	result := projectStartResult{SchemaVersion: "project-start/1", Repository: root, Launch: *launchID, Package: compiled.Package, PackageProfile: selectedProfile, Workspace: claim}
-	result.Recovery = recoveryPlan
-	if recovering && !resuming {
-		result.SchemaVersion = "project-recover/1"
+	result := projectStartResult{
+		Repository: root, Launch: *launchID, Package: compiled.Package,
+		PackageProfile: selectedProfile, Workspace: claim, Recovery: recoveryPlan,
+		QueueTask: queueBinding, RunID: engine.IntendedRunID(*command),
 	}
+	result.NextCommand = "run next " + result.RunID
 	if claim != nil {
 		path, err := engine.ClaimWorkspacePath(*claim)
 		if err != nil {
@@ -1185,69 +1220,12 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, prepare
 		}
 		result.WorkspacePath = path
 	}
-	if preflight.Declared {
-		if !recovering || resuming {
-			result.SchemaVersion = "project-start/2"
-		}
-		result.DecisionSheet = &preflight.Sheet
-		if preflight.Sheet.DecisionPolicy == "autonomous" {
-			blocked := prifly.DecisionsAutonomyCannotTake(&preflight.Catalog, &preflight.Sheet)
-			result.AutonomyUnanswered = &blocked
-		}
-	}
-	if compiled.AuthorPackage != nil {
-		result.SchemaVersion = "project-start/3"
-		result.AuthorPackage, result.BuildKey = compiled.AuthorPackage, compiled.BuildKey
-		result.LaunchSummary = &summary
-	}
-	result.RunID = engine.IntendedRunID(*command)
-	result.NextCommand = "run next " + result.RunID
 	if retirement != nil {
 		result.RetiredEditions = retirement.Retire
 	}
-	if claim != nil && claim.Naming != nil {
-		result.SchemaVersion = "project-start/5"
-	}
-	if queueBinding != nil {
-		if claim == nil || claim.Naming == nil {
-			result.SchemaVersion = "project-start/4"
-		}
-		result.QueueTask = queueBinding
-		if compiled.Composition != nil {
-			result.SchemaVersion = "project-start/6"
-			if compiled.SchemaVersion == "project-compile/4" {
-				result.SchemaVersion = "project-start/7"
-			}
-		}
-		if projectSummaryHasOwnedNaming(summary) {
-			result.SchemaVersion = "project-start/8"
-		}
-		if *schemaMigration != "" {
-			result.SchemaVersion = "project-start/10"
-			result.SchemaMigrationID = *schemaMigration
-			result.SchemaMigrationChoice = summary.SchemaMigrationChoice
-			result.LaunchSummary = &summary
-		}
-	}
-	if compiled.Composition != nil {
-		result.SchemaVersion = "project-start/6"
-		if compiled.SchemaVersion == "project-compile/4" {
-			result.SchemaVersion = "project-start/7"
-		}
-	}
-	if projectSummaryHasOwnedNaming(summary) {
-		result.SchemaVersion = "project-start/8"
-	}
-	if *schemaMigration != "" {
-		result.SchemaVersion = "project-start/10"
-		result.SchemaMigrationID = *schemaMigration
-		result.SchemaMigrationChoice = summary.SchemaMigrationChoice
-		result.LaunchSummary = &summary
-	}
-	if epicSelected {
-		result.SchemaVersion = "project-start/11"
-		result.LaunchSummary = &summary
-	}
+	result = assembleProjectStartResult(result, compiled, preflight, summary, projectStartReceiptMode{
+		recovery: recovering && !resuming, epic: epicSelected, migrationID: *schemaMigration,
+	})
 	if savedMigration != nil {
 		response, err := json.Marshal(result)
 		if err != nil {

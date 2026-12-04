@@ -1,0 +1,14 @@
+authoring: prifly-step/1
+id: example:step/epic-report
+version: 1.0.0
+title: Write checked report
+kind: worker
+inputs:
+  task: {schema_ref: "{{schema_epic-report}}", required: true}
+  left: {schema_ref: "{{schema_epic-report}}", required: false}
+  right: {schema_ref: "{{schema_epic-report}}", required: false}
+outputs:
+  report: {schema_ref: "{{schema_epic-report}}", required_for: [pass]}
+executor: {adapter_ref: "{{adapter}}", operation: process}
+effects: {class: none, retry_class: never}
+result_schema_ref: "{{result}}"

@@ -71,7 +71,11 @@ func monitorMaintenance(mux *http.ServeMux, catalog *monitorCatalog) {
 		w.Header().Set("Content-Type", "application/json")
 		fail := func(err error) {
 			problem, _ := prifly.ProblemFor(err)
-			w.WriteHeader(409)
+			status := http.StatusConflict
+			if problem.Code == "run_retired" {
+				status = http.StatusGone
+			}
+			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(problem)
 		}
 		if err != nil {

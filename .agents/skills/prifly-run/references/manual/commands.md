@@ -100,6 +100,9 @@ Global: --project DIR  --json  --format text|json|csv
                                    extension-authoring-reference.yaml shows a complete extend.yaml, extensions included
   validate --workflow FILE          Shape, refs, graph and profile validation; FILE is resolved from the authority root, not the working directory
   preview --workflow FILE [--brief FILE] [--input-ref PORT=REF.json]
+  project schema-migration inspect --repository DIR --launch ID [--host HOST] [--package-profile NAME] [--id ID]
+  project schema-migration set --repository DIR --launch ID --host HOST --id ID --expected-build-key KEY --expected-generation N --reason TEXT [--command-id ID]
+  project schema-migration clear --repository DIR --launch ID --expected-generation N --reason TEXT [--command-id ID]
   run start --workflow FILE --brief FILE [--input PORT=FILE] [--input-ref PORT=REF.json] [--drive] [--grant ID] [--schema-migration ID]
 
   run fork --file REQUEST.json      Create a linked Run from exact sealed refs; old Run is unchanged
@@ -183,6 +186,7 @@ Global: --project DIR  --json  --format text|json|csv
                                    An expired lease blocks a conflicting claim; it never hands ownership over
   session task --run RUN_ID [--all] The sealed handoff an assisted host currently holds; --all lists every outstanding one
                                    Each handed-over task is also written to task.json in its attempt workspace, so the host needs only that directory
+  session attach --file COMMAND.json
   session publish --file COMMAND.json
                                    Publish a sealed artifact before the assisted attempt settles
   action propose --file COMMAND.json
@@ -191,7 +195,7 @@ Global: --project DIR  --json  --format text|json|csv
                                    Consume exact approvals and retain ActionAdmission; this never delivers it
   session action --file COMMAND.json
                                    Backward-compatible alias for action propose
-  session take --run RUN_ID --attempt ATTEMPT_ID
+  session take --run RUN_ID --attempt ATTEMPT_ID [--host HOST]
                                    Record that you took this task, once, when you start it (the task's take_command).
                                    Reading a task writes nothing, so without it the monitor cannot tell the time the
                                    task waited for you from your own working time. A second take changes nothing
@@ -216,6 +220,9 @@ Global: --project DIR  --json  --format text|json|csv
   monitor [--addr 127.0.0.1:7777] [--scan-root DIRS]   registered authorities; --scan-root also walks DIRS
     --ui light --full-monitor-url URL [--base-path /light/] [--light-projection FILE]  read-only task board
                                    Local user Runs, disk usage and confirmed cleanup; DIRS is an OS path-list. Auto-starts on Run creation, without opening a browser.
+  storage runs preview
+  storage runs retire --expected-review-digest DIGEST
+                                   Review and retire only eligible Runs from the prestable generation
   storage budget show
   storage budget set --bytes N --reason TEXT --prepare
   storage budget set --bytes N --reason TEXT --expected-review-digest DIGEST --command ID
@@ -223,6 +230,7 @@ Global: --project DIR  --json  --format text|json|csv
   capacity show | capacity set --capacity N --reason TEXT
                                    How many attempts run at once here; a workflow declares its own and the smaller governs
   command receipt --id COMMAND_ID   Inspect a lost response without re-running
+  artifact attachments --run RUN_ID
   artifact import --file FILE [--type json|blob] [--schema-ref REF.json]
   artifact inspect --ref REF.json
   artifact export --ref REF.json --output FILE
@@ -230,6 +238,7 @@ Global: --project DIR  --json  --format text|json|csv
     [--external-identity TEXT] [--external-version TEXT] [--external-scope TEXT]
                                    Returns a SourceSnapshot artifact; external metadata is unverified
   task prepare --input TASK.json  Validates TaskInput/1, seals it as a SourceSnapshot and writes a RunBrief
+  step attach --file COMMAND.json
   step publish --file COMMAND.json | step status   (inside an admitted step)
   telemetry catalog | telemetry query --file QUERY.json
 
@@ -273,6 +282,21 @@ project queue reconcile QUEUE_SELECTION --intent-id ID --resolution not_started|
 
 Все queue forms принимают `--repository DIR`. QUEUE_SELECTION состоит из четырёх flags из раздела ниже.
 Точная процедура, phases и условия resolution: [queue](operations.md#локальная-очередь-задач).
+
+## Эпик
+
+```text
+  project epic open --file PLAN.json --command-id ID [--repository DIR]
+  project epic show --run RUN_ID [--repository DIR]
+  project epic command --file COMMAND.json [--repository DIR]
+  project epic answer --file ANSWER.json [--repository DIR]
+  project epic host --run RUN_ID [--watch] [--adapter ABSOLUTE_PATH --allow-execution] [--repository DIR]
+```
+
+`project questionnaire --prepare` и `project start` принимают связку `--epic-run RUN_ID --epic-task TASK --epic-chat CHAT --host HOST`.
+Для Git-запуска в worktree обе команды принимают `--workspace-commit COMMIT` с полным ID коммита.
+У связанного запуска обязательны стабильный `--command-id ID` и `--expected-launch-digest DIGEST`.
+Формы и восстановление показаны в [справочнике эпика](epics.md).
 
 ## Значения и ограничения
 
@@ -330,6 +354,7 @@ Default в таблице — значение parser до применения 
 |---|---|---|---|
 | `--file` | строка | `""` | Файл фактических bytes для import. Для JSON используйте --type json и подходящий --schema-ref. |
 | `--ref` | строка | `""` | JSON-файл полного ArtifactRef для выбранного artifact; для inspect/export обязателен. |
+| `--run` | строка | `""` | Run, вложения которого читает команда artifact attachments. |
 | `--schema-ref` | строка | `""` | JSON-файл точного schema ref для typed JSON import. Не применяйте схему другой версии. |
 | `--type` | строка | `"blob"` | Форма artifact: json либо blob. Default blob сохраняет сырые bytes; json использует canonical JSON. |
 | `--media-type` | строка | `""` | Media type blob. Укажите тип фактических bytes; это не команда конвертации. |
@@ -453,6 +478,8 @@ Default в таблице — значение parser до применения 
 
 Объявленные параметры сборки задаются в `project/compile-values.yaml` по [процедуре](launch.md#compile-parameters).
 Compile, prepare и start читают этот файл. `--value` не переопределяет declared compile parameter.
+Нужны Core `0.13.90+`, capability `project_compile_parameters` и Project profile `/3`–`/5`.
+[Руководство и полный пример](../examples/authoring/compile-parameters-guide.md) показывают декларацию пакета и значение проекта.
 
 <!-- cli-flags:projectExtend -->
 
@@ -504,10 +531,13 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 
 | Flag | Тип | Default | Значение/источник |
 |---|---|---|---|
-| `--schema-migration` | строка | `""` | Явный ID решения schema migration; нужен Project profile `/3+`; пустое значение сохраняет прежний admission. |
+| `--schema-migration` | строка | `""` | Разовый ID решения schema migration; приоритет над сохранённым выбором launch. Пустое значение использует saved при его наличии. Нужен Project profile `/3+`. |
 | `--repository` | строка | `"."` | directory that owns the shared Pri-Fly profile |
 | `--launch` | строка | `""` | declared launch ID from project.yaml |
 | `--host` | строка | `""` | host entry point that selects project skills |
+| `--epic-run` | строка | `""` | Run оркестратора для reviewed launch задачи эпика |
+| `--epic-task` | строка | `""` | ID задачи в утверждённом графе эпика |
+| `--epic-chat` | строка | `""` | ID текущего чата задачи эпика |
 | `--brief` | строка | `""` | confirmed RunBrief JSON file |
 | `--workspace` | строка | `""` | explicit worktree or checkout for assisted repository writes |
 | `--allow-execution` | boolean | `false` | approve the selected workflow programs, arguments and supporting files |
@@ -737,6 +767,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `--file` | строка | `""` | JSON-файл SessionSubmission, action или publication по подкоманде. Submit получает форму через --template. |
 | `--template` | boolean | `false` | print the submission skeleton for one outstanding handoff instead of reporting |
 | `--attempt` | строка | `""` | the outstanding attempt the skeleton is for |
+| `--host` | строка | `""` | Имя ИИ-агента, который подтверждает получение задания через `session take`. |
 | `--attempt` | строка | `""` | Точный attempt_id из task; обязателен для take и template конкретного Attempt. |
 
 <!-- cli-flags:source -->
@@ -776,8 +807,18 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `--bytes` | строка | `""` | finite allocated logical-page ceiling in exact integer bytes |
 | `--reason` | строка | `""` | owner explanation |
 | `--prepare` | boolean | `false` | review without changing storage |
-| `--expected-review-digest` | строка | `""` | digest returned by --prepare |
+| `--expected-review-digest` | строка | `""` | Digest из `storage budget set --prepare`. |
 | `--command` | строка | `""` | stable explicit command identity |
+
+<!-- cli-flags:storageRuns -->
+
+### storage runs
+
+`preview` показывает поколение, ID кандидатов и причины защиты. `retire` подтверждает этот список.
+
+| Flag | Тип | Default | Значение |
+|---|---|---|---|
+| `--expected-review-digest` | строка | `""` | Для retire обязателен digest из просмотра выбранной authority. |
 
 <!-- cli-flags:task -->
 
@@ -820,6 +861,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | Команда |
 |---|
 | `artifact export` |
+| `artifact attachments` |
 | `artifact import` |
 | `artifact inspect` |
 
@@ -880,8 +922,10 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `project extend` |
 | `project init` |
 | `project local` |
+| `project schema-migration` |
 | `project questionnaire` |
 | `project queue` |
+| `project epic` |
 | `project recover` |
 | `project runners` |
 | `project start` |
@@ -984,6 +1028,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 |---|
 | `session action` |
 | `session disconnect` |
+| `session attach` |
 | `session publish` |
 | `session submit` |
 | `session take` |
@@ -999,6 +1044,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 
 | Команда |
 |---|
+| `step attach` |
 | `step publish` |
 | `step status` |
 
@@ -1041,3 +1087,34 @@ Continue/resume/recover отказывают override и используют so
 | `--reason` | строка | `""` | Явная причина owner apply. |
 | `--command-id` | строка | `""` | Стабильная identity retry; без значения CLI создаёт новую. |
 | `--id` | строка | `""` | Записанный decision ID для inspect. |
+
+### project schema-migration
+
+Процедура: [сохранённый выбор launch](schema-migration.md#saved-launch-choice).
+Требуются capability `project_launch_schema_migration` и Project profile `/3+` для set; clear не компилирует profile.
+Поддержка находится в development после `0.13.90`. Closed contracts: Choice/inspection/result `/1`, Project summary/start `/10`.
+
+```text
+project schema-migration inspect --repository DIR --launch ID [--host HOST] [--package-profile NAME] [--id DECISION_ID]
+project schema-migration set --repository DIR --launch ID --host HOST [--package-profile NAME] --id DECISION_ID --expected-build-key KEY --expected-generation N --reason TEXT [--command-id ID]
+project schema-migration clear --repository DIR --launch ID --expected-generation N --reason TEXT [--command-id ID]
+```
+
+<!-- cli-flags:projectSchemaMigration -->
+
+| Flag | Тип | Default | Назначение |
+|---|---|---|---|
+| `--repository` | строка | `.` | Canonical root проекта; scope не переносится между repository. |
+| `--launch` | строка | `""` | Обязательный launch ID; clear работает после удаления launch из profile. |
+| `--host` | строка | `""` | Тот же host, который выбирает ресурсы compile/prepare/start; для clear не используется. |
+| `--package-profile` | строка | `""` | Тот же package profile; пустое значение использует standing/default выбор. |
+| `--id` | строка | `""` | Существующий Decision для set или read-only проверки candidate в inspect. |
+| `--expected-build-key` | строка | `""` | Обязателен для set; берётся из `current.build_key` inspect. |
+| `--expected-generation` | integer | `-1` | Обязателен для set/clear; inspect показывает 0 при отсутствии записи. |
+| `--reason` | строка | `""` | Обязательная причина владельца для set/clear. |
+| `--command-id` | строка | генерируется | Стабильный ID для явного повтора set/clear; другая payload того же ID получает conflict. |
+
+Inspect возвращает `state`, `valid`, `reasons`, optional `current` и проверенный `candidate` при `--id`.
+Set/clear возвращают `state`, `receipt` и `duplicate`. Никакая команда не создаёт SchemaMigrationDecision.
+
+При создании Run хост может задать `PRIFLY_CHAT_URL` для кнопки «Открыть чат». [Порядок передачи адреса](hosting.md#чат-запуска).

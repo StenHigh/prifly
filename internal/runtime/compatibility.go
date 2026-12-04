@@ -35,7 +35,7 @@ type ProfileCapabilities struct {
 }
 
 func Capabilities() CapabilityManifest {
-	base := []string{"step", "finish", "local_process", "state_hook", "event_hook", "telemetry.catalog", "telemetry.records", "telemetry.aggregate", "storage_budget_management"}
+	base := []string{"artifact_attachments", "step", "finish", "local_process", "state_hook", "event_hook", "telemetry.catalog", "telemetry.records", "telemetry.aggregate", "storage_budget_management", "run_storage_generation"}
 	core := append(append([]string{}, base...), "on_error", "json_projection", "input_configuration", "choice", "call", "repeat", "partial", "local_workflow_aliases", "context_resources", "full_context", "source_import", "context_request", "automatic_checks", "assisted_session", "quality_waivers", "parallel", "map", "wait", "schedule", "live_guards", "reported_cost", "artifact_publication", "artifact_publication_checks", "artifact_close", "publication_subscription_once", "publication_subscription_each", "publication_subscription_new_only", "publication_subscription_terminal_failure", "publication_subscription_blob", "action_intent_proposal", "action_admission", "action_grant_admission", "action_delivery_prepared", "run_fork", "workspace_modes", "workspace_tree_artifacts", "decision_catalog")
 	manifest := CapabilityManifest{
 		SchemaVersion: "capabilities/2", CoreBuild: Version, ProtocolVersions: []string{"1"}, StorageVersion: local.StorageVersion, EventVersion: local.EventVersion,
@@ -185,6 +185,9 @@ func Capabilities() CapabilityManifest {
 	// runs again in the source's tree. The recovery plan does the carrying.
 	profile.WorkflowVersions = append(profile.WorkflowVersions, flow.WorkflowRevisionResumeVersion)
 	profile.Capabilities = append(profile.Capabilities, "workflow_resume")
+	profile.WorkflowVersions = append(profile.WorkflowVersions, flow.WorkflowRevisionDecisionVersion)
+	profile.WorkflowVersions = append(profile.WorkflowVersions, flow.WorkflowRevisionOwnerAttemptVersion)
+	profile.Capabilities = append(profile.Capabilities, "choice_runtime_decision", "owner_attempt")
 	// Step contract 14 lets a program declare a bounded external write, as 11
 	// lets an assisted step. Its retry class then decides whether a program
 	// that ended without an accepted result runs again unattended: only
@@ -225,8 +228,12 @@ func Capabilities() CapabilityManifest {
 	profile.StateVersion, profile.ReadVersion = CoreSchemaMigrationStateVersion, CoreSchemaMigrationReadVersion
 	profile.StateVersions = append(profile.StateVersions, CoreSchemaMigrationStateVersion)
 	profile.ReadVersions = append(profile.ReadVersions, CoreSchemaMigrationReadVersion)
+	profile.StateVersion, profile.ReadVersion = CoreOwnerStateVersion, CoreOwnerReadVersion
+	profile.StateVersions = append(profile.StateVersions, CoreOwnerStateVersion)
+	profile.ReadVersions = append(profile.ReadVersions, CoreOwnerReadVersion)
 	profile.Capabilities = append(profile.Capabilities, "shared_schema_migration", "project_launch_schema_migration")
 	profile.Capabilities = append(profile.Capabilities, "epic_orchestration", "epic_resource_wait", "epic_parallelism_control")
+	profile.Capabilities = append(profile.Capabilities, "run_chat_link", "monitor_decision_answer")
 	return manifest
 }
 

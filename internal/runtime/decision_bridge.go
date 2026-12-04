@@ -241,6 +241,9 @@ func (e *Engine) RequestDecision(ctx context.Context, request DecisionRequest) (
 	if e.ReadOnly {
 		return local.ApplyResult{}, local.ErrReadOnly
 	}
+	if request.OwnerTarget != nil || request.SchemaVersion == OwnerRequestVersion {
+		return local.ApplyResult{}, fault("decision_request_unsupported", "the controller opens its own requests from accepted outputs")
+	}
 	if (request.SchemaVersion != DecisionRequestVersion && request.SchemaVersion != DecisionRequestTimingVersion) || request.RunID == "" || request.AttemptID == "" || request.EnvelopeDigest == "" || !decisionID.MatchString(request.DecisionID) || request.DefinitionDigest == "" {
 		return local.ApplyResult{}, errors.New("decision request has invalid identity")
 	}
@@ -405,36 +408,12 @@ func (e *Engine) answerDecision(ctx context.Context, answer DecisionAnswer, comm
 	}
 	pin := &local.ControlPin{Key: AuthorityControlKey, Version: controlVersion}
 	return e.applyWithReadCut(ctx, nil, pin, nil, nil, nil, guards, e.owner, commandID, answer.RunID, "decision.answered", payload, &view.Snapshot.Version, local.CommandCAS, func(r *Run, _ local.Snapshot, observed Observation) (local.Change, error) {
-		request := r.PendingDecision
-		if request == nil {
-			return local.Change{}, local.Reject("decision_not_pending", "this Run has no pending decision")
+		definition, attempt, err := pendingAnswerTarget(r, answer, canonicalValue, observed)
+		if err != nil {
+			return local.Change{}, err
 		}
-		requestDigest, err := DecisionRequestDigest(*request)
-		if err != nil || requestDigest != answer.RequestDigest || request.RunID != answer.RunID || request.DecisionID != answer.DecisionID || request.DefinitionDigest != answer.DefinitionDigest {
-			return local.Change{}, local.Reject("decision_conflict", "the answer does not name the pending request")
-		}
-		definition, exists := decisionDefinition(r.DecisionCatalog, answer.DecisionID)
-		if !exists || definition.Phase != "runtime" || definition.Destination.Kind != "session_context" {
-			return local.Change{}, local.Reject("unknown_decision", "the answer does not name a runtime session-context decision")
-		}
-		if err := ValidateDecisionValue(definition, canonicalValue); err != nil {
-			return local.Change{}, local.Reject("invalid_decision_answer", err.Error())
-		}
-		attempt := r.Attempts[request.AttemptID]
-		if attempt == nil || attempt.Session == nil || (attempt.Session.SchemaVersion != AssistedSessionDecisionVersion && attempt.Session.SchemaVersion != AssistedSessionRoutedVersion && !timedSession(attempt)) || attempt.Session.HostState != sessionWaitingDecision || attempt.EnvelopeDigest != request.EnvelopeDigest {
-			return local.Change{}, local.Reject("decision_conflict", "the pending request no longer owns this session delivery")
-		}
-		activation := r.Activations[attempt.ActivationID]
-		if activation == nil {
-			return local.Change{}, local.ErrIntegrity
-		}
-		if r.terminal() || r.cancelRequestedFor(activation.InvocationID) || attempt.Settled != nil {
-			return local.Change{}, fault("decision_conflict", "cancelled or settled work cannot accept a late answer")
-		}
-		if timedSession(attempt) {
-			if err := decisionWaitAdmissible(*r, attempt, observed); err != nil {
-				return local.Change{}, err
-			}
+		if r.PendingDecision.OwnerTarget != nil {
+			return r.acceptOwnerAnswer(answer, canonicalValue, observed)
 		}
 		found := false
 		for index := range r.DecisionLedger {
@@ -461,7 +440,49 @@ func (e *Engine) answerDecision(ctx context.Context, answer DecisionAnswer, comm
 			}
 		}
 		r.PendingDecision = nil
-		data, err := canonical(map[string]any{"answer": answer, "request_digest": requestDigest, "observation": observed})
+		data, err := canonical(map[string]any{"answer": answer, "request_digest": answer.RequestDigest, "observation": observed})
 		return local.Change{Events: []local.EventInput{{Type: "decision.answered", Version: 1, Data: data}}}, err
 	}, writes...)
+}
+
+// pendingAnswerTarget also checks delivery ownership and timing before a monitor answer is queued.
+func pendingAnswerTarget(r *Run, answer DecisionAnswer, canonicalValue json.RawMessage, observed Observation) (DecisionDefinition, *Attempt, error) {
+	request := r.PendingDecision
+	if request == nil {
+		return DecisionDefinition{}, nil, local.Reject("decision_not_pending", "this Run has no pending decision")
+	}
+	requestDigest, err := DecisionRequestDigest(*request)
+	if err != nil || requestDigest != answer.RequestDigest || request.RunID != answer.RunID || request.DecisionID != answer.DecisionID || request.DefinitionDigest != answer.DefinitionDigest {
+		return DecisionDefinition{}, nil, local.Reject("decision_conflict", "the answer does not name the pending request")
+	}
+	definition, exists := decisionDefinition(r.DecisionCatalog, answer.DecisionID)
+	if !exists || definition.Phase != "runtime" || definition.Destination.Kind != "session_context" {
+		return DecisionDefinition{}, nil, local.Reject("unknown_decision", "the answer does not name a runtime session-context decision")
+	}
+	if err := ValidateDecisionValue(definition, canonicalValue); err != nil {
+		return DecisionDefinition{}, nil, local.Reject("invalid_decision_answer", err.Error())
+	}
+	if request.OwnerTarget != nil {
+		if !r.openOwnerRequest(request) || r.terminal() || r.cancelRequestedFor(request.OwnerTarget.InvocationID) {
+			return DecisionDefinition{}, nil, fault("decision_conflict", "the controller no longer owns the pending request")
+		}
+		return definition, nil, nil
+	}
+	attempt := r.Attempts[request.AttemptID]
+	if attempt == nil || attempt.Session == nil || (attempt.Session.SchemaVersion != AssistedSessionDecisionVersion && attempt.Session.SchemaVersion != AssistedSessionRoutedVersion && !timedSession(attempt)) || attempt.Session.HostState != sessionWaitingDecision || attempt.EnvelopeDigest != request.EnvelopeDigest {
+		return DecisionDefinition{}, nil, local.Reject("decision_conflict", "the pending request no longer owns this session delivery")
+	}
+	activation := r.Activations[attempt.ActivationID]
+	if activation == nil {
+		return DecisionDefinition{}, nil, local.ErrIntegrity
+	}
+	if r.terminal() || r.cancelRequestedFor(activation.InvocationID) || attempt.Settled != nil {
+		return DecisionDefinition{}, nil, fault("decision_conflict", "cancelled or settled work cannot accept a late answer")
+	}
+	if timedSession(attempt) {
+		if err := decisionWaitAdmissible(*r, attempt, observed); err != nil {
+			return DecisionDefinition{}, nil, err
+		}
+	}
+	return definition, attempt, nil
 }

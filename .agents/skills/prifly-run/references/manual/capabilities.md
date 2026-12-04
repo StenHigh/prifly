@@ -21,7 +21,8 @@ Capability без public handler описывается как contract boundary
 | `project_extension_points` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `workflow_composition` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `workflow_composition_with_points` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
-| `project_compile_parameters` | [Процедура](launch.md) | [Параметр сборки](../examples/authoring/compile-parameters-authoring-reference.yaml), [значение проекта](../examples/authoring/compile-values-authoring-reference.yaml) |
+| `project_compile_parameters` | [Процедура](launch.md) | Core `0.13.90+`; [руководство](../examples/authoring/compile-parameters-guide.md), [объявление](../examples/authoring/compile-parameters-authoring-reference.yaml), [значение проекта](../examples/authoring/compile-values-authoring-reference.yaml), [полный пример](../examples/compile-parameters/README.md) |
+| `run_storage_generation` | [Процедура](operations.md) | Просмотр и подтверждение снятия Run прежнего поколения |
 | `storage_budget_management` | [Процедура](operations.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `on_error` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `json_projection` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
@@ -44,6 +45,7 @@ Capability без public handler описывается как contract boundary
 | `schedule` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `live_guards` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `reported_cost` | [Процедура](observability.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
+| `artifact_attachments` | [Процедура](artifacts.md) | Сохранить и просмотреть вложения |
 | `artifact_publication` | [Процедура](artifacts.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `artifact_publication_checks` | [Процедура](artifacts.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `artifact_close` | [Процедура](artifacts.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
@@ -59,11 +61,18 @@ Capability без public handler описывается как contract boundary
 | `run_fork` | [Процедура](recovery.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `workspace_modes` | [Процедура](workspace.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `workspace_tree_artifacts` | [Процедура](workspace.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
+| `git_diff_artifacts` | [Процедура](observability.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `decision_catalog` | [Процедура](decisions.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
+| `choice_runtime_decision` | [Процедура](decisions.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
+| `owner_attempt` | [Процедура](decisions.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `neutral_start` | [Процедура](launch.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `execution_bindings` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `assisted_session_timing` | [Процедура](hosting.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `exclusive_resources` | [Процедура](operations.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
+| `run_chat_link` | [Процедура](hosting.md) | [Передача адреса](../examples/authoring/epic-plan-guide.md#чат-и-ответ-в-full) |
+| `monitor_decision_answer` | [Процедура](observability.md) | [Ответ через хост](../examples/authoring/epic-plan-guide.md#чат-и-ответ-в-full) |
+| `epic_orchestration` | [Процедура](epics.md) | [Граф эпика](../examples/authoring/epic-plan-guide.md) |
+| `epic_resource_wait` | [Процедура](epics.md) | [Ожидание ресурса](../examples/authoring/epic-plan-guide.md#ожидание-ресурса) |
 | `light_task_board` | [Процедура](observability.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `project_task_queue` | [Процедура](operations.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 | `program_live_output` | [Процедура](observability.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
@@ -96,3 +105,4 @@ Capability без public handler описывается как contract boundary
 | `program_external_write` | [Процедура](authoring.md) | [Author index](../examples/README.md#что-умеет-движок-и-где-это-показано) |
 
 | `shared_schema_migration` | [Процедура](schema-migration.md) | Explicit schemas; Run/read 45, authority-packages/2; development change |
+| `project_launch_schema_migration` | [Процедура](schema-migration.md) | Choice `/1`, Project summary/start `/10`, profile `/3+`; development после Core `0.13.90` |

@@ -42,7 +42,8 @@ const (
 	// queue bound unreachable rather than merely generous.
 	SlotWaiterPatience          = 2 * MaxSlotWaiters
 	EventVersion                = 1
-	applicationID               = 0x5052464c
+	legacyApplicationID         = 0x5052464c
+	applicationID               = 0x5052464d
 	MaxCommandBytes             = 1 << 20
 	MaxSnapshotBytes            = 16 << 20
 	MaxReadRecords              = 1000
@@ -60,6 +61,7 @@ var (
 	// errQueueFull is internal: it is turned into a recorded rejection rather
 	// than returned to a caller, so a full queue is a decision, not a failure.
 	errQueueFull        = errors.New("admission queue is full")
+	ErrRunRetired       = errors.New("run history was retired by the authority owner")
 	ErrNotFound         = errors.New("record not found")
 	ErrReadOnly         = errors.New("store is read-only")
 	ErrRecoveryRequired = errors.New("authority directory changed; read-only recovery required")
@@ -117,11 +119,15 @@ type Snapshot struct {
 // AuthoritySnapshot is control-plane state that does not belong to a Run.
 // It exists so installation/project controls never need a synthetic Run.
 type AuthoritySnapshot struct {
-	Budget  *StorageBudgetObservation `json:"-"`
-	Key     string                    `json:"key"`
-	Version int64                     `json:"version"`
-	Cut     int64                     `json:"cut"`
-	Data    json.RawMessage           `json:"data"`
+	// NextRunVersion is the earliest admission version that can observe this write.
+	// A publication can commit without advancing the Run version.
+	NextEventSeq   int64                     `json:"-"`
+	NextRunVersion int64                     `json:"-"`
+	Budget         *StorageBudgetObservation `json:"-"`
+	Key            string                    `json:"key"`
+	Version        int64                     `json:"version"`
+	Cut            int64                     `json:"cut"`
+	Data           json.RawMessage           `json:"data"`
 }
 
 type AuthorityCommand struct {
@@ -143,8 +149,9 @@ type AuthorityCommand struct {
 	ExpectedRuns *int64
 	// RunPins are facts read by runtime, not caller-requested semantics. They
 	// are checked at commit but do not change a command's retry identity.
-	RunPins         []RunPin
-	AuthorityGuards []AuthorityGuard
+	RunPins            []RunPin
+	AuthorityGuards    []AuthorityGuard
+	AuthorityMutations []AuthorityMutation
 	// AbsentCommandID fences the caller actor's original Run command namespace.
 	AbsentCommandID string
 }
@@ -152,9 +159,10 @@ type AuthorityCommand struct {
 type AuthorityChange struct {
 	// PruneRuns removes retained history only after runtime validates terminal state.
 	// Versions and held slots are rechecked in the same write transaction.
-	PruneRuns map[string]int64
-	Data      json.RawMessage
-	Result    json.RawMessage
+	PruneRuns       map[string]int64
+	RetirePrestable bool
+	Data            json.RawMessage
+	Result          json.RawMessage
 	// SetCapacity changes how many attempts this authority admits at once, in
 	// the same transaction that records the decision, so the recorded decision
 	// and the capacity it describes can never disagree.
@@ -510,7 +518,7 @@ func (s *Store) open(dir string, readOnly bool) error {
 		version, appID = StorageVersion, applicationID
 	}
 	s.bootstrapVersion = version
-	if appID != applicationID || version < 1 || version > StorageVersion {
+	if (appID != applicationID && appID != legacyApplicationID) || version < 1 || version > StorageVersion {
 		return ErrIncompatible
 	}
 	// Each migration advances one version, so an older database is brought
@@ -556,25 +564,28 @@ func (s *Store) open(dir string, readOnly bool) error {
 			return err
 		}
 	}
-	currentCut, err := readCut(ctx, conn, -1)
-	if err != nil {
-		return err
-	}
 	if readOnly && s.requestedReadVerification != nil {
+		head, err := currentCut(ctx, conn)
+		if err != nil {
+			return err
+		}
 		file, statErr := os.Stat(filepath.Join(dir, "state.sqlite3"))
 		if statErr != nil {
 			return statErr
 		}
-		verified = max(verified, s.requestedReadVerification.through(dir, s.info, file, currentCut))
+		verified = max(verified, s.requestedReadVerification.through(dir, s.info, file, head))
 	}
-	if err := s.verifyFrom(ctx, conn, verified); err != nil {
+	checked, err := s.verifyFrom(ctx, conn, verified)
+	if err != nil {
 		return err
 	}
 	if readOnly {
-		s.readVerification = s.verifiedPrefix(dir, currentCut)
+		s.readVerification = s.verifiedPrefix(dir, checked)
 	}
 	if version >= 5 && !readOnly {
-		if _, err := conn.ExecContext(ctx, "UPDATE authority SET verified_cut=cut WHERE singleton=1"); err != nil {
+		// Another connection may have appended or verified records while this
+		// snapshot was read. Only record the prefix verified by either reader.
+		if _, err := conn.ExecContext(ctx, "UPDATE authority SET verified_cut=?1 WHERE singleton=1 AND verified_cut<?1", checked); err != nil {
 			return err
 		}
 	}
@@ -636,8 +647,7 @@ CREATE INDEX samples_cut ON samples(cut,seq);
 CREATE INDEX events_state ON events(run_id,seq) WHERE state_after IS NOT NULL;
 CREATE TABLE authority_states(state_key TEXT PRIMARY KEY,version INTEGER NOT NULL CHECK(version>0),cut INTEGER NOT NULL UNIQUE,data BLOB NOT NULL,digest TEXT NOT NULL);
 CREATE TABLE authority_commands(actor TEXT NOT NULL,command_id TEXT NOT NULL,state_key TEXT NOT NULL,digest TEXT NOT NULL,cut INTEGER NOT NULL UNIQUE,receipt BLOB NOT NULL,receipt_digest TEXT NOT NULL,PRIMARY KEY(actor,command_id));
-PRAGMA application_id=1347569228;
-PRAGMA user_version=10;`
+` + runGenerationSchema + generationOneHeader + "PRAGMA user_version=10;"
 	if _, err := conn.ExecContext(ctx, schema); err != nil {
 		return err
 	}
@@ -1105,7 +1115,7 @@ func (s *Store) Apply(ctx context.Context, cmd Command, transform func(Snapshot)
 	}
 	var authorityWrites []authorityWrite
 	if rejection == nil && !change.ReceiptOnly && len(cmd.AuthorityMutations) != 0 {
-		authorityWrites, err = prepareAuthorityWrites(ctx, conn, cmd.AuthorityMutations)
+		authorityWrites, err = prepareAuthorityWrites(ctx, conn, cmd.AuthorityMutations, state.Version+1, state.EventSeq+1)
 		if err != nil && !errors.As(err, &rejection) {
 			return out, err
 		}
@@ -1484,16 +1494,20 @@ func (s *Store) CreateLinkedRun(ctx context.Context, cmd LinkedRunCommand, trans
 		if err != nil {
 			return out, err
 		}
-		if _, err := conn.ExecContext(ctx, "INSERT INTO runs(run_id,version,event_seq,snapshot,snapshot_digest,snapshot_packed) VALUES(?,?,?,?,?,?)", cmd.NewRunID, version, sequence, []byte(linked), digestBytes(change.Data), linkedPacked); err != nil {
+		snapshotDigest := digestBytes(change.Data)
+		if _, err := conn.ExecContext(ctx, "INSERT INTO runs(run_id,version,event_seq,snapshot,snapshot_digest,snapshot_packed) VALUES(?,?,?,?,?,?)", cmd.NewRunID, version, sequence, []byte(linked), snapshotDigest, linkedPacked); err != nil {
 			return out, err
 		}
 		for i, event := range change.Events {
 			if event.Version == 0 {
 				event.Version = EventVersion
 			}
-			var after any = []byte(linked)
-			var afterDigest any = digestBytes(change.Data)
-			if _, err := conn.ExecContext(ctx, "INSERT INTO events(run_id,seq,run_version,cut,type,schema_version,actor,command_id,data,digest,state_after,state_digest,state_packed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", cmd.NewRunID, int64(i)+1, version, cut, event.Type, event.Version, cmd.Actor, cmd.ID, []byte(event.Data), digestBytes(event.Data), after, afterDigest, linkedPacked); err != nil {
+			var after, afterDigest any
+			var afterPacked bool
+			if i == len(change.Events)-1 {
+				after, afterDigest, afterPacked = []byte(linked), snapshotDigest, linkedPacked
+			}
+			if _, err := conn.ExecContext(ctx, "INSERT INTO events(run_id,seq,run_version,cut,type,schema_version,actor,command_id,data,digest,state_after,state_digest,state_packed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", cmd.NewRunID, int64(i)+1, version, cut, event.Type, event.Version, cmd.Actor, cmd.ID, []byte(event.Data), digestBytes(event.Data), after, afterDigest, afterPacked); err != nil {
 				return out, err
 			}
 		}
@@ -1537,6 +1551,9 @@ func (s *Store) CreateLinkedRun(ctx context.Context, cmd LinkedRunCommand, trans
 func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transform func(AuthoritySnapshot) (AuthorityChange, error)) (out AuthorityApplyResult, err error) {
 	if s.info.ReadOnly {
 		return out, ErrReadOnly
+	}
+	if err := validateAuthorityMutations(cmd.AuthorityMutations, cmd.Key); err != nil {
+		return out, err
 	}
 	digest, err := authorityCommandDigest(cmd)
 	if err != nil {
@@ -1648,6 +1665,13 @@ func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transf
 			return out, budgetErr
 		}
 	}
+	var authorityWrites []authorityWrite
+	if rejection == nil {
+		authorityWrites, err = prepareAuthorityWrites(ctx, conn, cmd.AuthorityMutations, 0, 0)
+		if err != nil && !errors.As(err, &rejection) {
+			return out, err
+		}
+	}
 	budgetChange := rejection == nil && change.SetStorageBudget != nil
 	if budgetChange {
 		if _, err := conn.ExecContext(ctx, "SAVEPOINT budget_setting"); err != nil {
@@ -1671,7 +1695,7 @@ func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transf
 			rejection = &Rejection{Code: "capacity_conflict", Message: "capacity is below the attempts already admitted"}
 		}
 	}
-	if rejection == nil && len(change.PruneRuns) > 0 {
+	if rejection == nil && (change.RetirePrestable || len(change.PruneRuns) > 0) {
 		for id, version := range change.PruneRuns {
 			snapshot, err := loadSnapshot(ctx, conn, id)
 			if err != nil {
@@ -1691,12 +1715,37 @@ func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transf
 			}
 		}
 		if rejection == nil {
+			if change.RetirePrestable {
+				if err := prepareRunRetirement(ctx, conn, change.PruneRuns); err != nil {
+					return out, err
+				}
+			}
+			generation, err := runGeneration(ctx, conn)
+			if err != nil {
+				return out, err
+			}
 			for id := range change.PruneRuns {
+				if _, err := conn.ExecContext(ctx, "DELETE FROM authority_states WHERE state_key GLOB 'attachments:*' AND json_extract(data,'$.run_id')=?", id); err != nil {
+					return out, err
+				}
+				if generation == 1 {
+					if _, err := conn.ExecContext(ctx, "UPDATE prestable_runs SET retired_cut=? WHERE run_id=?", cut+1, id); err != nil {
+						return out, err
+					}
+				}
 				for _, table := range []string{"events", "samples", "slot_waiters", "attempt_progress", "attempt_output", "runs"} {
 					if _, err := conn.ExecContext(ctx, "DELETE FROM "+table+" WHERE run_id=?", id); err != nil {
 						return out, err
 					}
 				}
+			}
+		}
+	}
+	if rejection == nil {
+		for _, write := range authorityWrites {
+			cut++
+			if err := write.apply(ctx, conn, cut); err != nil {
+				return out, err
 			}
 		}
 	}
@@ -1757,6 +1806,9 @@ func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transf
 }
 
 func (s *Store) ReadAuthority(ctx context.Context, key string) (AuthoritySnapshot, error) {
+	if s.info.StorageVersion < 2 {
+		return AuthoritySnapshot{Key: key}, ErrNotFound
+	}
 	if !validIdentity(key) {
 		return AuthoritySnapshot{}, errors.New("invalid authority state key")
 	}
@@ -1805,7 +1857,11 @@ func commandDigest(cmd Command) (string, error) {
 	if _, err := orderedAuthorityGuards(cmd.AuthorityGuards); err != nil {
 		return "", err
 	}
-	if err := validateAuthorityMutations(cmd); err != nil {
+	primaryKey := ""
+	if cmd.Control != nil {
+		primaryKey = cmd.Control.Key
+	}
+	if err := validateAuthorityMutations(cmd.AuthorityMutations, primaryKey); err != nil {
 		return "", err
 	}
 	// Hash all protected request fields, not merely the business payload. Extra
@@ -1973,7 +2029,7 @@ func storageHeader(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, "PRAGMA application_id").Scan(&id); err != nil {
 		return err
 	}
-	if id != applicationID || version < 1 || version > StorageVersion {
+	if (id != applicationID && id != legacyApplicationID) || version < 1 || version > StorageVersion {
 		return ErrIncompatible
 	}
 	return nil
@@ -1985,12 +2041,16 @@ func rollbackClose(conn *sql.Conn) error {
 }
 
 func loadSnapshot(ctx context.Context, conn *sql.Conn, runID string) (Snapshot, error) {
+	return loadSnapshotWithPacking(ctx, conn, runID, "snapshot_packed")
+}
+
+func loadSnapshotWithPacking(ctx context.Context, conn *sql.Conn, runID, packedColumn string) (Snapshot, error) {
 	state := Snapshot{RunID: runID}
 	var digest string
 	var packed bool
-	err := conn.QueryRowContext(ctx, "SELECT version,event_seq,snapshot,snapshot_digest,snapshot_packed FROM runs WHERE run_id=?", runID).Scan(&state.Version, &state.EventSeq, scanJSON{&state.Data}, &digest, &packed)
+	err := conn.QueryRowContext(ctx, "SELECT version,event_seq,snapshot,snapshot_digest,"+packedColumn+" FROM runs WHERE run_id=?", runID).Scan(&state.Version, &state.EventSeq, scanJSON{&state.Data}, &digest, &packed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return state, ErrNotFound
+		return state, missingRun(ctx, conn, runID)
 	}
 	if err != nil {
 		return state, err

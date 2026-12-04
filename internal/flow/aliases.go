@@ -116,7 +116,7 @@ func (r *aliasResolver) workflow(data []byte, format string) ([]byte, Ref, bool,
 	for _, stageID := range keys(stages) {
 		stage, _ := stages[stageID].(map[string]any)
 		field := "workflow_ref"
-		if stage["kind"] == "repeat" {
+		if stage["kind"] == "repeat" || stage["kind"] == OwnerAttemptStage {
 			field = "body_workflow_ref"
 		} else if stage["kind"] != "call" {
 			continue
@@ -143,18 +143,7 @@ func (r *aliasResolver) workflow(data []byte, format string) ([]byte, Ref, bool,
 			}
 		}
 	}
-	contract := "WorkflowRevision"
-	switch object["schema_version"] {
-	case "2":
-		contract = "WorkflowRevisionV2"
-	case "3":
-		contract = "WorkflowRevisionV3"
-	case WorkflowRevisionVerdictVersion:
-		contract = "WorkflowRevisionV4"
-	case WorkflowRevisionRetryVersion:
-		contract = "WorkflowRevisionV5"
-	}
-	if err := validateProtocolValue(contract, value, ""); err != nil {
+	if err := validateProtocolValue(workflowContract(object), value, ""); err != nil {
 		return nil, Ref{}, false, err
 	}
 	encoded, err := json.Marshal(value)

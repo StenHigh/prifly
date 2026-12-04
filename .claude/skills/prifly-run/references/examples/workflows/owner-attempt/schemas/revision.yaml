@@ -1,0 +1,8 @@
+id: example:schema/revision
+version: 1.0.0
+type: object
+required: [revision, text]
+additionalProperties: false
+properties:
+  revision: {type: string}
+  text: {type: string}

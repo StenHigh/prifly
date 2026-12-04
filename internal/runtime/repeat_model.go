@@ -119,6 +119,8 @@ func (r Run) childMatchesCaller(inv *Invocation, caller *Activation) bool {
 		return false
 	}
 	switch caller.Kind {
+	case flow.OwnerAttemptStage:
+		return r.ownerRecord(inv) != nil && inv.Iteration == nil && inv.BranchID == ""
 	case "call":
 		return inv.Iteration == nil && caller.Repeat == nil && r.childForCall(caller.ID) == inv
 	case "repeat":

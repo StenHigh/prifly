@@ -1,6 +1,6 @@
 authoring: prifly-step/2
 id: aif:step/review
-version: 1.17.0
+version: 1.18.0
 title: Run read-only aif-review over the implementation
 kind: worker
 inputs:

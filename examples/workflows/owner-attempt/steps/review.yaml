@@ -1,0 +1,14 @@
+authoring: prifly-step/1
+id: example:step/review
+version: 1.0.0
+kind: worker
+inputs:
+  candidate: {schema_ref: "{{schema_revision}}", required: true}
+  previous_report: {schema_ref: "{{schema_revision}}", required: true}
+outputs:
+  candidate: {schema_ref: "{{schema_revision}}", required_for: [needs_revision]}
+  report: {schema_ref: "{{schema_revision}}", required_for: [pass, needs_revision]}
+executor: {adapter_ref: "{{assisted}}", operation: session}
+instructions_ref: "{{context_review}}"
+effects: {class: none, retry_class: never}
+result_schema_ref: "{{result}}"

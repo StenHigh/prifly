@@ -91,13 +91,10 @@ yourself. A plan file the fix step commits does not survive the route: the
 commit step deletes `.ai-factory/PLAN.md` as Run working state, so never treat
 its presence or absence in history as a finding.
 
-Your verdict for this step is `pass` whatever you find. Blocking does not
-travel in the verdict: it travels in the `blocking` field of the `gate`
-artifact, and the stage after you reads it there to decide whether the fix
-step runs. Reporting `needs_revision` because findings block is the one
-mistake this step can make that costs the whole Run: it says you could not
-establish a result at all, so no fix round happens and the Run ends reporting
-your findings unchanged. Use it only when that is literally true.
+Use `pass` for a usable judgement, including blocking findings.
+
+If you cannot reach a judgement and the dependency rule below does not apply,
+return `no_work` without a gate.
 
 One result is not a judgement of the work at all: that you could not judge
 it. Keep three states apart, because the graph routes them differently. A
@@ -115,7 +112,7 @@ in front of the developer; the check is repeated by `prifly project continue`
 once the dependency is back, not by a fix round with nothing to fix. It is not
 for a dependency this change broke — a migration that leaves the database
 unable to start is a finding — nor for a check you chose not to run, and
-`needs_revision` stays for a result you could not establish for any other
+`no_work` stays for a result you could not establish for any other
 reason. A real Run reported a database that had gone away as a failed gate
 with zero new test failures; the fix step found nothing to fix and the Run
 ended partial, blaming the work.

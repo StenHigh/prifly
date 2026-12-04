@@ -24,9 +24,14 @@ def run(name='qualify',ident=1,status='completed',conclusion='success',event='wo
             'conclusion':conclusion,'html_url':'https://github.com/owner/repo/actions/runs/'+str(ident)}
 
 
-def jobs(name):
-    return [{'name':n,'status':'completed','conclusion':'success','completed_at':STAMP,
-             'steps':[{'name':step,'status':'completed','conclusion':'success','started_at':STAMP,'completed_at':STAMP}]} for n,step in checks.REQUIRED[name].items()]
+def jobs(name, ident=1, attempt=1):
+    return [
+        {'name': job, 'status': 'completed', 'conclusion': 'success', 'completed_at': STAMP,
+         'head_sha': SHA, 'run_id': ident, 'run_attempt': attempt,
+         'steps': [{'name': step, 'status': 'completed', 'conclusion': 'success', 'started_at': STAMP,
+                    'completed_at': STAMP} for step in steps]}
+        for job, steps in checks.REQUIRED[name].items()
+    ]
 
 
 class Fake:
@@ -34,7 +39,7 @@ class Fake:
     def __init__(self):self.data={'verify':[],'qualify':[]};self.job_data={};self.sent=[];self.ref=SHA
     def workflow(self,name):return {'id':10 if name=='qualify' else 20,'path':'.github/workflows/'+name+'.yml'}
     def runs(self,w,sha):return self.data['qualify' if w['id']==10 else 'verify']
-    def jobs(self,r):return self.job_data.get(r['id'],jobs('qualify' if r['workflow_id']==10 else 'verify'))
+    def jobs(self,r):return self.job_data.get(r['id'],jobs('qualify' if r['workflow_id']==10 else 'verify', r['id'], r['run_attempt']))
     def ref_sha(self,ref):return self.ref
     def dispatch(self,*args):self.sent.append(args)
 
@@ -52,10 +57,25 @@ class Selector(unittest.TestCase):
                 self.assertEqual(self.choice()['state'],'missing')
     def test_skipped_missing_duplicate_or_empty_step_never_qualify(self):
         cases=[[],jobs('qualify')[:1],jobs('qualify')+jobs('qualify')[:1]]
-        for field,value in [('conclusion','skipped'),('steps',[])]:
+        for field,value in [('conclusion','skipped'),('conclusion','cancelled'),('steps',[])]:
             j=jobs('qualify');j[0][field]=value;cases.append(j)
         for j in cases:
             self.client.job_data[1]=j;self.assertEqual(self.choice()['state'],'missing')
+    def test_job_and_attempt_provenance_must_match(self):
+        for field, value in [('head_sha', 'b'*40), ('run_id', 8), ('run_attempt', 2)]:
+            with self.subTest(field=field):
+                result = jobs('qualify')
+                result[0][field] = value
+                self.client.job_data[1] = result
+                self.assertEqual(self.choice()['state'], 'missing')
+                self.assertIn(result[0]['name'], self.choice()['reason'])
+    def test_compatibility_step_failure_names_the_step(self):
+        result = jobs('qualify')
+        step = next(job for job in result if job['name'] == 'e2e compatibility')['steps'][-1]
+        step['conclusion'] = 'failure'
+        self.client.job_data[1] = result
+        self.assertEqual(self.choice()['state'], 'missing')
+        self.assertIn(step['name'], self.choice()['reason'])
     def test_reuse_wrapper_is_ignored_and_chain_without_direct_source_refused(self):
         self.client.data['qualify']=[run(ident=2),self.r];self.client.job_data[2]=[{'name':'preflight','steps':[{'name':'proof'}]}]
         self.assertEqual(self.choice()['run_id'],1)
