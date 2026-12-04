@@ -631,7 +631,7 @@ function decisionDetailsHTML(run,requested,historical=false,epic=false){
  if(!record)return '<section class="decision-target" id="decision-target" tabindex="-1"><h4>Точная запись вопроса недоступна</h4><p>Доступные записи находятся в разделе «Решения».</p></section>';
  const definition=catalogDecision(run,record.definition_id);
  const choices=definition?.choices || [];
- const status=({pending:'Ожидается ответ',answered:'Ответ записан',closed:'Вопрос закрыт',excluded:'Не применяется'})[record.status] || 'Состояние вопроса не установлено';
+ const status=({pending:'Ожидается ответ',answered:'Ответ записан',closed:'Вопрос закрыт',cancelled:'Вопрос отменён',expired:'Срок ответа истёк',excluded:'Не применяется'})[record.status] || 'Состояние вопроса не установлено';
  const answer=record.status==='answered'?(choiceTitle(definition,record.value) || JSON.stringify(record.value)):null;
  const channel=record.status==='pending'
   ? (historical?'Это сохранённый вопрос. Проверьте текущий Run перед ответом.':epic?'Выберите ответ ниже или ответьте в привязанном чате задачи. Pri-Fly примет ответ после подтверждения хоста.':'Ответьте ниже или через команду prifly run decision … answer.')
@@ -2063,10 +2063,10 @@ async function loadFiles() {
  } catch(err){if(g===source+selected && box.isConnected)box.textContent='Не удалось прочитать файлы: '+err.message;}
 }
 
-let answerKey='', sendingKey='', acknowledgedKey='';
+let answerKey='', answerSubmission=null;
 function resetAnswerControls(){
- answerKey='';sendingKey='';acknowledgedKey='';
- $('run-answer').reset();$('run-answer').hidden=true;$('answer-status').textContent='';
+ answerKey='';answerSubmission=null;
+ $('run-answer').reset();$('run-answer').hidden=true;$('answer-status').textContent='';$('answer-refresh').hidden=true;
 }
 function renderRunChatLink(){
  const link=$('run-chat'),help=$('run-chat-help'),saved=state?.chat_url;
@@ -2099,83 +2099,149 @@ function renderRunChatLink(){
  updateMessage($('run-chat-title'),title);
  $('run-chat-title').parentElement.hidden=!title || (phone && title===(taskTitle || missingRunTaskTitle));
 }
+function answerSubmissionVisible(submission){
+ return answerSubmission===submission && selected===submission.input.answer.run_id &&
+  source===submission.input.source && state?.run.authority_id===submission.input.authority &&
+  location.hash===submission.hash;
+}
 function renderChatControls(){
  renderRunChatLink();
  const run=state?.run, pending=run && pendingDecisionTarget(run), requested=decisionRoute(route());
- const active=tab==='facts' && historyCut===null && !selectedRead.stale && pending && state.pending_request_digest &&
-  (!requested || exactDecision(run,requested)===exactDecision(run,pending));
- const form=$('run-answer'),status=$('answer-status');
+ const record=requested && run && exactDecision(run,requested);
+ const current=pending && (!requested || record===exactDecision(run,pending));
+ const definition=current && catalogDecision(run,pending.decision);
+ const active=tab==='facts' && historyCut===null && !selectedRead.stale && definition && state.pending_request_digest;
+ if(answerSubmission && !answerSubmissionVisible(answerSubmission))answerSubmission=null;
+ if(answerSubmission?.waitingForHost && current && !selectedRead.stale && !state.answer_queued &&
+    state.run_version!==answerSubmission.queueVersion)answerSubmission=null;
+ const submission=answerSubmission;
+ const form=$('run-answer');
  form.hidden=!active;
- if(!active){
-  const record=requested && run && exactDecision(run,requested);
-  const accepted=record?.status==='answered';
-  status.textContent=accepted?'Pri-Fly принял ответ · '+(choiceTitle(catalogDecision(run,record.definition_id),record.value) || JSON.stringify(record.value)):'';
-  answerKey='';return;
- }
- const key=JSON.stringify([source,run.authority_id,run.id,state.run_version,state.pending_request_digest,pending.decision,pending.decision_attempt,pending.decision_digest,pending.decision_record]);
- const definition=catalogDecision(run,pending.decision);
- if(!definition){form.hidden=true;return;}
+ const queued=current && !selectedRead.stale && state.answer_queued;
+ const accepted=record?.status==='answered' && !selectedRead.stale;
+ $('answer-refresh').hidden=!submission?.verify || queued || accepted;
+ updateMessage($('answer-status'),accepted?'Pri-Fly принял ответ · '+(choiceTitle(catalogDecision(run,record.definition_id),record.value) || JSON.stringify(record.value)):
+  queued?'Ответ ожидает подтверждения хоста. Пока вопрос открыт, можно ответить в привязанном чате.':submission?.message || '');
+ if(!active){answerKey='';return;}
+ const key=JSON.stringify([source,run.authority_id,run.id,state.run_version,state.pending_request_digest,pending]);
  const choices=definition.choices||[], picker=$('answer-choice'),field=$('answer-value');
  if(key!==answerKey){
-  answerKey=key;status.textContent='';
-  picker.replaceChildren(new Option('Выберите вариант',''),...choices.map(c=>new Option(c.title,c.id)));
+  answerKey=key;
+  picker.replaceChildren(new Option('Выберите вариант',''),...choices.map(choice=>new Option(choice.title,choice.id)));
   picker.hidden=!choices.length;picker.required=!!choices.length;
   field.hidden=!!choices.length;field.required=!choices.length&&definition.value_schema?.type!=='string';field.value='';
   const label=$('answer-label');
   label.htmlFor=choices.length?'answer-choice':'answer-value';
   label.textContent=choices.length?'Вариант ответа':definition.value_schema?.type==='string'?'Текст ответа':'Значение в формате JSON';
  }
- form.querySelector('fieldset').disabled=selectedRead.stale || !!state.answer_queued || sendingKey===key || acknowledgedKey===key;
- if(state.answer_queued)status.textContent='Ответ ожидает подтверждения хоста. Пока вопрос открыт, можно ответить в привязанном чате.';
+ form.querySelector('fieldset').disabled=queued || !!submission?.blocked;
 }
+
+async function verifyAnswerSubmission(submission, prefix=''){
+ if(!answerSubmissionVisible(submission))return;
+ submission.message=prefix+'Проверяю состояние вопроса…';
+ submission.blocked=true;
+ submission.verify=false;
+ renderChatControls();
+ // A poll that began before the POST could still show the old, open request.
+ const refreshed=await refreshDetail(generation,true);
+ if(!answerSubmissionVisible(submission))return;
+ const record=refreshed && exactDecision(state.run,submission.target);
+ if(record?.status==='answered' || (record && record.status!=='pending')){
+  submission.message=record.status==='answered'?'':'Вопрос закрыт. Откройте текущее состояние Run.';
+ }else if(record?.status==='pending' && state.pending_request_digest===submission.input.answer.request_digest){
+  submission.waitingForHost=!!state.answer_queued;
+  submission.queueVersion=state.run_version;
+  if(!submission.waitingForHost){
+   submission.message=prefix+'Вопрос ещё открыт. Можно повторить отправку.';
+   submission.blocked=false;
+  }
+ }else{
+  submission.message=prefix+'Исход отправки неизвестен. Обновите сведения о вопросе.';
+  submission.verify=true;
+ }
+ renderChatControls();
+}
+$('answer-refresh').onclick=()=>{
+ if(answerSubmission?.verify)void verifyAnswerSubmission(answerSubmission,answerSubmission.prefix);
+};
+
+async function fetchAnswerToken(){
+ const response=await fetch(endpoint('/api/decision-answer-token'),{cache:'no-store',signal:AbortSignal.timeout(15000)});
+ if(!response.ok)return {status:response.status};
+ const value=await response.json().catch(()=>null);
+ return typeof value?.token==='string' && value.token?{token:value.token}:{status:response.status};
+}
+function answerRefusal(status,code){
+ const reasons={
+  object_access_denied:'У текущего владельца нет права ответить на этот вопрос.',
+  decision_wait_expired:'Время для ответа истекло. Откройте текущее состояние Run.',
+  invalid_decision_answer:'Проверьте значение ответа.'
+ };
+ const refusal=typeof code==='string' && /^[a-z_]{1,80}$/.test(code)?' ('+code+')':'';
+ const detail=Object.hasOwn(reasons,code)?reasons[code]:status===403?'Проверьте вход владельца и разрешение POST /api/decision-answer в прокси.':
+  'Ответ отклонён'+refusal+'. Проверьте текущий вопрос и состояние Run.';
+ return 'Отправка ответа · HTTP '+status+'. '+detail;
+}
+
 $('run-answer').onsubmit=async event=>{
  event.preventDefault();
  const key=answerKey;
- if(!key || sendingKey===key || acknowledgedKey===key || selectedRead.stale || state.answer_queued)return;
- const run=state.run,pending=run.pending_decision,definition=catalogDecision(run,pending.decision_id);
+ if(!key || answerSubmission?.blocked || selectedRead.stale || state.answer_queued)return;
+ const run=state.run, target=pendingDecisionTarget(run),definition=catalogDecision(run,target.decision);
  const input={source,authority:run.authority_id,answer:{schema_version:'decision-answer/1',run_id:run.id,
-  decision_id:pending.decision_id,definition_digest:pending.definition_digest,request_digest:state.pending_request_digest,expected_run_version:state.run_version}};
- const status=$('answer-status');
+  decision_id:target.decision,definition_digest:target.decision_digest,request_digest:state.pending_request_digest,expected_run_version:state.run_version}};
  if(definition.choices?.length){
   input.choice_id=$('answer-choice').value;
   if(!input.choice_id)return;
  }else{
   const raw=$('answer-value').value;
   const value=definition.value_schema?.type==='string'?JSON.stringify(raw):raw;
-  try{JSON.parse(value);}catch{status.textContent='Введите корректное значение JSON.';return;}
+  try{JSON.parse(value);}catch{$('answer-status').textContent='Введите корректное значение JSON.';return;}
   // Keep the operator's exact JSON number. Parsing and re-encoding it in JS can round it.
   input.value_json=value;
  }
- if(!decisionRoute(route())){
-  const address=route();
-  for(const [name,value] of Object.entries(pendingDecisionTarget(run)))address.set(name,value);
-  history.replaceState(history.state,'','#'+address);
+ const address=route();
+ for(const [name,value] of Object.entries(target))address.set(name,value);
+ history.replaceState(history.state,'','#'+address);
+ const submission={input,target,hash:location.hash,message:'Получаю токен ответа…',blocked:true};
+ answerSubmission=submission;
+ renderChatControls();
+ const token=await fetchAnswerToken().catch(()=>({}));
+ if(!answerSubmissionVisible(submission))return;
+ if(!token.token){
+  const code=token.status?' · HTTP '+token.status:'';
+  submission.message='Получение токена'+code+'. '+(token.status===403?
+   'Проверьте вход владельца и разрешение GET /api/decision-answer-token в OAuth-прокси.':'Не удалось получить токен. Проверьте соединение и вход владельца.');
+  submission.blocked=false;
+  renderChatControls();
+  return;
  }
- sendingKey=key;status.textContent='Отправка ответа…';renderChatControls();
- try{
-  const token=await get('/api/decision-answer-token',{});
-  if(answerKey!==key || selectedRead.stale)return;
-  const response=await fetch(endpoint('/api/decision-answer'),{method:'POST',headers:{'Content-Type':'application/json','X-PriFly-Answer':token.token},body:JSON.stringify(input),signal:AbortSignal.timeout(20000)});
-  const result=await response.json().catch(()=>({}));
-  if(key!==answerKey)return;
-  if(!response.ok){
-   status.textContent=result.code==='object_access_denied'?'У текущего владельца нет права ответить на этот вопрос.':result.code==='decision_wait_expired'?'Время для ответа истекло. Откройте текущее состояние Run.':response.status===403?'Монитор отклонил запрос. Обновите страницу.':
-    result.code==='invalid_decision_answer'?'Проверьте значение ответа.':'Ответ не принят. Проверьте текущий вопрос и состояние Run.'+(result.code?' ('+result.code+')':'');
-   if(response.status===409)await refreshDetail(generation);
-  }else{
-   acknowledgedKey=key;
-   status.textContent=result.queued?'Ответ ожидает подтверждения хоста.':'Pri-Fly принял ответ.';
-  }
- }catch{
-  if(answerKey===key){
-   status.textContent='Связь прервана. Проверяю, принял ли Pri-Fly ответ…';
-   const refreshed=await refreshDetail(generation);
-   if(answerKey===key && !state.answer_queued)status.textContent=!refreshed?'Связь прервана. Состояние вопроса пока недоступно.':'Вопрос ещё открыт. Можно повторить отправку.';
-  }
- }finally{
-  if(sendingKey===key)sendingKey='';
-  if(answerKey===key){renderChatControls();schedule();}
+ if(answerKey!==key || selectedRead.stale || state.answer_queued){
+  answerSubmission=null;
+  renderChatControls();
+  return;
  }
+ submission.message='Отправляю ответ…';
+ renderChatControls();
+ const response=await fetch(endpoint('/api/decision-answer'),{method:'POST',headers:{'Content-Type':'application/json','X-PriFly-Answer':token.token},body:JSON.stringify(input),signal:AbortSignal.timeout(20000)}).catch(()=>null);
+ const result=await response?.json().catch(()=>null);
+ if(!answerSubmissionVisible(submission))return;
+ if(!response || response.status>=500 || (response.ok && typeof result?.queued!=='boolean')){
+  submission.prefix=response?'Отправка ответа · HTTP '+response.status+'. ':'';
+  await verifyAnswerSubmission(submission,submission.prefix);
+  return;
+ }
+ if(response.ok){
+  submission.waitingForHost=result.queued;
+  submission.queueVersion=input.answer.expected_run_version;
+  submission.message=result.queued?'Ответ ожидает подтверждения хоста.':'Pri-Fly принял ответ.';
+ }else{
+  submission.message=answerRefusal(response.status,result?.code);
+  submission.blocked=false;
+ }
+ renderChatControls();
+ if(response.status===409 || response.ok)await refreshDetail(generation,true);
 };
 function personalResults(run){
  const attempts=values(run.attempts).filter(a=>a.accepted).sort((a,b)=>(Date.parse(b.settled?.utc)||0)-(Date.parse(a.settled?.utc)||0));
@@ -2736,8 +2802,9 @@ function readDetailPart(name,g,read,apply=()=>{}){
   }
  })();
 }
-async function refreshDetail(g){
- if(detailFlight)return;
+async function refreshDetail(g,replace=false){
+ if(detailFlight && !replace)return;
+ detailFlight?.abort();
  const flight=new AbortController();detailFlight=flight;
  const params={source,id:selected,...sliceParams()};
  let next;

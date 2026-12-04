@@ -274,6 +274,14 @@ function reason(t) {
  if(t.blocked_by?.length) return 'Для продолжения нужны подтверждённые результаты · '+t.blocked_by.join(', ');
  return ({waiting_confirmation:'Run завершился успешно. Требуется подтверждение результата.', waiting_retry:'Run завершился без подтверждённого результата.',waiting_capacity:'Все слоты эпика заняты.',reconcile:t.state.chat?.status==='unknown'?'Хост ещё не подтвердил создание чата.':'Проверьте результат операции Run.',waiting_human:'Предыдущий чат недоступен.'})[t.status] || t.reason || '';
 }
+function continuationQuestions(t) {
+ const questions=t.continuation_questions;
+ if(!questions?.length)return '';
+ return '<section class="ep-subsection"><h3>Вопросы в Run продолжения</h3><ul>'+questions.map(q=>{
+  const href='./#'+new URLSearchParams({source:sharedSource,run:q.run_id,tab:'facts',...q.target,focus:'1'});
+  return '<li>'+link(href,q.title || q.target.decision)+' · <code>'+esc(q.run_id)+'</code></li>';
+ }).join('')+'</ul></section>';
+}
 function renderTask(t) {
  const state=t.state, def=t.definition;
  const child=state.run_id, chat=state.chat, chatHref=chat && chatURL(chat);
@@ -286,6 +294,7 @@ function renderTask(t) {
  let info='<div class="ep-heading"><h2 id="selected-title" tabindex="-1">Задача '+esc(def.id)+'</h2>'+badge(t.status)+'</div><p>'+esc(def.description)+'</p>'+
  '<div class="ep-facts"><span>Чат · '+chatState(t)+'</span><span>Run · '+runState(t)+'</span>'+(chatHref?link(chatHref,'Открыть чат ↗'):(chat?.id?'<code>'+esc(chat.id)+'</code>':''))+(child?link(runURL(sharedSource,child),'Открыть Run ↗'):'')+'</div>'+
  (why?'<p class="ep-callout">'+esc(why)+(question?' '+link(question,'Открыть вопрос ↗'):'')+'</p>':'')+
+ continuationQuestions(t)+
  (def.depends_on?.length?'<div class="ep-deps"><b>Зависит от</b>'+def.depends_on.map(taskLink).join('')+'</div>':'')+
  (downstream.length?'<div class="ep-deps"><b>От этой задачи зависят</b>'+downstream.map(d=>taskLink(d.definition.id)).join('')+'</div>':'')+
  '<details class="ep-subsection"><summary>Условия задачи и результат</summary><p>Допустимые запуски · '+esc((def.launches||[]).join(', '))+'</p><p>Ожидаемый результат · '+esc(def.result.output)+' · '+esc(def.result.verifier)+'</p>'+
