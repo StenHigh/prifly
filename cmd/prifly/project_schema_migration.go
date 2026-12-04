@@ -56,7 +56,7 @@ func (c *cli) projectMigrationBuild(ctx context.Context, root, launchID, host, r
 		return build, err
 	}
 	defer os.RemoveAll(scratch)
-	compiled, err := c.compileDeclaredProjectPackage(ctx, root, profile, name, host, preflight.PackageProfile, filepath.Join(scratch, "package"))
+	compiled, err := c.compileDeclaredProjectPackage(ctx, root, profile, name, host, preflight.PackageProfile, filepath.Join(scratch, "package"), nil)
 	if err != nil {
 		return build, err
 	}

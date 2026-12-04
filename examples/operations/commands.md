@@ -49,10 +49,10 @@ Global: --project DIR  --json  --format text|json|csv
                                    --step-ref and --step-source are one pair per step: the ref is written into the workflow, the source is the file it is checked against
                                    NAME is the short step: name from extend.yaml, not the id: inside the file; the known-step list is built from --step-ref alone
                                    examples/troubleshooting.md of the Pri-Fly repository has the worked pair and the refusal each half produces alone
-  project compile --repository DIR --package NAME [--host codex-cli|codex-app|claude-code] --output DIR [--value NAME=JSON]
+  project compile --repository DIR --package NAME [--host codex-cli|codex-app|claude-code] --output DIR [--value NAME=JSON] [--strict-child-outcome-routes]
                                    Seal one declared YAML package; import remains a separate owner decision
   project start --repository DIR --launch ID [--host codex-cli|codex-app|claude-code] [--brief FILE] [--input PORT=FILE] [--input-ref PORT=REF.json] [--workspace worktree|checkout]
-                [--run-name NAME] [--epic-id ID [--epic-number NUMBER]]
+                [--run-name NAME] [--epic-id ID [--epic-number NUMBER]] [--strict-child-outcome-routes]
                 [--package-profile NAME] [--preflight-answer ID=JSON] [--decision-policy attended|autonomous] [--expected-decision-catalog-digest DIGEST]
                 [--runtime-answer ID=JSON] [--allow-execution] [--expected-launch-digest DIGEST]
                                    A runtime answer is sealed before the Run starts: the step that raises that decision gets this value and does not wait
@@ -473,6 +473,7 @@ Default в таблице — значение parser до применения 
 | Flag | Тип | Default | Значение/источник |
 |---|---|---|---|
 | `--repository` | строка | `"."` | directory that owns the shared Pri-Fly profile |
+| `--strict-child-outcome-routes` | bool | `false` | Проверить объявленные маршруты завершения дочерних workflow. |
 | `--package` | строка | `""` | named package from project.yaml |
 | `--output` | строка | `""` | new directory outside the repository and local authority |
 | `--host` | строка | `""` | host entry point that selects project skills |
@@ -537,6 +538,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 |---|---|---|---|
 | `--schema-migration` | строка | `""` | Разовый ID решения schema migration; приоритет над сохранённым выбором launch. Пустое значение использует saved при его наличии. Нужен Project profile `/3+`. |
 | `--repository` | строка | `"."` | directory that owns the shared Pri-Fly profile |
+| `--strict-child-outcome-routes` | bool | `false` | Проверить объявленные маршруты завершения дочерних workflow. |
 | `--launch` | строка | `""` | declared launch ID from project.yaml |
 | `--host` | строка | `""` | host entry point that selects project skills |
 | `--epic-run` | строка | `""` | Run оркестратора для reviewed launch задачи эпика |

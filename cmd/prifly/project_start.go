@@ -70,6 +70,10 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	recovering := invocation.mode == projectStartRecovery
 	f := flags("project start")
 	queueFlags := projectQueueFlags(f)
+	var strictRoutes bool
+	if !prepare && !continuation && !recovering {
+		f.BoolVar(&strictRoutes, "strict-child-outcome-routes", false, "reject missing routes for completed child outcomes")
+	}
 	schemaMigration := f.String("schema-migration", "", "explicit recorded schema migration decision")
 	repository := f.String("repository", ".", "directory that owns the shared Pri-Fly profile")
 	launchID := f.String("launch", "", "declared launch ID from project.yaml")
@@ -178,7 +182,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	}
 	f.VisitAll(func(option *flag.Flag) {
 		switch option.Name {
-		case "run-name", "epic-id", "epic-number":
+		case "run-name", "epic-id", "epic-number", "strict-child-outcome-routes":
 			return
 		}
 		if !epicSelected && strings.HasPrefix(option.Name, "epic-") {
@@ -394,7 +398,8 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	}
 	// The project's preflight runs before the tree is read for compilation
 	// and before anything is taken; the read-only review does not run it.
-	if !prepare && queueSelection == nil && !epicSelected && profile.SchemaVersion != projectOwnedNamingProfileVersion {
+	earlyPreflight := !prepare && queueSelection == nil && !epicSelected && profile.SchemaVersion != projectOwnedNamingProfileVersion
+	if earlyPreflight && !strictRoutes {
 		if err := runProjectLaunchPreflight(ctx, root, *launchID, launch.Preflight); err != nil {
 			return err
 		}
@@ -557,13 +562,20 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	}
 	defer os.RemoveAll(temporary)
 	packageDirectory := filepath.Join(temporary, "package")
-	compiled, err := c.compileDeclaredProjectPackage(ctx, root, profile, packageName, *host, selectedProfile, packageDirectory)
+	var routeCheck projectPackageRouteCheck
+	var workflowPath string
+	if strictRoutes {
+		routeCheck = projectLaunchRouteCheck(root, launch, &workflowPath)
+	}
+	compiled, err := c.compileDeclaredProjectPackage(ctx, root, profile, packageName, *host, selectedProfile, packageDirectory, routeCheck)
 	if err != nil {
 		return err
 	}
-	workflowPath, err := projectCompiledLaunchPath(root, launch, compiled)
-	if err != nil {
-		return err
+	if workflowPath == "" {
+		workflowPath, err = projectCompiledLaunchPath(root, launch, compiled)
+		if err != nil {
+			return err
+		}
 	}
 	if err := projectVerifySealedDecisionCatalog(packageDirectory, preflight); err != nil {
 		return err
@@ -1048,7 +1060,8 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 			return err
 		}
 	}
-	if !prepare && queueSelection == nil && !epicSelected && profile.SchemaVersion == projectOwnedNamingProfileVersion {
+	latePreflight := !prepare && queueSelection == nil && !epicSelected && profile.SchemaVersion == projectOwnedNamingProfileVersion
+	if latePreflight || earlyPreflight && strictRoutes {
 		if err := runProjectLaunchPreflight(ctx, root, *launchID, launch.Preflight); err != nil {
 			return err
 		}
@@ -1846,7 +1859,7 @@ func (profile projectProfile) packageForLaunch(root string, launch projectLaunch
 	return name, nil
 }
 
-func (c *cli) compileDeclaredProjectPackage(ctx context.Context, root string, profile projectProfile, name, host, packageProfile, output string) (projectCompileResult, error) {
+func (c *cli) compileDeclaredProjectPackage(ctx context.Context, root string, profile projectProfile, name, host, packageProfile, output string, check projectPackageRouteCheck) (projectCompileResult, error) {
 	pkg, exists := profile.Packages[name]
 	if !exists {
 		return projectCompileResult{}, refusal("project_compile_unknown_package", name)
@@ -1894,21 +1907,7 @@ func (c *cli) compileDeclaredProjectPackage(ctx context.Context, root string, pr
 	if err := projectApplyPackageProfile(source, packageProfile, values); err != nil {
 		return projectCompileResult{}, err
 	}
-	if err := os.Mkdir(output, 0755); err != nil {
-		return projectCompileResult{}, err
-	}
-	complete := false
-	defer func() {
-		if !complete {
-			_ = os.RemoveAll(output)
-		}
-	}()
-	result, err := compileAndSealProjectPackage(root, skillsRoot, output, profile.SchemaVersion, packageProfile, source, registry, packages, values, options)
-	if err != nil {
-		return projectCompileResult{}, err
-	}
-	complete = true
-	return result, nil
+	return compileAndSealProjectPackage(root, skillsRoot, output, profile.SchemaVersion, packageProfile, source, registry, packages, values, options, check)
 }
 
 func projectCompiledLaunchWorkflow(root string, launch projectLaunch, components []projectCompileComponent) (string, error) {

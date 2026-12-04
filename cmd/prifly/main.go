@@ -2759,7 +2759,7 @@ Global: --project DIR  --json  --format text|json|csv
                                    --step-ref and --step-source are one pair per step: the ref is written into the workflow, the source is the file it is checked against
                                    NAME is the short step: name from extend.yaml, not the id: inside the file; the known-step list is built from --step-ref alone
                                    examples/troubleshooting.md of the Pri-Fly repository has the worked pair and the refusal each half produces alone
-  project compile --repository DIR --package NAME [--host codex-cli|codex-app|claude-code] --output DIR [--value NAME=JSON]
+  project compile --repository DIR --package NAME [--host codex-cli|codex-app|claude-code] --output DIR [--value NAME=JSON] [--strict-child-outcome-routes]
                                    Seal one declared YAML package; import remains a separate owner decision
   project epic open --file PLAN.json --command-id ID [--repository DIR]
   project epic show --run RUN_ID [--repository DIR]
@@ -2769,7 +2769,7 @@ Global: --project DIR  --json  --format text|json|csv
   project epic host --run RUN_ID [--watch] [--adapter ABSOLUTE_PATH --allow-execution] [--repository DIR]
                                    Observe an epic and resume eligible existing Runs; an approved adapter handles chats
   project start --repository DIR --launch ID [--host codex-cli|codex-app|claude-code] [--brief FILE] [--input PORT=FILE] [--input-ref PORT=REF.json] [--workspace worktree|checkout]
-                [--run-name NAME] [--epic-id ID [--epic-number NUMBER]]
+                [--run-name NAME] [--epic-id ID [--epic-number NUMBER]] [--strict-child-outcome-routes]
                 [--package-profile NAME] [--preflight-answer ID=JSON] [--decision-policy attended|autonomous] [--expected-decision-catalog-digest DIGEST]
                 [--runtime-answer ID=JSON] [--allow-execution] [--expected-launch-digest DIGEST]
                                    A runtime answer is sealed before the Run starts: the step that raises that decision gets this value and does not wait

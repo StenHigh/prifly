@@ -634,7 +634,7 @@ func TestProjectUnifiedProvenanceRejectsSwappedOwnerAndVariant(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := filepath.Join(t.TempDir(), "compiled")
-	c, err := (&cli{project: authority}).compileDeclaredProjectPackage(context.Background(), root, profile, "transport", "", "", output)
+	c, err := (&cli{project: authority}).compileDeclaredProjectPackage(context.Background(), root, profile, "transport", "", "", output, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

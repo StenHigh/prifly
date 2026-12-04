@@ -333,7 +333,7 @@ execution_bindings:
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := (&cli{project: authority}).compileDeclaredProjectPackage(context.Background(), root, profile, "transport", "", "", filepath.Join(t.TempDir(), "compiled"))
+	first, err := (&cli{project: authority}).compileDeclaredProjectPackage(context.Background(), root, profile, "transport", "", "", filepath.Join(t.TempDir(), "compiled"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -117,9 +117,11 @@ func writeProjectComponent(output string, component projectCompileComponent) err
 	return os.WriteFile(path, component.Bytes, 0644)
 }
 
+type projectPackageRouteCheck func([]projectCompileComponent, *projectBuildProvenance, map[string]*flow.Plan) error
+
 // Render once: both public entry points seal the very bytes used for the build
 // identity. A second compilation could read changed skills or extend settings.
-func compileAndSealProjectPackage(root, skillsRoot, output, profileVersion, selectedProfile string, source projectPackageSource, registry flow.Registry, packages prifly.PackageRecord, values map[string]any, options projectWorkflowOptions) (projectCompileResult, error) {
+func compileAndSealProjectPackage(root, skillsRoot, output, profileVersion, selectedProfile string, source projectPackageSource, registry flow.Registry, packages prifly.PackageRecord, values map[string]any, options projectWorkflowOptions, check projectPackageRouteCheck) (projectCompileResult, error) {
 	variant := projectNeutralProfile(profileVersion)
 	if !variant {
 		if options.Authoring != "" {
@@ -135,12 +137,8 @@ func compileAndSealProjectPackage(root, skillsRoot, output, profileVersion, sele
 			}
 		}
 	}
-	intermediateOutput := output
-	if variant {
-		intermediateOutput = ""
-	}
 	parameters := maps.Clone(values)
-	components, err := compileProjectPackage(root, skillsRoot, intermediateOutput, source, values, options)
+	components, err := compileProjectPackage(root, skillsRoot, source, values, options)
 	if err != nil {
 		return projectCompileResult{}, err
 	}
@@ -194,14 +192,36 @@ func compileAndSealProjectPackage(root, skillsRoot, output, profileVersion, sele
 		}
 	}
 	var unclosed []string
-	if err := projectValidatePackageWorkflows(components, registry, &prifly.DecisionCatalog{Decisions: source.DecisionCatalog}, raisedByInsertion, &unclosed, callExtensions); err != nil {
+	var plans map[string]*flow.Plan
+	if check != nil {
+		plans = make(map[string]*flow.Plan)
+	}
+	if err := projectValidatePackageWorkflows(components, registry, &prifly.DecisionCatalog{Decisions: source.DecisionCatalog}, raisedByInsertion, &unclosed, callExtensions, plans); err != nil {
 		return projectCompileResult{}, err
 	}
-	if variant {
-		for _, component := range components {
-			if err := writeProjectComponent(output, component); err != nil {
+	if check != nil {
+		if !variant {
+			source.ResolvedDependencies, err = projectResolvedDependencies(source, packages)
+			if err != nil {
 				return projectCompileResult{}, err
 			}
+		}
+		if err := check(components, source.Build, plans); err != nil {
+			return projectCompileResult{}, err
+		}
+	}
+	if err := os.Mkdir(output, 0755); err != nil {
+		return projectCompileResult{}, err
+	}
+	complete := false
+	defer func() {
+		if !complete {
+			_ = os.RemoveAll(output)
+		}
+	}()
+	for _, component := range components {
+		if err := writeProjectComponent(output, component); err != nil {
+			return projectCompileResult{}, err
 		}
 	}
 	ref, err := writeProjectPackageManifest(output, source, components, packages)
@@ -239,6 +259,7 @@ func compileAndSealProjectPackage(root, skillsRoot, output, profileVersion, sele
 	if source.Unified != nil {
 		result.SchemaVersion = "project-compile/4"
 	}
+	complete = true
 	return result, nil
 }
 
