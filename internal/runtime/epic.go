@@ -340,28 +340,48 @@ func epicRetryReason(run Run) string {
 	if run.Fork == nil {
 		return fallback
 	}
-	if run.Status == "failed" {
-		for i := len(run.Diagnostics) - 1; i >= 0; i-- {
-			diagnostic := run.Diagnostics[i]
-			if diagnostic.Severity == "error" && diagnostic.Message != "" {
-				return diagnostic.Message
+	var latest *Attempt
+	if run.Status != "failed" {
+		for _, attempt := range run.Attempts {
+			if attempt == nil || attempt.Accepted == nil || attempt.Accepted.Verdict == "pass" {
+				continue
+			}
+			if latest == nil || attempt.AdmittedVersion > latest.AdmittedVersion {
+				latest = attempt
 			}
 		}
-		return fallback
 	}
-	var latest *Attempt
-	for _, attempt := range run.Attempts {
-		if attempt.Accepted == nil || attempt.Accepted.Verdict == "pass" {
+	for i := len(run.Diagnostics) - 1; i >= 0; i-- {
+		diagnostic := run.Diagnostics[i]
+		if diagnostic.Severity != "error" || diagnostic.Message == "" {
 			continue
 		}
-		if latest == nil || attempt.AdmittedVersion > latest.AdmittedVersion {
-			latest = attempt
+		if run.Status == "failed" {
+			return diagnostic.Message
 		}
+		// on_error can finish a Run after a failed activation. The settlement
+		// observation distinguishes the final failure from retries of that activation.
+		activation := run.Activations[diagnostic.ActivationID]
+		if run.Status != "completed" || activation == nil || activation.Status != "failed" ||
+			activation.Settled == nil || *activation.Settled != diagnostic.Observed {
+			continue
+		}
+		if latest == nil || latest.Settled != nil && epicErrorAfter(*latest.Settled, diagnostic.Observed) {
+			return diagnostic.Message
+		}
+		break
 	}
 	if latest != nil && strings.TrimSpace(latest.Accepted.Summary) != "" {
 		return latest.Accepted.Summary
 	}
 	return fallback
+}
+
+func epicErrorAfter(report, failure Observation) bool {
+	if clockComparable(report, failure) && report.MonotonicMS != failure.MonotonicMS {
+		return report.MonotonicMS < failure.MonotonicMS
+	}
+	return utcBackwards(failure, report)
 }
 
 func (epic Epic) hasCapacity(facts map[string]epicRunFact) bool {

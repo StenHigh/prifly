@@ -47,6 +47,57 @@ func TestEpicContinuationShowsCurrentDecisionAndTerminalReason(t *testing.T) {
 	}
 }
 
+func TestEpicContinuationShowsTechnicalErrorHandledByWorkflow(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e, workflow := coreDriverFixture(t, "nonzero")
+	runID := coreDriverStart(t, e, workflow)
+	if err := e.Drive(ctx, runID); err != nil {
+		t.Fatal(err)
+	}
+	run := driverRun(t, e, runID)
+	if run.Status != "completed" || run.Outcome == nil || *run.Outcome != "rejected" || len(run.Diagnostics) != 1 || run.Diagnostics[0].Code != "nonzero_exit" {
+		t.Fatalf("expected an execution error routed to a rejected outcome")
+	}
+	run.Fork = &ForkProvenance{SourceRunID: "run:original"}
+	if got := epicRetryReason(run); got != run.Diagnostics[0].Message {
+		t.Fatalf("rejected continuation reason = %q, want %q", got, run.Diagnostics[0].Message)
+	}
+}
+
+func TestEpicContinuationChoosesLatestNonpassingEvidence(t *testing.T) {
+	t.Parallel()
+	older := Observation{UTC: "2026-01-01T00:00:01Z"}
+	failure := Observation{UTC: "2026-01-01T00:00:02Z"}
+	newer := Observation{UTC: "2026-01-01T00:00:03Z"}
+	run := Run{
+		Status: "completed",
+		Fork:   &ForkProvenance{SourceRunID: "run:original"},
+		Activations: map[string]*Activation{
+			"stage": {Status: "failed", Settled: &failure},
+		},
+		Diagnostics: []Diagnostic{
+			{ActivationID: "stage", Severity: "error", Message: "Earlier technical retry", Observed: older},
+			{ActivationID: "stage", Severity: "error", Message: "Final technical failure", Observed: failure},
+		},
+		Attempts: map[string]*Attempt{
+			"report": {AdmittedVersion: 2, Settled: &older, Accepted: &Result{Verdict: "fail", Summary: "Accepted report"}},
+		},
+	}
+	if got := epicRetryReason(run); got != "Final technical failure" {
+		t.Fatalf("reason after technical failure = %q", got)
+	}
+	run.Attempts["report"].Settled = &newer
+	if got := epicRetryReason(run); got != "Accepted report" {
+		t.Fatalf("reason after accepted report = %q", got)
+	}
+	run.Diagnostics = run.Diagnostics[:1]
+	run.Attempts = nil
+	if got := epicRetryReason(run); got == "Earlier technical retry" {
+		t.Fatalf("reason used the diagnostic from a retry before final settlement")
+	}
+}
+
 func TestEpicContinuationAdmitsOneRunIntoLastSlot(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
