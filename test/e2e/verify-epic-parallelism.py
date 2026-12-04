@@ -20,6 +20,24 @@ from demo import Demo, task_descriptor
 
 def prepare(demo):
     demo.setup()
+    profile = demo.project / ".prifly/project.yaml"
+    profile.write_text(profile.read_text(encoding="utf-8").replace("prifly-project-profile/4", "prifly-project-profile/5") + """
+worktree_naming:
+  template: "{project}-{source}-{id}"
+  inputs:
+    worktree: {schema: .prifly/naming/worktree.schema.json}
+  bindings:
+    project: {value: demo}
+    source: {naming_input: worktree, pointer: /source}
+    id: {naming_input: worktree, pointer: /id}
+""", encoding="utf-8")
+    naming_schema = demo.project / ".prifly/naming/worktree.schema.json"
+    naming_schema.parent.mkdir()
+    naming_schema.write_text(json.dumps({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object", "required": ["source", "id"], "additionalProperties": False,
+        "properties": {"source": {"type": "string"}, "id": {"type": "string"}},
+    }), encoding="utf-8")
     report = demo.project / ".prifly/workflows/report"
     checkout = WORKFLOWS / "epic-merge-request/checkout"
     shutil.copytree(checkout / "contexts", report / "contexts")
@@ -128,10 +146,22 @@ def verify(binary, root):
         capacity = demo.call("capacity", "show")
         return any(capacity["held"].get(slot) == run["run_id"] for slot in capacity["resources"].get("heavy", ()))
 
-    worktree = ("--workspace", "worktree", "--workspace-commit", commit)
+    def launch_in_named_worktree(identity):
+        task_id = f"ticket-{identity.lower()}"
+        naming = demo.json_file(f"{identity}-naming.json", {"source": "tracker", "id": task_id})
+        run = demo.launch(identity, more=("--workspace", "worktree", "--workspace-commit", commit,
+                                          "--naming-input", f"worktree={naming}"))
+        name = f"demo-tracker-{task_id}"
+        expected = demo.state / ".prifly/work/claims" / name
+        assert Path(run["workspace_path"]) == expected, run["workspace_path"]
+        branch = subprocess.check_output(["git", "-C", str(expected), "branch", "--show-current"],
+                                         text=True, timeout=20).strip()
+        assert branch == f"prifly/{name}", branch
+        return run
+
     try:
         wait_for(lambda: demo.task("A")["status"] == "choosing_workflow")
-        a = demo.launch("A", more=worktree)
+        a = launch_in_named_worktree("A")
         a_chat = demo.task("A")["state"]["chat"]
         assert demo.task("B")["status"] == "waiting_capacity"
         submit_ordinary(demo, a, "A")
@@ -142,7 +172,7 @@ def verify(binary, root):
         resize(1, "example:lower-during-open")
         b_reply.touch()
         wait_for(lambda: demo.task("B")["status"] == "choosing_workflow")
-        b = demo.launch("B", more=worktree)
+        b = launch_in_named_worktree("B")
         b_chat = demo.task("B")["state"]["chat"]
         assert a["workspace_path"] != b["workspace_path"]
         assert len(list((demo.project / ".prifly").glob("fixture-chat-*.json"))) == 2
@@ -167,7 +197,7 @@ def verify(binary, root):
         release_b.touch()
         wait_for(lambda: demo.task("C")["status"] == "choosing_workflow")
         demo.confirm("B")
-        c = demo.launch("C", more=worktree)
+        c = launch_in_named_worktree("C")
         submit_ordinary(demo, c, "C")
         wait_for(lambda: demo.task("C")["status"] == "waiting_confirmation")
         demo.confirm("C")
