@@ -388,7 +388,19 @@ def handle(client, db, state, participant, request):
         launches = ", ".join(task["definition"]["launches"])
         text = (f"Pri-Fly task {binding}. {task['definition']['description']} "
                 f"Review and choose from the approved project launches [{launches}]. "
-                "Use the Pri-Fly project epic operator guide to prepare a launch for this chat.")
+                "Use the Pri-Fly project epic operator guide to prepare a launch for this chat. "
+                "Choose worktree mode for tasks that need project commands or tests. "
+                "For a new Git worktree, follow the project profile's worktree_naming policy. "
+                "Pass any required --naming-input NAME=FILE values unchanged to prepare and start.")
+    text += (
+        "\n\nUse Pri-Fly control commands from the host. "
+        "For project commands and tests, use the Git worktree assigned to this Run. "
+        "Get its exact path from the Run's reported workspace_path or the Attempt's repository_workspace. "
+        "Use that path as --workspace for worktree-env ensure. "
+        "Use the project's declared --config and --profile. "
+        "Run project commands and tests only in that isolated environment. "
+        "If the environment is unavailable, report the reason and pause those commands and tests."
+    )
     send_notice(client, db, chat, run_id or f"launch:{len(task['state'].get('run_history', []))}", text)
     return reply("ready")
 

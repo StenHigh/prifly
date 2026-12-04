@@ -550,6 +550,23 @@ assert.equal(new URLSearchParams(reasonLink('source:one','run:one',{action:'jour
 assert.equal(new URLSearchParams(reasonLink('source:one','run:one',{action:'journal'}).slice(1)).has('event'),false);
 
 const {attemptAttachmentRows,stepArtifacts,artifactRefKey,sameDocument,safeArtifactURL}=require('./monitor.js');
+{
+ const {acceptedImplementationOutputs}=require('./monitor.js');
+ const implementation={artifact_id:'implementation',revision:2,digest:'sha256:implementation'};
+ const diff={artifact_id:'diff',revision:1,digest:'sha256:diff'};
+ const stepDiff={artifact_id:'step_diff',revision:1,digest:'sha256:step_diff'};
+ const outputs={implementation,diff,step_diff:stepDiff};
+ const run={id:'run',attempts:{producer:{accepted:{outputs}},other:{accepted:{outputs:{...outputs,implementation:{...implementation,revision:1}}}}}};
+ const descriptor={
+  id:implementation.artifact_id,revision:implementation.revision,digest:implementation.digest,
+  schema_ref:{id:'aif:schema/implementation'},producer:{run_id:run.id,attempt_id:'producer'}
+ };
+ assert.equal(acceptedImplementationOutputs(run,descriptor),outputs);
+ assert.equal(acceptedImplementationOutputs(run,{...descriptor,digest:'sha256:other'}),undefined);
+ assert.equal(acceptedImplementationOutputs(run,{...descriptor,producer:{run_id:run.id,attempt_id:'other'}}),undefined);
+ assert.equal(acceptedImplementationOutputs(run,{...descriptor,producer:{...descriptor.producer,run_id:'other-run'}}),undefined);
+ assert.equal(acceptedImplementationOutputs(run,{...descriptor,schema_ref:{id:'aif:schema/merge-request'}}),undefined);
+}
 const historicalAttempt={id:'planning',admitted_run_version:5,admitted:{utc:'2026-12-02T10:00:00Z'}};
 const historicalState={
  run:{attempts:{parallel:{id:'parallel'},old:{settled:{utc:'2026-12-02T09:59:00Z'}}}},
@@ -842,4 +859,25 @@ require('node:test').test('closed notifications open only their exact Full route
  }
  assert.deepEqual(activeWorkAttempts({...view,run:{...view.run,pending_decision:{}}}),[]);
  assert.deepEqual(activeWorkAttempts({...view,run:{...view.run,status:'completed'}}),[]);
+}
+
+{
+ const {mrApprovalHTML}=require('./monitor.js');
+ const draft={iid:35,url:'https://gitlab.com/example/project/-/merge_requests/35',
+  target_branch:'development',head:'a'.repeat(40),status:'ready',token:'local',
+  chat_url:'codex://threads/00000000-0000-4000-a000-000000000001'};
+ assert.match(mrApprovalHTML(draft,false),/Ожидает проверки.*GitLab MR !35.*development/);
+ assert.match(mrApprovalHTML(draft,false),/data-approve-mr[^>]*>Одобрить MR/);
+ assert.match(mrApprovalHTML(draft,true),/data-approve-mr[^>]*disabled/);
+ assert.match(mrApprovalHTML(draft,false,'sending'),/data-approve-mr[^>]*disabled/);
+ assert.match(mrApprovalHTML(draft,false,'sending'),/Передаём одобрение в чат/);
+ const queued=mrApprovalHTML({...draft,token:undefined,status:'queued'},false);
+ assert.match(queued,/Одобрение в очереди чата/);
+ assert.doesNotMatch(queued,/data-approve-mr|MR смержен/);
+ const merged=mrApprovalHTML({...draft,token:undefined,status:'queued',merged:true},false,'queued');
+ assert.match(merged,/<p role="status">MR смержен<\/p>/);
+ assert.doesNotMatch(merged,/Одобрение в очереди чата|data-approve-mr/);
+ assert.doesNotMatch(mrApprovalHTML({...draft,chat_url:'javascript:alert(1)'},false),/javascript:/);
+ assert.equal(mrApprovalHTML({...draft,url:'javascript:alert(1)'},false),'');
+ assert.equal(mrApprovalHTML(null,false),'');
 }

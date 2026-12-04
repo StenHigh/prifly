@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -65,7 +66,6 @@ var monitorGolosLicense []byte
 //go:embed monitor-theme.js
 var monitorThemeJS []byte
 
-// The loopback monitor uses the local authority for reads and operator actions.
 // monitorAuthorityCheckInterval is how often a project-bound monitor confirms
 // its authority still exists; a variable so a test need not wait five seconds.
 var monitorAuthorityCheckInterval = 5 * time.Second
@@ -116,6 +116,10 @@ func (c *cli) monitor(ctx context.Context, root string, args []string) error {
 		roots = append(roots, strings.Split(*scanRoot, string(os.PathListSeparator))...)
 	}
 	catalog := newMonitorCatalog(registry, roots)
+	catalog.codexExecutable, _ = exec.LookPath("codex")
+	if !filepath.IsAbs(catalog.codexExecutable) {
+		catalog.codexExecutable = ""
+	}
 	catalog.add(root)
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -128,6 +132,8 @@ func (c *cli) monitor(ctx context.Context, root string, args []string) error {
 	if err != nil {
 		return err
 	}
+	glab, _ := exec.LookPath("glab")
+	catalog.gitLab = newMonitorGitLab(ctx, glab, os.Getenv("GITLAB_HOST"))
 	catalog.start(ctx)
 	go personal.run(ctx)
 	// A monitor started for one authority and no scan root is the form every
@@ -198,6 +204,7 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 	monitorMaintenance(mux, catalog)
 	monitorDecisionAnswer(mux, catalog, publicOrigin)
 	monitorRunName(mux, catalog, publicOrigin)
+	approvalToken := registerMonitorMRApproval(mux, catalog)
 	write := func(w http.ResponseWriter, value any, err error) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -331,7 +338,21 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 			return
 		}
 		view, err := engine.MonitorViewAt(r.Context(), id, cut)
-		write(w, view, err)
+		result := struct {
+			prifly.MonitorRunView
+			Approval *monitorMRApprovalView `json:"mr_approval,omitempty"`
+		}{MonitorRunView: view}
+		if err == nil && cut == -1 && (approvalToken != "" || catalog.gitLab != nil) {
+			if mr, err := engine.MonitorMRApprovalFor(r.Context(), view); err == nil && mr != nil &&
+				(!mr.CanRequest() || approvalToken != "") {
+				result.Approval = &monitorMRApprovalView{MonitorMRApproval: mr, ChatURL: "codex://threads/" + mr.Chat,
+					Merged: catalog.gitLab.merged(mr)}
+				if mr.CanRequest() {
+					result.Approval.Token = approvalToken
+				}
+			}
+		}
+		write(w, result, err)
 	})
 	scoped("/api/history", func(w http.ResponseWriter, r *http.Request, engine *prifly.Engine) {
 		after, ok := monitorHistoryCursor(w, r, "after", 0)
@@ -577,7 +598,7 @@ func monitorHost(listen string) func(http.Handler) http.Handler {
 				_ = json.NewEncoder(w).Encode(map[string]string{"error": "this monitor answers only for the address it listens on"})
 				return
 			}
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (r.URL.Path == "/api/maintenance" || r.URL.Path == "/api/decision-answer" || r.URL.Path == monitorRunNamePath || r.URL.Path == personalPath)) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (r.URL.Path == "/api/maintenance" || r.URL.Path == "/api/decision-answer" || r.URL.Path == personalPath || r.URL.Path == monitorMRApprovalPath || r.URL.Path == monitorRunNamePath)) {
 				w.Header().Set("Allow", "GET, HEAD")
 				http.Error(w, "read-only monitor", http.StatusMethodNotAllowed)
 				return

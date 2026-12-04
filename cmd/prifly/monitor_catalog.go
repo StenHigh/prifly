@@ -57,8 +57,10 @@ type monitorDiscovery struct {
 	Completed   string   `json:"completed,omitempty"`
 }
 type monitorCatalog struct {
-	storage monitorStorage
-	mu      sync.RWMutex
+	codexExecutable string
+	gitLab          *monitorGitLab
+	storage         monitorStorage
+	mu              sync.RWMutex
 	// engines orders this process's own opens of an authority. Each read
 	// holds a shared lock on the authority's installation file and cleanup
 	// needs an exclusive one, and a file lock does not tell this process's
