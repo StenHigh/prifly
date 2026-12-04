@@ -7,6 +7,7 @@ import "context"
 // storage version, rather than an observation of zero holders.
 type MonitorRead struct {
 	Snapshot  Snapshot
+	RunName   AuthoritySnapshot
 	Cut       int64
 	Waiting   bool
 	Resources map[string]int64
@@ -29,6 +30,12 @@ func (s *Store) ReadMonitor(ctx context.Context, runID string) (MonitorRead, err
 	view.Snapshot, err = snapshotAt(ctx, conn, runID, view.Cut, s.packedColumn("state_packed"))
 	if err != nil {
 		return view, err
+	}
+	if s.info.StorageVersion >= 2 {
+		view.RunName, err = readRunName(ctx, conn, runID)
+		if err != nil {
+			return view, err
+		}
 	}
 	if s.info.StorageVersion >= 4 {
 		var count int

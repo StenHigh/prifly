@@ -29,16 +29,22 @@
 ## Запуск из CLI
 
 1. Проверьте capabilities `epic_orchestration` и `epic_resource_wait`.
-2. Запустите объявленный Workflow оркестратора до его стадии ожидания завершения.
+2. Запустите объявленный Workflow оркестратора с `--epic-id` до его стадии ожидания завершения.
 3. Утвердите граф и прикрепите его к Run оркестратора.
 4. Запустите совместимый хост. Прочитайте результат через `show`.
 
 ```sh
+prifly project start --repository "$REPOSITORY" --launch "$COORDINATOR_LAUNCH" \
+  --epic-id "$EPIC_ID" --input "ticket=$TICKET" --json
 prifly project epic open --repository "$REPOSITORY" --file epic.json --command-id epic:open --json
 prifly project epic show --repository "$REPOSITORY" --run "$COORDINATOR" --json
 prifly project epic host --repository "$REPOSITORY" --run "$COORDINATOR" --watch \
   --adapter /absolute/path/to/approved-adapter --allow-execution --json
 ```
+
+Пример передаёт вход `ticket`, который объявляет Workflow оркестратора. Скопируйте ID эпика из системы задач в `--epic-id`. Передайте те же параметры в `project questionnaire --prepare`, если запуск требует обзора.
+
+Full показывает имя Run с первого чтения. Для `default-688` проекта Yolo это `Yolo Epic: 688`. Для другого формата ID можно передать отдельный `--epic-number`. Если номер отсутствует, Pri-Fly использует исходный ID. Параметр `--run-name` задаёт явное имя. Если в профиле нет имени проекта, Pri-Fly использует ID проекта.
 
 Профиль выбранного проекта задаёт authority. Хост без `--adapter` проверяет готовые Run и ресурсы. Хост с адаптером также работает с чатами.
 

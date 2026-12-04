@@ -291,17 +291,30 @@ func (s *Store) RevisionPage(ctx context.Context, after string, limit int) ([]Sn
 	}
 	defer rows.Close()
 	page := []Snapshot{}
+	next := ""
 	for rows.Next() {
 		var row Snapshot
 		if err := rows.Scan(&row.RunID, &row.Version, &row.EventSeq); err != nil {
 			return nil, "", err
 		}
 		if len(page) == limit {
-			return page, page[len(page)-1].RunID, rows.Err()
+			next = page[len(page)-1].RunID
+			break
 		}
 		page = append(page, row)
 	}
-	return page, "", rows.Err()
+	if err := rows.Close(); err != nil {
+		return nil, "", err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	if s.info.StorageVersion >= 2 {
+		if err := readRunNameVersions(ctx, conn, page); err != nil {
+			return nil, "", err
+		}
+	}
+	return page, next, nil
 }
 
 // ReadEventsOfType pages the events of one type between two sequence numbers.

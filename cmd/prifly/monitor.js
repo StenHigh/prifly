@@ -398,7 +398,7 @@ function relatedTitle(run,depth) {
  const missing=run.missing_parent?`<span class="missing-parent">Исходный Run недоступен: ${esc(run.fork_source_run_id)}</span>`:'';
  const context=run.context?'<span class="run-context">Контекст поиска</span>':'';
  const count=run.children?`${run.descendants} связанных Run · ${run.matches} совпадений в ветви`:'';
- return `<div class="run-lineage ${depth?'is-child':''}" data-run-depth="${depth}">${run.children?`<button type="button" class="run-expand" data-expand="${esc(runKey(run))}" data-focus="toggle:${esc(runKey(run))}" aria-expanded="${expandedRuns.has(runKey(run))}" aria-label="${expandedRuns.has(runKey(run))?'Свернуть':'Развернуть'} связанные Run (${run.descendants})">${expandedRuns.has(runKey(run))?'▾':'▸'}</button>`:'<span class="run-expand-spacer" aria-hidden="true"></span>'}<div>${relation?`<span class="run-relation">${relation}</span>`:''}${context}${missing}<a data-focus="${esc(runKey(run))}" href="${esc(runHash(run.source,run.run_id))}">${esc(run.subject || 'Название задачи не записано')}</a>${count?`<small>${esc(count)}</small>`:''}<small>${esc(run.run_id)}</small>${run.error?`<p class="error">${esc(run.error)}</p>`:''}</div></div>`;
+ return `<div class="run-lineage ${depth?'is-child':''}" data-run-depth="${depth}">${run.children?`<button type="button" class="run-expand" data-expand="${esc(runKey(run))}" data-focus="toggle:${esc(runKey(run))}" aria-expanded="${expandedRuns.has(runKey(run))}" aria-label="${expandedRuns.has(runKey(run))?'Свернуть':'Развернуть'} связанные Run (${run.descendants})">${expandedRuns.has(runKey(run))?'▾':'▸'}</button>`:'<span class="run-expand-spacer" aria-hidden="true"></span>'}<div>${relation?`<span class="run-relation">${relation}</span>`:''}${context}${missing}<a data-focus="${esc(runKey(run))}" href="${esc(runHash(run.source,run.run_id))}">${esc(runLabel(run) || 'Название задачи не записано')}</a>${count?`<small>${esc(count)}</small>`:''}<small>${esc(run.run_id)}</small>${run.error?`<p class="error">${esc(run.error)}</p>`:''}</div></div>`;
 }
 function outcomeBadge(run,detailWork=false) {
  const question=run.reason?.question || run.branch_facts?.reason?.question || run.board?.category==='decision' || run.pending_decision;
@@ -510,6 +510,7 @@ function stepReceipt(run,attempt) {
 }
 const missingRunTaskTitle='Название задачи не записано';
 // Use the same saved title sources as the Run catalog.
+function runLabel(run){return run?.run_name || run?.subject || '';}
 function runTaskTitle(inputValues,brief,fallback=missingRunTaskTitle){
  const subject=brief?.subject;
  if(typeof subject==='string' && subject)return subject;
@@ -761,7 +762,7 @@ function boardCardHTML(run,sources=[]) {
  const parent=run.fork_source_run_id?`<p>Источник: ${link(run.fork_source_run_id,'facts',run.fork_source_run_id)}<small>${esc(run.fork_reason||'Тип связи не записан')}${run.fork_source_available?'':' · источник вне прочитанного каталога'}</small></p>`:'<p class="muted">Связь с исходным Run не записана</p>';
  const children=(run.related_runs||[]).map(child=>`<li>${link(child.run_id,'facts',child.run_id)} · ${esc(child.status)}${child.outcome?' / '+esc(child.outcome):''}</li>`).join('');
  const error=run.error||source?.error,question=currentQuestionStatus(run);
- return `<article class="board-card" data-run-key="${esc(runKey(run))}" data-run-id="${esc(run.run_id)}"><h3>${link(run.subject||'Название задачи не записано')}</h3>${question||`<p>${outcomeBadge(run)}${run.outcome?` <b>Outcome: ${esc(run.outcome)}</b>`:''}</p>`}${stagePositionHTML(run.stage_position)}${error?`<p class="error" role="status">Устаревшие данные: ${esc(error)}</p>`:''}${question?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(board))}<details data-key="board-meta:${esc(runKey(run))}"><summary>Сведения о Run</summary><small>${esc(run.run_id)} · ${esc(run.source)}</small><p>${esc(run.project_title||run.project_fallback||'Имя не записано')}${!run.project_title?'<small>Локальное имя · fallback</small>':''}<small>${esc(run.workflow_id)} · ${esc(run.project)}</small><small>${esc(run.root)}</small></p></details>${stages?`<h4>Активные стадии и ветви</h4><ul class="board-stages">${stages}</ul>`:''}${parent}${children?`<h4>Производные Run</h4><ul>${children}</ul>`:''}<nav aria-label="Подробности Run">${link('Схема','workflow',run.run_id,{graph_mode:'scheme'})} · ${link('Результаты и решения','facts')} · ${link('Журнал','journal')}</nav><small>v${esc(run.run_version??'?')} · e${esc(run.event_sequence??'?')} · authority cut ${esc(board?.cut??'?')}</small></article>`;
+ return `<article class="board-card" data-run-key="${esc(runKey(run))}" data-run-id="${esc(run.run_id)}"><h3>${link(runLabel(run)||'Название задачи не записано')}</h3>${question||`<p>${outcomeBadge(run)}${run.outcome?` <b>Outcome: ${esc(run.outcome)}</b>`:''}</p>`}${stagePositionHTML(run.stage_position)}${error?`<p class="error" role="status">Устаревшие данные: ${esc(error)}</p>`:''}${question?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(board))}<details data-key="board-meta:${esc(runKey(run))}"><summary>Сведения о Run</summary><small>${esc(run.run_id)} · ${esc(run.source)}</small><p>${esc(run.project_title||run.project_fallback||'Имя не записано')}${!run.project_title?'<small>Локальное имя · fallback</small>':''}<small>${esc(run.workflow_id)} · ${esc(run.project)}</small><small>${esc(run.root)}</small></p></details>${stages?`<h4>Активные стадии и ветви</h4><ul class="board-stages">${stages}</ul>`:''}${parent}${children?`<h4>Производные Run</h4><ul>${children}</ul>`:''}<nav aria-label="Подробности Run">${link('Схема','workflow',run.run_id,{graph_mode:'scheme'})} · ${link('Результаты и решения','facts')} · ${link('Журнал','journal')}</nav><small>v${esc(run.run_version??'?')} · e${esc(run.event_sequence??'?')} · authority cut ${esc(board?.cut??'?')}</small></article>`;
 }
 function boardHTML(runs,sources=[]) {
  if(!runs.length)return '<p class="empty">В выбранной выборке нет Run. Измените фильтры или проверьте сведения о хранилищах.</p>';
@@ -1232,10 +1233,10 @@ function renderCurrent(){
  $('current').hidden=!(rows.length || partial);
  $('current-counts').textContent=counts.join(' · ')+(partial?' · выборка неполная':'');
  preserve($('current-runs'),rows.map(run=>{
-  const title=run.subject||'Run '+short(run.run_id);
-  if(run.subject && pins.has(runKey(run)))titles.set(runKey(run),run.subject);
+  const title=runLabel(run)||'Run '+short(run.run_id);
+  if(runLabel(run) && pins.has(runKey(run)))titles.set(runKey(run),runLabel(run));
   rememberSource(run);
-  return `<article class="observation-card current-run" data-current-key="${esc(runKey(run))}"><div class="observation-heading"><h3><a href="${esc(runHash(run.source,run.run_id,{tab:'overview'}))}">${esc(title)}</a></h3>${runStatus(run)}</div><small>${esc([run.project_title||run.project_fallback,run.subject?short(run.run_id):''].filter(Boolean).join(' · '))}</small>${run.error?'<p class="error">Данные источника устарели.</p>':''}${pinControl(run.source,run.run_id,run.subject||'')}</article>`;
+  return `<article class="observation-card current-run" data-current-key="${esc(runKey(run))}"><div class="observation-heading"><h3><a href="${esc(runHash(run.source,run.run_id,{tab:'overview'}))}">${esc(title)}</a></h3>${runStatus(run)}</div><small>${esc([run.project_title||run.project_fallback,runLabel(run)?short(run.run_id):''].filter(Boolean).join(' · '))}</small>${run.error?'<p class="error">Данные источника устарели.</p>':''}${pinControl(run.source,run.run_id,runLabel(run)||'')}</article>`;
  }).join('') || '<p class="muted">Текущие Run не прочитаны.</p>');
  signalCatalogueStatuses($('current-runs'));
 }
@@ -1320,7 +1321,7 @@ async function refreshPin(key,pin){
   if(view.run?.id!==pin.run_id)throw new Error('Mismatched Run');
   if(!pinIsCurrent(key,pin,flight.signal))return;
   pin.view=view;pin.at=new Date().toISOString();pin.error=false;
-  const title=runTaskTitle(view.input_values,null);
+  const title=view.run_name || runTaskTitle(view.input_values,null);
   if(title!=='Название задачи не записано')pin.title=title;
   const programs=programsIn(view.run);
   pin.progress=matchingProgress(pin.progress,programs);
@@ -1886,7 +1887,7 @@ function renderList(data) {
  if(personalView.enabled('sources'))preserve($('sources'),`<p class="muted">Область поиска: ${esc(d.roots.join(', '))}. Исключены системные/сетевые каталоги: ${d.excluded}. Символические ссылки при обходе не раскрываются; физические каталоги читаются по исходному пути. Полнота относится к доступной проверенной области.</p>${d.completed?`<p>Последний обход: ${esc(date(d.completed))}</p>`:''}${data.sources.map(s=>`<div class="source"><b>${esc(s.project || 'Хранилище')}</b><small>${esc(s.root)}</small>${s.conflict?'<p class="error">Конфликт: одинаковая идентичность у нескольких хранилищ. Их Run показаны отдельно.</p>':''}<p class="${s.error?'error':'muted'}">${esc(s.error || (s.indexed?'Прочитано '+date(s.updated):'Индексируется…'))}</p></div>`).join('')}${d.errors.length?section('Недоступные пути (примеры)',d.errors,'scan-errors'):''}`);
  for(const run of data.runs){
   rememberSource(run);
-  if(run.subject && pins.has(runKey(run)))titles.set(runKey(run),run.subject);
+  if(runLabel(run) && pins.has(runKey(run)))titles.set(runKey(run),runLabel(run));
  }
  options('project',data.filters.projects,'Все проекты');options('status',data.filters.statuses,'Все статусы');options('executor',data.filters.executors,'Все исполнители');
  const boardView=form.elements.view.value==='board',timelineView=form.elements.view.value==='timeline';
@@ -1912,7 +1913,7 @@ function renderList(data) {
  if(!boardView && !timelineView)preserve($('runs'),listed.length?listed.map(({run,depth,more})=>{
   if(more)return `<tr><td colspan="5" class="run-more" data-run-depth="${depth}"><button type="button" data-more="${esc(runKey(more))}">Показать ещё дочерние Run →</button></td></tr>`;
   const hash=new URLSearchParams({source:run.source,run:run.run_id,tab:'overview'});
-  const task=run.subject || 'Название задачи не записано',project=run.project_title || run.project_fallback || 'Локальное имя не найдено',fallback=!run.project_title;
+  const task=runLabel(run) || 'Название задачи не записано',project=run.project_title || run.project_fallback || 'Локальное имя не найдено',fallback=!run.project_title;
   return `<tr role="row" data-run-key="${esc(runKey(run))}" class="${run.source===source && run.run_id===selected?'selected':''} ${run.context?'run-context-row':''}"><td role="cell" class="run-title-cell">${isRelatedView(form.elements.view.value)?relatedTitle(run,depth):`<a data-focus="${esc(runKey(run))}" href="#${esc(hash)}">${esc(task)}</a><small>${esc(run.run_id)}</small>${run.error?`<p class="error">${esc(run.error)}</p>`:''}`}</td><td role="cell" class="run-project-cell"><details data-key="project:${esc(runKey(run))}"><summary>${esc(project)}</summary>${fallback?'<small>Локальное имя</small>':''}<small>${esc(run.project)}</small><small>${esc(run.workflow_id)}</small><small>${esc(run.root)}</small></details></td><td role="cell" class="run-status-cell">${runStatus(run,depth)}${run.branch_facts?.reason?.question || (run.branch_outcomes?.length && !expandedRuns.has(runKey(run)))?'':reasonsHTML(listReasons(run),run.source,run.run_id,boardAction(run.board))}</td><td role="cell" class="run-execution-cell">${executionCell(run)}</td><td role="cell" class="run-created-cell">${esc(date(run.created))}<small>v${esc(run.run_version)} · e${esc(run.event_sequence)}</small></td></tr>`;
  }).join(''):'<tr><td colspan="5" class="empty">Прогоны не найдены в прочитанной области. Измените фильтры или проверьте состояние поиска выше.</td></tr>');
  signalCatalogueStatuses(listBox);
@@ -2367,12 +2368,99 @@ function renderDetailRead(){
  const status=run.outcome && (!phone || run.status!==run.outcome)?' · '+esc(label(run.status)):'';
  preserve($('overview'),`<div class="detail-primary"><div class="observation-heading"><p>${outcomeBadge(run,work.length>0)}${status}</p><small>${selectedRead.stale?'При последнем чтении: ':''}${historyCut!==null?'Сохранённый снимок':work.some(a=>a.session)?'Исполнитель принял задание':state.driver_live?'Драйвер активен':'Активность драйвера не подтверждена'}</small></div>${historical?'<p class="history-moment"><b>Состояние на '+esc(date(run.last_observed?.utc))+'</b></p>':''}${question}${action}${approvalHTML}${reasonBlock}${historyLink}<div class="read-facts muted">${snapshotReadHTML(selectedRead.at,selectedRead.stale)}<span>Наблюдение Run: ${esc(date(run.last_observed?.utc))}</span></div></div>`);
 }
+let runNameSubmission=null;
+function setRunNameStatus(message,error=false){
+ const status=$('run-name-status');
+ status.hidden=!message;
+ status.classList.toggle('error',error);
+ status.textContent=message;
+}
+function closeRunNameForm(restoreFocus){
+ $('rename-run-form').hidden=true;
+ $('rename-run').setAttribute('aria-expanded','false');
+ if(restoreFocus)$('rename-run').focus();
+}
+function setRunNameBusy(busy){
+ $('run-name-input').readOnly=busy;
+ $('rename-run-form').querySelector('[type=submit]').disabled=busy;
+ $('cancel-run-name').disabled=busy;
+ $('rename-run').disabled=busy;
+}
+function resetRunNameForm(){
+ runNameSubmission=null;
+ $('rename-run').hidden=true;
+ closeRunNameForm(false);
+ setRunNameBusy(false);
+ setRunNameStatus('');
+}
+$('rename-run').onclick=()=>{
+ if(!state || historyCut!==null)return;
+ if(!$('rename-run-form').hidden){cancelRunName();return;}
+ const input=$('run-name-input');
+ input.value=state.run_name || state.taskTitle || '';
+ $('rename-run-form').hidden=false;
+ $('rename-run').setAttribute('aria-expanded','true');
+ setRunNameStatus('');
+ input.focus();input.select();
+};
+function cancelRunName(){
+ if(runNameSubmission)return;
+ closeRunNameForm(true);setRunNameStatus('');
+}
+$('cancel-run-name').onclick=cancelRunName;
+$('rename-run-form').onkeydown=event=>{
+ if(event.key==='Escape' && !runNameSubmission){event.preventDefault();cancelRunName();}
+};
+function runNameRefusal(response,problem){
+ switch(problem?.code){
+ case 'invalid_run_name':return 'Введите непустое имя в одной строке.';
+ case 'monitor_source_changed':return 'Источник Run изменился. Обновите страницу.';
+ case 'runs_changed':return 'Run изменился во время сохранения. Повторите попытку.';
+ case 'run_retired':
+ case 'not_found':return 'Run больше недоступен. Вернитесь к списку.';
+ default:return response.status===403?'Проверьте право управления Run и вход владельца.':'Не удалось сохранить имя Run. Повторите попытку.';
+ }
+}
+$('rename-run-form').onsubmit=async event=>{
+ event.preventDefault();
+ const name=$('run-name-input').value.trim();
+ if(!state || historyCut!==null || runNameSubmission)return;
+ if(!name){setRunNameStatus('Введите имя Run.',true);$('run-name-input').focus();return;}
+ const request={source,authority:state.run.authority_id,run_id:selected,name};
+ runNameSubmission=request;
+ setRunNameBusy(true);setRunNameStatus('Сохраняем имя…');
+ try{
+  const tokenResponse=await fetch(endpoint('/api/run-name-token'),{cache:'no-store',signal:AbortSignal.timeout(15000)}).catch(()=>null);
+  if(runNameSubmission!==request)return;
+  if(!tokenResponse?.ok){setRunNameStatus('Не удалось подготовить сохранение. Проверьте вход владельца и соединение.',true);return;}
+  const {token}=await tokenResponse.json();
+  if(runNameSubmission!==request)return;
+  const response=await fetch(endpoint('/api/run-name'),{
+   method:'POST',headers:{'Content-Type':'application/json','X-PriFly-Run-Name':token},
+   body:JSON.stringify(request),signal:AbortSignal.timeout(15000),
+  });
+  const result=await response.json().catch(()=>null);
+  if(runNameSubmission!==request)return;
+  if(!response.ok){setRunNameStatus(runNameRefusal(response,result),true);return;}
+  state.run_name=result.run_name;
+  const key=runKey({source,run_id:selected});
+  if(pins.has(key))titles.set(key,result.run_name);
+  updateDetail();
+  setRunNameBusy(false);closeRunNameForm(true);setRunNameStatus('Имя сохранено.');
+  void refreshDetail(generation,true);
+ }catch{
+  if(runNameSubmission===request)setRunNameStatus('Результат сохранения неизвестен. Обновите страницу.',true);
+ }finally{
+  if(runNameSubmission===request){runNameSubmission=null;setRunNameBusy(false);}
+ }
+};
 function renderDetail() {
  const run=state.run;
  $('detail').classList.remove('loading-history');
  if(personalView.enabled('history')||historyCut!==null)monitorHistory.sync(state,JSON.stringify([source,selected]),historyCut);else if($('run-history').childElementCount)monitorHistory.reset();
  $('delete-run').disabled=historyCut!==null || maintenanceBusy || !run.settled || !terminalStatuses.includes(run.status);
- $('detail-title').textContent=state.taskTitle || missingRunTaskTitle;
+ $('detail-title').textContent=state.run_name || state.taskTitle || missingRunTaskTitle;
+ $('rename-run').hidden=historyCut!==null || !run.authority_id;
  $('detail-workflow').textContent='План: '+(parseMaybe(run.workflow)?.title || run.workflow_ref?.id || 'Название не записано');
  $('detail-id').textContent=run.project_id+' · '+run.id;
  $('permalink').href=location.hash;
@@ -2431,7 +2519,7 @@ function renderNeighbors(){
  if(!neighborRows)return;
  const links=neighborRows.map(run=>{
   const current=run.run_id===selected && run.source===source;
-  return `<a href="${esc(runHash(run.source,run.run_id,{tab}))}" data-focus="${esc(runKey(run))}"${current?' aria-current="page"':''}><b>${esc(run.subject || short(run.run_id))}</b><small>${esc(run.project_title || run.project_fallback || short(run.source))} · ${esc(run.outcome?label(run.outcome):run.status==='ready'?'Готов к запуску':run.status==='running'?'В работе':label(run.status))}</small></a>`;
+  return `<a href="${esc(runHash(run.source,run.run_id,{tab}))}" data-focus="${esc(runKey(run))}"${current?' aria-current="page"':''}><b>${esc(runLabel(run) || short(run.run_id))}</b><small>${esc(run.project_title || run.project_fallback || short(run.source))} · ${esc(run.outcome?label(run.outcome):run.status==='ready'?'Готов к запуску':run.status==='running'?'В работе':label(run.status))}</small></a>`;
  });
  preserve(box,links.join('') || '<p class="muted">Run не найдены.</p>');
  const current=box.querySelector('[aria-current="page"]'),open=$('neighbor-open');
@@ -2659,6 +2747,7 @@ function useRoute() {
   if(changed)$('run-chat-help').open=false;
   selected=next;source=nextSource;state=null;stamp='';selectedRead={at:null,stale:false};detailAux.clear();recentKey='';
   resetAnswerControls();
+  resetRunNameForm();
   renderChatControls();
   restoreTreeFocus='';
   artifactCache.clear();fileCache.clear();resetEvents('recent');
@@ -2851,7 +2940,7 @@ function renderReadState(){
 }
 function updateDetail() {
  if(!state)return;
- const version=JSON.stringify([state.taskTitle,state.run_version,state.event_sequence,state.answer_queued,state.chat_url,state.run.settled?null:executionProjection.monitorIntervalEnd(state),state.driver_live,state.capacity,state.progress?.attempts,state.progress?.as_of?.utc,state.output?.attempt_id,state.output?.state,state.attachmentSeq,detailAux.has('attachments'),(state.output?.streams||[]).map(x=>x.end_offset),selectedRead.stale,detailAux.has('progress')]);
+ const version=JSON.stringify([state.run_name,state.taskTitle,state.run_version,state.event_sequence,state.answer_queued,state.chat_url,state.run.settled?null:executionProjection.monitorIntervalEnd(state),state.driver_live,state.capacity,state.progress?.attempts,state.progress?.as_of?.utc,state.output?.attempt_id,state.output?.state,state.attachmentSeq,detailAux.has('attachments'),(state.output?.streams||[]).map(x=>x.end_offset),selectedRead.stale,detailAux.has('progress')]);
  if(stamp!==version){stamp=version;renderDetail();}
  else renderDetailRead();
  renderReadState();
@@ -2980,7 +3069,7 @@ $('invocation').onchange=e=>{
  const value=e.target.value;
  navigateNode('',value.startsWith('def:')?'':value,value.startsWith('def:')?value.slice(4):'');
 };
-$('pin-run').onclick=()=>togglePin(source,selected,state ? state.taskTitle || missingRunTaskTitle : '');
+$('pin-run').onclick=()=>togglePin(source,selected,state ? state.run_name || state.taskTitle || missingRunTaskTitle : '');
 $('back-to-tree').onclick=()=>{restoreTreeFocus=nodeID;navigateNode('');};
 document.addEventListener('click',event=>{
  const pin=event.target.closest('[data-pin]');

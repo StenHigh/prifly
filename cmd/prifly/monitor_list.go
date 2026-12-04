@@ -394,7 +394,7 @@ func (m *monitorCatalog) listHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			shortIDMatch := view == "timeline" && strings.HasPrefix(search, "#") && len(search) > 1 &&
 				strings.HasPrefix(strings.TrimPrefix(strings.ToLower(run.ID), "run:"), search[1:])
-			if !shortIDMatch && !strings.Contains(strings.ToLower(strings.Join([]string{run.ID, run.Subject, run.WorkflowID, run.Project, run.ProjectTitle, run.ProjectFallback, run.Root, strings.Join(run.Executors, " ")}, " ")), search) {
+			if !shortIDMatch && !strings.Contains(strings.ToLower(strings.Join([]string{run.ID, run.RunName, run.Subject, run.WorkflowID, run.Project, run.ProjectTitle, run.ProjectFallback, run.Root, strings.Join(run.Executors, " ")}, " ")), search) {
 				continue
 			}
 			rows = append(rows, run)

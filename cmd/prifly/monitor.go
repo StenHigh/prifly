@@ -203,6 +203,7 @@ func monitorMux(catalog *monitorCatalog, personal ...*personalMonitor) http.Hand
 	}
 	monitorMaintenance(mux, catalog)
 	monitorDecisionAnswer(mux, catalog, publicOrigin)
+	monitorRunName(mux, catalog, publicOrigin)
 	approvalToken := registerMonitorMRApproval(mux, catalog)
 	write := func(w http.ResponseWriter, value any, err error) {
 		w.Header().Set("Content-Type", "application/json")
@@ -597,7 +598,7 @@ func monitorHost(listen string) func(http.Handler) http.Handler {
 				_ = json.NewEncoder(w).Encode(map[string]string{"error": "this monitor answers only for the address it listens on"})
 				return
 			}
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (r.URL.Path == "/api/maintenance" || r.URL.Path == "/api/decision-answer" || r.URL.Path == personalPath || r.URL.Path == monitorMRApprovalPath)) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && (r.URL.Path == "/api/maintenance" || r.URL.Path == "/api/decision-answer" || r.URL.Path == personalPath || r.URL.Path == monitorMRApprovalPath || r.URL.Path == monitorRunNamePath)) {
 				w.Header().Set("Allow", "GET, HEAD")
 				http.Error(w, "read-only monitor", http.StatusMethodNotAllowed)
 				return

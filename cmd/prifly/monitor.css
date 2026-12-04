@@ -501,3 +501,12 @@ header .top-link,#observe-link{white-space:nowrap;font-weight:550;text-decoratio
 
 .mr-approval{display:grid;justify-items:start;gap:.35rem;margin-block:.75rem;min-width:0}
 .mr-approval p{margin:0;overflow-wrap:anywhere}
+
+#run-name-heading{justify-content:flex-start;flex-wrap:wrap;gap:8px 12px;margin-bottom:12px}
+#run-name-heading h2{min-width:0;overflow-wrap:anywhere}
+#rename-run-form{max-width:40rem;margin-bottom:8px}
+#rename-run-form label{display:block;margin-bottom:6px}
+.run-name-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.run-name-controls input{flex:1 1 16rem;min-width:0}
+#run-name-status{margin:8px 0;overflow-wrap:anywhere}
+@media(max-width:500px){.run-name-controls input{flex-basis:100%}}

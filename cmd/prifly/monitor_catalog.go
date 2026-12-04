@@ -478,7 +478,7 @@ func (m *monitorCatalog) refresh(ctx context.Context) {
 					m.mu.RLock()
 					cached := m.runs[s.ID][revision.RunID]
 					m.mu.RUnlock()
-					if cached.Version == revision.Version && cached.Events == revision.EventSeq && cached.Error == "" && (cached.Status == "completed" || cached.Status == "failed" || cached.Status == "cancelled") {
+					if cached.Version == revision.Version && cached.Events == revision.EventSeq && cached.NameVersion == revision.NameVersion && cached.Error == "" && (cached.Status == "completed" || cached.Status == "failed" || cached.Status == "cancelled") {
 						next[revision.RunID] = cached
 						continue
 					}
@@ -501,7 +501,6 @@ func (m *monitorCatalog) refresh(ctx context.Context) {
 			}
 			_ = engine.Close()
 		}
-		m.engines.RUnlock()
 		s.Error = ""
 		s.Indexed = err == nil
 		if err != nil {
@@ -519,28 +518,26 @@ func (m *monitorCatalog) refresh(ctx context.Context) {
 			m.runs[s.ID] = next
 		}
 		m.mu.Unlock()
+		m.engines.RUnlock()
 	}
 }
 
 // monitorStorageMark fingerprints the files a Run change must touch: the
-// database's size and mtime, the WAL's size, and the two documents Open reads
-// first (prifly.json, installation.json). A write
-// grows the WAL or, on checkpoint, rewrites the database; a read-only open
-// creates an empty WAL and -shm and touches nothing else -- measured, which is
-// why the WAL's mtime is not part of the mark and a missing WAL counts as
-// empty. Empty when the authority has no database yet, so the caller reads it
-// the ordinary way rather than assume it is unchanged.
+// database and nonempty WAL sizes and mtimes, and the two documents Open reads
+// first (prifly.json, installation.json). SQLite can reuse a WAL at the same
+// size. Readers can create an empty WAL, so missing and empty are equivalent.
+// An authority without a database still needs an ordinary read.
 func monitorStorageMark(root string) string {
 	state := filepath.Join(root, ".prifly", "state")
 	db, err := os.Stat(filepath.Join(state, "state.sqlite3"))
 	if err != nil {
 		return ""
 	}
-	walSize := int64(0)
-	if wal, err := os.Stat(filepath.Join(state, "state.sqlite3-wal")); err == nil {
-		walSize = wal.Size()
+	walMark := "-"
+	if wal, err := os.Stat(filepath.Join(state, "state.sqlite3-wal")); err == nil && wal.Size() != 0 {
+		walMark = strconv.FormatInt(wal.Size(), 10) + ":" + strconv.FormatInt(wal.ModTime().UnixNano(), 10)
 	}
-	mark := strconv.FormatInt(db.Size(), 10) + ":" + strconv.FormatInt(db.ModTime().UnixNano(), 10) + "|" + strconv.FormatInt(walSize, 10)
+	mark := strconv.FormatInt(db.Size(), 10) + ":" + strconv.FormatInt(db.ModTime().UnixNano(), 10) + "|" + walMark
 	// The two documents Open reads before it touches the database: a rewritten
 	// config or installation must be seen even when no Run moved.
 	for _, name := range []string{"prifly.json", filepath.Join(".prifly", "installation.json")} {

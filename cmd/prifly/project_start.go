@@ -93,6 +93,9 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	epicID := f.String("epic-run", "", "orchestrator Run of an approved epic")
 	epicTask := f.String("epic-task", "", "task in the approved epic")
 	epicChat := f.String("epic-chat", "", "current chat recorded for the task")
+	f.String("run-name", "", "explicit display name for the new Run")
+	f.String("epic-id", "", "original identifier used to name a new epic orchestrator Run")
+	f.String("epic-number", "", "separate epic number for non-default identifiers")
 	inputs := bindings{}
 	namingFiles := projectNamingFiles{}
 	var namingFlags stringsFlag
@@ -128,6 +131,16 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		return usageError("project continuation or recovery requires --expected-launch-digest from --prepare")
 	}
 	epicSelected := *epicID != "" || *epicTask != "" || *epicChat != ""
+	nameArgs, err := readProjectRunName(f)
+	if err != nil {
+		return err
+	}
+	if nameArgs != (projectRunName{}) && (continuation || recovering) {
+		return usageError("Run naming flags require project start")
+	}
+	if nameArgs.epicID != "" && (epicSelected || queueFlags.present()) {
+		return usageError("--epic-id is for an independent epic orchestrator launch")
+	}
 	var chatURL string
 	if !epicSelected {
 		chatURL = hostRunChatURL(*host)
@@ -168,7 +181,8 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		fingerprintFields["naming_inputs"] = namingFiles
 	}
 	f.VisitAll(func(option *flag.Flag) {
-		if option.Name == "strict-child-outcome-routes" {
+		switch option.Name {
+		case "run-name", "epic-id", "epic-number", "strict-child-outcome-routes":
 			return
 		}
 		if !epicSelected && strings.HasPrefix(option.Name, "epic-") {
@@ -213,6 +227,24 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	}
 	if err := c.projectAuthority(root, profile); err != nil {
 		return err
+	}
+	projectTitle := profile.Title
+	if nameArgs.epicID != "" && nameArgs.explicit == "" && strings.TrimSpace(projectTitle) == "" {
+		reader, err := prifly.Open(c.project, true)
+		if err != nil {
+			return err
+		}
+		projectTitle = reader.Config.ID
+		reader.Close()
+	}
+	runName, err := nameArgs.resolve(projectTitle)
+	if err != nil {
+		return err
+	}
+	if runName != "" {
+		fingerprintFields["run_name"] = runName
+		fingerprintFields["epic_id"] = nameArgs.epicID
+		fingerprintFields["epic_number"] = nameArgs.number
 	}
 	fingerprintFields["repository"] = root
 	queueCommandDigest, err := projectReviewDigest(fingerprintFields)
@@ -879,7 +911,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 			summary.EpicTask = &projectwire.EpicLaunchReview{OrchestratorID: epicContinuation.OrchestratorID, TaskID: epicContinuation.TaskID, ChatID: epicContinuation.ChatID}
 		}
 
-		summary.ReviewDigest, err = projectCallExtensionReview(summary, compiled.CallExtensions, stageResources, resourceLimits)
+		summary.ReviewDigest, err = nameArgs.review(summary, compiled.CallExtensions, stageResources, resourceLimits, runName)
 		if err != nil {
 			return err
 		}
@@ -1128,7 +1160,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 				return err
 			}
 		}
-		currentDigest, err := projectCallExtensionReview(currentSummary, compiled.CallExtensions, stageResources, resourceLimits)
+		currentDigest, err := nameArgs.review(currentSummary, compiled.CallExtensions, stageResources, resourceLimits, runName)
 		if err != nil {
 			return err
 		}
@@ -1247,7 +1279,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		// never became a Run, and the next start was refused by it.
 		return cleanupStart(err)
 	}
-	startOptions := prifly.StartOptions{AttachmentRoot: root, LaunchSchemaMigration: savedMigration, SchemaMigrationID: *schemaMigration, CommandID: *command, ProjectTitle: profile.Title, WorkflowFile: workflowPath, Brief: briefBytes, Inputs: inputPaths, InputRefs: refs, WorkspaceMode: *workspace}
+	startOptions := prifly.StartOptions{RunName: runName, AttachmentRoot: root, LaunchSchemaMigration: savedMigration, SchemaMigrationID: *schemaMigration, CommandID: *command, ProjectTitle: profile.Title, WorkflowFile: workflowPath, Brief: briefBytes, Inputs: inputPaths, InputRefs: refs, WorkspaceMode: *workspace}
 	startOptions.AttachmentSources = make(map[string]string, len(inputPaths)+1)
 	for port, path := range inputPaths {
 		startOptions.AttachmentSources[port] = path

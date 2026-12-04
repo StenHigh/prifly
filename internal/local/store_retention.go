@@ -19,7 +19,7 @@ func (s *Store) VisitRetentionRoots(ctx context.Context, omitted map[string]int6
 		"SELECT run_id,state_after,state_packed,state_digest FROM events WHERE state_after IS NOT NULL",
 		"SELECT run_id,data,0,digest FROM events WHERE type != 'artifact.attached'",
 		"SELECT '',receipt,0,receipt_digest FROM commands WHERE actor NOT GLOB 'attachment:attempt:*'",
-		"SELECT '',data,0,digest FROM authority_states WHERE state_key NOT GLOB 'attachments:*'",
+		"SELECT '',data,0,digest FROM authority_states WHERE state_key NOT GLOB 'attachments:*' AND state_key NOT GLOB 'run_name:*'",
 		"SELECT '',receipt,0,receipt_digest FROM authority_commands",
 		"SELECT run_id,data,0,digest FROM samples",
 	}
