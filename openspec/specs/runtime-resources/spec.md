@@ -1381,3 +1381,42 @@ Source set остаётся `openspec/specs/runtime-resources/spec.md`; ownershi
 
 - **WHEN** Run не включал эту возможность
 - **THEN** обычный `resource_busy` и допуск при следующем явном вызове драйвера сохраняют прежнюю семантику
+
+### Requirement: Authority хранит имя отдельно от исполнения Run
+
+Authority SHALL хранить имя в изменяемых метаданных того же Run. Изменение имени MUST сохранять ID, закреплённые входы, состояние исполнения, историю и связи эпика. Authority SHALL разрешать изменение существующего Run только оператору с правом управления. Удалённый, недоступный или чужой Run MUST получить отказ.
+
+Authority SHALL принимать имя как непустую строку после удаления пробелов по краям. При новом запуске начальное имя SHALL сохраняться атомарно с созданием Run. Повтор команды запуска SHALL возвращать исходный Run и сохранять его текущее имя. Authority SHALL читать старые Run без метаданных имени.
+
+#### Scenario: Активный или завершённый Run получает новое имя
+
+- **WHEN** оператор задаёт непустое имя существующему активному или завершённому Run
+- **THEN** authority сохраняет новое имя и возвращает тот же Run с прежними входами, историей исполнения и связями
+
+#### Scenario: Повтор запуска после переименования
+
+- **WHEN** оператор переименовывает Run и повторяет уже принятую команду запуска
+- **THEN** authority возвращает исходный Run с именем, которое сохранил оператор
+
+#### Scenario: Пустое имя или неизвестный Run
+
+- **WHEN** запрос содержит имя из пробелов или неизвестный Run ID
+- **THEN** authority отклоняет запрос и сохраняет прежние данные
+
+### Requirement: Recovery после резолюции сохраняет native workspace guards
+
+Reviewed recovery отменённого writer SHALL передавать единственный existing claim обычным способом с повышением generation, не меняя path/branch/base. Prepare MUST NOT писать source, claim или рабочие bytes. Native workspace tree materialization/capture SHALL сохранять existing guards: занятый exact producer output даёт `workspace_tree_output_exists` с точным путём и действием владельца; несовпадение с sealed manifest даёт `workspace_tree_input_drift`. Эти проверки SHALL выполняться при native preparation Attempt, включая replay вложенной корневой стадии.
+
+Partial unsealed PLAN MUST NOT автоматически удаляться, перезаписываться или становиться manifest. После осмотра owner SHALL явно сохранить его вне занятого capture path и освободить путь, затем повторить reviewed recovery от source, который сейчас владеет claim. Consumer materialization MAY использовать уже существующие точные bytes sealed manifest; `not_applied` MUST NOT удалять их как actor output.
+
+#### Scenario: Занятый producer output
+- **WHEN** повтор producer достигает native admission при существующем partial PLAN
+- **THEN** Attempt не выдаётся, named refusal сохраняет bytes, а владелец видит требуемое освобождение capture path
+
+#### Scenario: Owner освободил capture path
+- **WHEN** owner сохранил partial bytes отдельно и явно освободил занятый путь
+- **THEN** новый reviewed recovery от текущего владельца claim может выдать producer без подмены original inputs или принятых результатов
+
+#### Scenario: Consumer использует ранее материализованный input
+- **WHEN** отменённый consumer разрешён `not_applied`, а existing input совпадает с sealed manifest
+- **THEN** повтор использует exact bytes и сохраняет остальные tracked/untracked owner files

@@ -147,15 +147,13 @@ runtime contract.
 [расширенный обзор Warp](reports/2026-10-30-warp-lessons.html) и
 [разбор читаемости YAML](reports/2026-10-30-readable-workflows.html).
 Основание изменения —
-[`prioritize-readable-and-measurable-workflows`](../../changes/prioritize-readable-and-measurable-workflows/tasks.md).
+[`prioritize-readable-and-measurable-workflows`](../../changes/archive/2026-12-06-prioritize-readable-and-measurable-workflows/tasks.md).
 HTML — датированные аналитические снимки; актуальные статусы задаёт этот roadmap.
 
-Текущий backlog сверён 2026-11-29 с `main` (`be86fb6c`), всеми 23
-неархивированными OpenSpec changes в этом коммите и стабильным выпуском
-[0.13.97](https://github.com/StenHigh/prifly/releases/tag/v0.13.97).
-Счётчик означает только отметки в `tasks.md`, а не квалификацию release или
-формальную приёмку milestone. Завершённый checklist в неархивированной папке
-не становится открытой реализацией; archive/sync остаётся отдельным действием.
+Очередь сверена 2026-12-06 с `main` (`2bda249a`) после синхронизации
+и архивации завершённых changes. В очереди 15 активных OpenSpec changes.
+Счётчик означает отметки в `tasks.md`. Квалификация выпуска и формальная
+приёмка milestone требуют собственного evidence.
 Порядок внутри группы не устанавливает новую зависимость между changes.
 Prerequisites и полные критерии каждого change сохранены в его proposal/tasks;
 таблица называет оставшуюся работу, не заменяя эти критерии.
@@ -167,18 +165,25 @@ Prerequisites и полные критерии каждого change сохра�
 | Продолжение и recovery | [`continue-existing-implementation`](../../changes/continue-existing-implementation/tasks.md) | 12/13 | Реальный Run до terminal quality outcome: 3.3 |
 | Продолжение и recovery | [`retry-failed-stage-with-new-package`](../../changes/retry-failed-stage-with-new-package/tasks.md) | 12/13 | Адресный pilot recovery с доказанным reuse и terminal outcome: 4.3 |
 | Монитор | [`observe-running-program-progress`](../../changes/observe-running-program-progress/tasks.md) | 10/11 | Отдельная адаптация SMSPlace tests-worker: 3.3 |
-| Recovery | [`fix-nested-preparation-recovery`](../../changes/fix-nested-preparation-recovery/tasks.md) | 9/9 | Checklist завершён; archive/sync отдельно |
-| Recovery | [`fix-reviewed-cancelled-writer-recovery`](../../changes/fix-reviewed-cancelled-writer-recovery/tasks.md) | 8/8 | Checklist завершён; archive/sync отдельно |
-| Admission | [`fix-concurrent-named-worktree-start`](../../changes/fix-concurrent-named-worktree-start/tasks.md) | 9/9 | Checklist завершён; archive/sync отдельно |
 | Effects | [`let-a-program-step-declare-an-external-write`](../../changes/let-a-program-step-declare-an-external-write/tasks.md) | 19/20 | Сообщить выпуск и проверить настоящий Run пилота: 6.3 |
-| Проверки | [`reuse-unchanged-verification-results`](../../changes/reuse-unchanged-verification-results/tasks.md) | 13/13 | Checklist завершён; archive/sync отдельно |
 | Light | [`add-prifly-light-task-board`](../../changes/add-prifly-light-task-board/tasks.md) | 22/26 | Сверить release evidence 7.1/7.2; production/domain acceptance 7.3/7.4 не объявлена |
 | Композиция | [`add-nested-project-extension-points`](../../changes/add-nested-project-extension-points/tasks.md) | 7/8 | Capability выпущена в 0.13.83; сопоставить released replay/handoff с gate 4.2, не закрывать по наличию release |
 | Композиция | [`add-workflow-component-imports-and-layers`](../../changes/add-workflow-component-imports-and-layers/tasks.md) | 57/59 | Capability выпущена в 0.13.85; сопоставить exact-SHA gates и generic released replay с 8.1/8.2 |
-| Авторство | [`improve-workflow-authoring-readability`](../../changes/improve-workflow-authoring-readability/tasks.md) | 11/11 | Checklist завершён; пакетная поставка отдельно в workflows v1.54.0/v1.55.0 |
-| Планирование | [`prioritize-readable-and-measurable-workflows`](../../changes/prioritize-readable-and-measurable-workflows/tasks.md) | 6/6 | Checklist планирования завершён; реализации направлений не следуют из этого статуса |
 | Документация | [`refresh-author-guides-and-examples`](../../changes/refresh-author-guides-and-examples/tasks.md) | 2/10 | Выполнить оставшуюся сверку руководств и примеров, затем их проверки по tasks |
 | Host UI | [`verify-claude-launch-choice-ui`](../../changes/verify-claude-launch-choice-ui/tasks.md) | 0/7 | DEFERRED: только после отдельного запроса владельца; реальные UI observations не заменять fixture |
+| Совместимость | [`retire-prestable-runs`](../../changes/retire-prestable-runs/tasks.md) | 4/6 | Подтвердить CI и изолированный переход со старыми Run перед выпуском |
+| История Run | [`clarify-run-overview-and-history`](../../changes/clarify-run-overview-and-history/tasks.md) | 14/17 | Провести проверку с руководителем и сверить справочник |
+| Артефакты | [`attach-referenced-run-artifacts`](../../changes/attach-referenced-run-artifacts/tasks.md) | 18/22 | Завершить проверки хранения, интерфейса и итоговые ворота |
+| Решения | [`allow-owner-authorized-workflow-attempts`](../../changes/allow-owner-authorized-workflow-attempts/tasks.md) | 16/17 | Подтвердить итоговые проверки исходников и схем |
+
+Завершённые срезы из очереди перенесены в архив.
+
+- [`fix-nested-preparation-recovery`](../../changes/archive/2026-12-06-fix-nested-preparation-recovery/tasks.md) — 9/9. Задачи выполнены. Дельта синхронизирована при архивировании.
+- [`fix-reviewed-cancelled-writer-recovery`](../../changes/archive/2026-12-06-fix-reviewed-cancelled-writer-recovery/tasks.md) — 8/8. Задачи выполнены. Дельта синхронизирована при архивировании.
+- [`fix-concurrent-named-worktree-start`](../../changes/archive/2026-12-06-fix-concurrent-named-worktree-start/tasks.md) — 9/9. Задачи выполнены. В архиве сохранена проверка.
+- [`reuse-unchanged-verification-results`](../../changes/archive/2026-12-06-reuse-unchanged-verification-results/tasks.md) — 16/16. Задачи выполнены. Дельта синхронизирована при архивировании.
+- [`improve-workflow-authoring-readability`](../../changes/archive/2026-12-06-improve-workflow-authoring-readability/tasks.md) — 11/11. Checklist завершён; пакетная поставка отдельно в workflows v1.54.0/v1.55.0
+- [`prioritize-readable-and-measurable-workflows`](../../changes/archive/2026-12-06-prioritize-readable-and-measurable-workflows/tasks.md) — 6/6. Checklist планирования завершён; реализации направлений не следуют из этого статуса
 
 Закрытая цепочка `fix-chained-workflow-resume`: 14/14, release 0.13.75,
 пилот E succeeded; [release/pilot evidence](../../changes/archive/2026-10-02-fix-chained-workflow-resume/evidence.md).

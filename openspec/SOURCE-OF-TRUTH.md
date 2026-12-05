@@ -55,26 +55,19 @@ Private authority acceptance не выполнялась и сохраняет �
 
 ## Как вести изменение
 
-Пока `change-active-epic-parallelism` активен, его deltas уточняют текущий лимит
-допуска в `epic-orchestration`, `cli-protocol` и `published-contracts`.
-Владение спецификациями сохраняется. Запись `epic-state/2` хранит лимит отдельно от плана.
+Действующий лимит допуска эпика описан в
+[epic-orchestration](specs/epic-orchestration/spec.md),
+[cli-protocol](specs/cli-protocol/spec.md) и
+[published-contracts](specs/published-contracts/spec.md).
+Запись `epic-state/2` хранит лимит отдельно от плана.
 
-Активный change `name-runs-and-epic-coordinators` добавляет правила имени Run
-в `local-run-monitor`, `runtime-resources`, `epic-orchestration` и
-`cli-protocol`. Владение источниками сохраняется.
-
-Активный change `name-epic-runs-and-chats` добавляет имена чатов Codex,
-показ и переименование эпика в Full, а также чтение имени чата перед запуском.
-Владение `epic-orchestration`, `local-run-monitor`, `cli-protocol` и `published-contracts` сохраняется.
-
-Активный change `bind-successful-continuation-to-epic-task` добавляет правила привязки в `epic-orchestration`, `cli-protocol` и `published-contracts`. Владение этими источниками сохраняется.
-
-Активный change `select-epic-codex-approval-reviewer` добавляет выбор
-проверяющего для чатов задач штатного хоста Codex. Владение
-`epic-orchestration` сохраняется.
-
-Активный change `track-epic-task-continuation` уточняет привязку живого продолжения
-и наблюдение в `epic-orchestration` и `cli-protocol`. Владение источниками сохраняется.
+Правила имён Run и чатов, привязки продолжений и выбора проверяющего
+включены в действующие спецификации. История изменений сохранена в архивах
+[`name-runs-and-epic-coordinators`](changes/archive/2026-12-06-name-runs-and-epic-coordinators/tasks.md),
+[`name-epic-runs-and-chats`](changes/archive/2026-12-06-name-epic-runs-and-chats/tasks.md),
+[`bind-successful-continuation-to-epic-task`](changes/archive/2026-12-06-bind-successful-continuation-to-epic-task/tasks.md),
+[`track-epic-task-continuation`](changes/archive/2026-12-06-track-epic-task-continuation/tasks.md)
+и [`select-epic-codex-approval-reviewer`](changes/archive/2026-12-06-select-epic-codex-approval-reviewer/tasks.md).
 
 До archive `add-workflow-component-imports-and-layers` его deltas задают opt-in
 folder `/2`, extension `/3` и compile-time composition. Остальные правила
@@ -98,13 +91,11 @@ binary: `npm install -g @fission-ai/openspec@1.11.0`. После установ�
 `openspec status` показывает активные changes. Архивированный change сохраняет
 историю планирования в `openspec/changes/archive/`.
 
-Пока `reuse-unchanged-verification-results` активен, его delta задаёт выбор
-затронутых проверок локально и в CI, правила reuse и релизные ворота на
-точном SHA. Source sets сохраняются в `quality-and-acceptance` и
-`release-distribution`.
-
-Change `parallelize-release-qualification` уточняет требования к полному
-результату групп `qualify` в source set `release-distribution`.
+Выбор проверок, повторное использование результатов и предрелизная
+квалификация описаны в [quality-and-acceptance](specs/quality-and-acceptance/spec.md)
+и [release-distribution](specs/release-distribution/spec.md). История сохранена
+в архивах [`reuse-unchanged-verification-results`](changes/archive/2026-12-06-reuse-unchanged-verification-results/tasks.md)
+и [`parallelize-release-qualification`](changes/archive/2026-12-06-parallelize-release-qualification/tasks.md).
 
 Authority storage budget и owner recovery включены в main source sets
 `runtime-resources`, `cli-protocol`, `published-contracts` и
@@ -117,6 +108,18 @@ ownership остаётся прежним. Приёмка Core 0.13.78 и отд
 Run contracts не получают новой версии только из-за authoring вставки.
 
 ## Границы
+
+Архив сохраняет свидетельства в исходном виде. Для перехода к связанным
+материалам из текущего дерева используйте эти ссылки.
+
+- Проверка одновременного допуска
+  [ссылается на отзыв владельца](changes/archive/2026-12-06-improve-workflow-authoring-readability/evidence/owner-review.json)
+  и [состояние runtime](changes/archive/2026-12-06-improve-workflow-authoring-readability/evidence/current-runtime.json).
+- Проверка читаемости сценариев использует
+  [предложение об исправлении допуска](changes/archive/2026-12-06-fix-concurrent-named-worktree-start/proposal.md)
+  и [результат его проверки](changes/archive/2026-12-06-fix-concurrent-named-worktree-start/acceptance.md).
+- Проверку перехода из Run в чат воспроизводит
+  [сценарий verify-monitor-chat](../test/e2e/verify-monitor-chat.cjs).
 
 Датированные HTML в `specs/delivery-roadmap/reports/` — ненормативные
 аналитические снимки. [Roadmap](specs/delivery-roadmap/spec.md#factory-development)
@@ -134,10 +137,10 @@ Project worktree naming включён в main source sets `workflow-and-context
 сохранена в archived `2026-10-17-configure-project-worktree-names`. Naming
 остаётся metadata authority, без новой версии saved Run лишь ради имени.
 
-Пока `fix-reviewed-cancelled-writer-recovery` активен, его deltas уточняют
-reviewed recovery после отмены writer и owner resolution для `domain-execution`,
-`runtime-resources`, `cli-protocol` и `published-contracts`. Ownership остаётся
-в main source sets; existing schemas и historical evidence не меняются.
+Восстановление после отмены writer и owner resolution описано в
+`domain-execution`, `runtime-resources`, `cli-protocol` и `published-contracts`.
+История сохранена в архиве
+[`fix-reviewed-cancelled-writer-recovery`](changes/archive/2026-12-06-fix-reviewed-cancelled-writer-recovery/tasks.md).
 
 Пока `add-nested-project-extension-points` активен, его deltas уточняют opt-in
 package-declared points и explicit consumer bindings для `workflow-and-context`,
