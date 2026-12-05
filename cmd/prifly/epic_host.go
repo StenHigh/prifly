@@ -93,6 +93,9 @@ func (adapter epicHostAdapter) requestWithOptions(ctx context.Context, request p
 	if err := decoder.Decode(&reply); err != nil || reply.SchemaVersion != prifly.EpicHostVersion {
 		return prifly.EpicHostReply{}, refusal("epic_host_unsupported", "adapter did not answer the declared host protocol")
 	}
+	if reply.Status == "unsupported" && reply.Reason != "" {
+		return prifly.EpicHostReply{}, refusal("epic_host_unsupported", reply.Reason)
+	}
 	return reply, nil
 }
 

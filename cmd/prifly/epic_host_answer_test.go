@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
+
+	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
 
 func TestEpicAdapterRechecksJustBeforeSending(t *testing.T) {
@@ -50,5 +54,25 @@ func TestEpicAdapterWithoutSendCheckCanStillReadAnswers(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEpicAdapterReportsReviewerRefusal(t *testing.T) {
+	t.Parallel()
+	repository := t.TempDir()
+	executable := filepath.Join(repository, "adapter")
+	const reason = "Codex rejected turn/start: reviewer disallowed by managed policy"
+	script := "#!/bin/sh\ncat <<'EOF'\n" +
+		"{\"schema_version\":\"epic-host/1\",\"status\":\"unsupported\",\"reason\":\"" + reason + "\"}\nEOF\n"
+	if err := os.WriteFile(executable, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	adapter := epicHostAdapter{executable: executable, repository: repository}
+	_, err := adapter.request(context.Background(), prifly.EpicHostRequest{
+		SchemaVersion: prifly.EpicHostVersion, Action: "wake-chat",
+	})
+	problem, _ := prifly.ProblemFor(err)
+	if err == nil || problem.Code != "epic_host_unsupported" || problem.Message != reason {
+		t.Fatalf("expected the Codex refusal, got %+v (%v)", problem, err)
 	}
 }

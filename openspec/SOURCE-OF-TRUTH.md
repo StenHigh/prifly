@@ -69,6 +69,10 @@ Private authority acceptance не выполнялась и сохраняет �
 
 Активный change `bind-successful-continuation-to-epic-task` добавляет правила привязки в `epic-orchestration`, `cli-protocol` и `published-contracts`. Владение этими источниками сохраняется.
 
+Активный change `select-epic-codex-approval-reviewer` добавляет выбор
+проверяющего для чатов задач штатного хоста Codex. Владение
+`epic-orchestration` сохраняется.
+
 Активный change `track-epic-task-continuation` уточняет привязку живого продолжения
 и наблюдение в `epic-orchestration` и `cli-protocol`. Владение источниками сохраняется.
 
