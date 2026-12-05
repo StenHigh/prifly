@@ -63,6 +63,10 @@ Private authority acceptance не выполнялась и сохраняет �
 в `local-run-monitor`, `runtime-resources`, `epic-orchestration` и
 `cli-protocol`. Владение источниками сохраняется.
 
+Активный change `name-epic-runs-and-chats` добавляет имена чатов Codex,
+показ и переименование эпика в Full, а также чтение имени чата перед запуском.
+Владение `epic-orchestration`, `local-run-monitor`, `cli-protocol` и `published-contracts` сохраняется.
+
 Активный change `bind-successful-continuation-to-epic-task` добавляет правила привязки в `epic-orchestration`, `cli-protocol` и `published-contracts`. Владение этими источниками сохраняется.
 
 Активный change `track-epic-task-continuation` уточняет привязку живого продолжения

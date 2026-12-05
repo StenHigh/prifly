@@ -2411,16 +2411,6 @@ $('cancel-run-name').onclick=cancelRunName;
 $('rename-run-form').onkeydown=event=>{
  if(event.key==='Escape' && !runNameSubmission){event.preventDefault();cancelRunName();}
 };
-function runNameRefusal(response,problem){
- switch(problem?.code){
- case 'invalid_run_name':return 'Введите непустое имя в одной строке.';
- case 'monitor_source_changed':return 'Источник Run изменился. Обновите страницу.';
- case 'runs_changed':return 'Run изменился во время сохранения. Повторите попытку.';
- case 'run_retired':
- case 'not_found':return 'Run больше недоступен. Вернитесь к списку.';
- default:return response.status===403?'Проверьте право управления Run и вход владельца.':'Не удалось сохранить имя Run. Повторите попытку.';
- }
-}
 $('rename-run-form').onsubmit=async event=>{
  event.preventDefault();
  const name=$('run-name-input').value.trim();
@@ -2430,26 +2420,16 @@ $('rename-run-form').onsubmit=async event=>{
  runNameSubmission=request;
  setRunNameBusy(true);setRunNameStatus('Сохраняем имя…');
  try{
-  const tokenResponse=await fetch(endpoint('/api/run-name-token'),{cache:'no-store',signal:AbortSignal.timeout(15000)}).catch(()=>null);
+  const savedName=await monitorRunNames.save(request);
   if(runNameSubmission!==request)return;
-  if(!tokenResponse?.ok){setRunNameStatus('Не удалось подготовить сохранение. Проверьте вход владельца и соединение.',true);return;}
-  const {token}=await tokenResponse.json();
-  if(runNameSubmission!==request)return;
-  const response=await fetch(endpoint('/api/run-name'),{
-   method:'POST',headers:{'Content-Type':'application/json','X-PriFly-Run-Name':token},
-   body:JSON.stringify(request),signal:AbortSignal.timeout(15000),
-  });
-  const result=await response.json().catch(()=>null);
-  if(runNameSubmission!==request)return;
-  if(!response.ok){setRunNameStatus(runNameRefusal(response,result),true);return;}
-  state.run_name=result.run_name;
+  state.run_name=savedName;
   const key=runKey({source,run_id:selected});
-  if(pins.has(key))titles.set(key,result.run_name);
+  if(pins.has(key))titles.set(key,savedName);
   updateDetail();
   setRunNameBusy(false);closeRunNameForm(true);setRunNameStatus('Имя сохранено.');
   void refreshDetail(generation,true);
- }catch{
-  if(runNameSubmission===request)setRunNameStatus('Результат сохранения неизвестен. Обновите страницу.',true);
+ }catch(error){
+  if(runNameSubmission===request)setRunNameStatus(error.message,true);
  }finally{
   if(runNameSubmission===request){runNameSubmission=null;setRunNameBusy(false);}
  }

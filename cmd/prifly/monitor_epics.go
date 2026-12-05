@@ -69,6 +69,11 @@ func registerMonitorEpics(mux *http.ServeMux, catalog *monitorCatalog,
 			write(w, nil, err)
 			return
 		}
+		runName, err := engine.MonitorEpicRunName(r.Context(), id)
+		if err != nil {
+			write(w, nil, err)
+			return
+		}
 		source := r.URL.Query().Get("source")
 		catalog.mu.RLock()
 		runs := catalog.runs[source]
@@ -103,6 +108,7 @@ func registerMonitorEpics(mux *http.ServeMux, catalog *monitorCatalog,
 			Tasks   []task `json:"tasks"`
 			Subject string `json:"subject,omitempty"`
 			Project string `json:"project,omitempty"`
-		}{view, tasks, run.Subject, project}, nil)
+			RunName string `json:"run_name,omitempty"`
+		}{view, tasks, run.Subject, project, runName}, nil)
 	})
 }

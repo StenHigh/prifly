@@ -220,3 +220,10 @@ html[data-ep-motion="on"] #detail[data-live] .ep-task-state .ep-emphasis { anima
  10%, 75% { opacity: 1; }
  100% { opacity: 0; stroke-dashoffset: -100; }
 }
+
+.ep-rename{margin-top:6px}
+#rename-epic-dialog{width:min(480px,calc(100% - 32px));box-sizing:border-box;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:24px}
+#rename-epic-dialog::backdrop{background:#090c14b3}
+#rename-epic-title{margin-top:0}
+#rename-epic-dialog label{display:block;margin-bottom:6px}
+#epic-name-status:empty{display:none}

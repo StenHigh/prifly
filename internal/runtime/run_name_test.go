@@ -149,3 +149,54 @@ func TestRunCleanupPrunesRunName(t *testing.T) {
 		t.Fatal("retired Run", err)
 	}
 }
+
+func TestEpicTaskChatNameSurvivesRunRename(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e, options := emptyRuntime(t)
+	options.RunName = "Explicit coordinator name"
+	options.EpicName = "Yolo Epic: 001"
+	start, err := e.Start(ctx, options)
+	if err != nil || start.Receipt.Rejection != nil {
+		t.Fatal(start, err)
+	}
+	id := start.Receipt.RunID
+	saved, err := e.Store.ReadAuthority(ctx, local.EpicNameKey(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidatePublicSchema("EpicLaunchNameV1", saved.Data); err != nil {
+		t.Fatal(err)
+	}
+	read := func(taskID, want string) {
+		t.Helper()
+		got, err := e.EpicTaskChatName(ctx, id, taskID)
+		if err != nil || got != want {
+			t.Fatalf("task %q: got %q, %v; want %q", taskID, got, err, want)
+		}
+	}
+	read("default-805", "Yolo Epic: 001 task: 805")
+	if err := e.RenameRun(ctx, id, "New coordinator name", "command:rename-epic"); err != nil {
+		t.Fatal(err)
+	}
+	read("frontend-check", "Yolo Epic: 001 task: frontend-check")
+	replay, err := e.Start(ctx, options)
+	if err != nil || !replay.Duplicate || replay.Receipt.RunID != id {
+		t.Fatal(replay, err)
+	}
+	read("default-008", "Yolo Epic: 001 task: 008")
+	options.CommandID, options.EpicName = "command:epic-before-chat-naming", ""
+	older, err := e.Start(ctx, options)
+	if err != nil || older.Receipt.Rejection != nil {
+		t.Fatal(older, err)
+	}
+	options.EpicName = "Yolo Epic: 001"
+	replay, err = e.Start(ctx, options)
+	if err != nil || !replay.Duplicate || replay.Receipt.RunID != older.Receipt.RunID {
+		t.Fatal(replay, err)
+	}
+	name, err := e.EpicTaskChatName(ctx, older.Receipt.RunID, "default-805")
+	if err != nil || name != "" {
+		t.Fatal(name, err)
+	}
+}

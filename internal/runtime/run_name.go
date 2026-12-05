@@ -14,10 +14,14 @@ import (
 // NormalizeRunName validates a single-line display name at the input boundary.
 func NormalizeRunName(name string) (string, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 4096 || !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+	if !validDisplayName(name, 4096) {
 		return "", fault("invalid_run_name", "provide a nonempty single-line Run name of at most 4096 bytes")
 	}
 	return name, nil
+}
+
+func validDisplayName(name string, maxBytes int) bool {
+	return name != "" && len(name) <= maxBytes && utf8.ValidString(name) && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
 func (e *Engine) RenameRun(ctx context.Context, runID, name, commandID string) error {

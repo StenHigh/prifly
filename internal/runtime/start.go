@@ -32,7 +32,8 @@ func startGrantRefs(grantID string) []any {
 }
 
 type StartOptions struct {
-	RunName string // Optional initial name, stored outside the Run snapshot.
+	RunName  string // Optional initial name, stored outside the Run snapshot.
+	EpicName string // Optional automatic name of the epic, fixed at launch.
 	// ChatURL is navigation metadata supplied by the launch host.
 	ChatURL string
 	// LaunchHost records the selected project host on first creation. Like a
@@ -722,6 +723,11 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 			return local.ApplyResult{}, err
 		}
 	}
+	runID := startRunID(e.owner, options.CommandID)
+	epicNameData, err := encodeEpicName(runID, options.EpicName)
+	if err != nil {
+		return local.ApplyResult{}, err
+	}
 	chatURL := options.ChatURL
 	if options.EpicTask == nil && chatURL != "" && !ValidRunChatURL(chatURL) {
 		return local.ApplyResult{}, fault("run_chat_url_invalid", "expected an HTTPS chat URL or a Codex thread link")
@@ -1116,7 +1122,6 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 	configDigest, _ := flow.Digest(configBytes)
 	configRef := flow.Ref{ID: "snapshot:executors/" + strings.TrimPrefix(configDigest, "sha256:"), Version: "1.0.0", Digest: configDigest}
 	defs = append(defs, PinnedDefinition{configRef, "resource", rawDigest(configBytes), configBytes})
-	runID := startRunID(e.owner, options.CommandID)
 	if plan.Profile == flow.Profile {
 		// Earlier F1 readers could pin ref-shaped schema annotations. Retain
 		// those historical pins on a retry rather than silently changing its
@@ -1380,6 +1385,16 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 			Key: local.RunNameKey(runID),
 			Transform: func(local.AuthoritySnapshot) (json.RawMessage, error) {
 				return runNameData, nil
+			},
+		})
+	}
+	if epicNameData != nil {
+		// Keep the command digest of coordinator launches accepted before
+		// task chat names were added. Pin this name only on new admission.
+		admissionWrites = append(admissionWrites, local.AuthorityMutation{
+			Key: local.EpicNameKey(runID),
+			Transform: func(local.AuthoritySnapshot) (json.RawMessage, error) {
+				return epicNameData, nil
 			},
 		})
 	}

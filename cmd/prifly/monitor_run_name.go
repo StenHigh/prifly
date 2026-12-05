@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,9 +13,17 @@ import (
 	prifly "github.com/stenhigh/prifly/internal/runtime"
 )
 
+//go:embed monitor-run-name.js
+var monitorRunNameJS []byte
+
 const monitorRunNamePath = "/api/run-name"
 
 func monitorRunName(mux *http.ServeMux, catalog *monitorCatalog, publicOrigin string) {
+	mux.HandleFunc("GET /monitor-run-name.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(monitorRunNameJS)
+	})
 	token := rand.Text()
 	allowedOrigin := func(r *http.Request) bool {
 		origin := r.Header.Get("Origin")

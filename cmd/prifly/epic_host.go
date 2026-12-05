@@ -35,10 +35,20 @@ func epicHostStateChanged(err error) bool {
 }
 
 func (adapter epicHostAdapter) request(ctx context.Context, request prifly.EpicHostRequest) (prifly.EpicHostReply, error) {
-	return adapter.requestWithAnswer(ctx, request, nil, nil)
+	return adapter.requestWithOptions(ctx, request, epicHostRequestOptions{})
+}
+
+type epicHostRequestOptions struct {
+	chatName string
+	delivery *prifly.MonitorAnswerDelivery
+	recheck  func(context.Context) (bool, error)
 }
 
 func (adapter epicHostAdapter) requestWithAnswer(ctx context.Context, request prifly.EpicHostRequest, delivery *prifly.MonitorAnswerDelivery, recheck func(context.Context) (bool, error)) (prifly.EpicHostReply, error) {
+	return adapter.requestWithOptions(ctx, request, epicHostRequestOptions{delivery: delivery, recheck: recheck})
+}
+
+func (adapter epicHostAdapter) requestWithOptions(ctx context.Context, request prifly.EpicHostRequest, options epicHostRequestOptions) (prifly.EpicHostReply, error) {
 	input, err := json.Marshal(request)
 	if err != nil {
 		return prifly.EpicHostReply{}, err
@@ -50,13 +60,17 @@ func (adapter epicHostAdapter) requestWithAnswer(ctx context.Context, request pr
 	// Only a delivery loaded by the current host tick may reach this adapter.
 	const key = "PRIFLY_EPIC_MONITOR_ANSWER="
 	const checkKey = "PRIFLY_EPIC_MONITOR_CHECK_FD="
+	const chatNameKey = "PRIFLY_EPIC_CHAT_NAME="
 	for _, item := range process.Environ() {
-		if !strings.HasPrefix(item, key) && !strings.HasPrefix(item, checkKey) {
+		if !strings.HasPrefix(item, key) && !strings.HasPrefix(item, checkKey) && !strings.HasPrefix(item, chatNameKey) {
 			process.Env = append(process.Env, item)
 		}
 	}
-	if delivery != nil {
-		data, err := json.Marshal(delivery)
+	if options.chatName != "" {
+		process.Env = append(process.Env, chatNameKey+options.chatName)
+	}
+	if options.delivery != nil {
+		data, err := json.Marshal(options.delivery)
 		if err != nil {
 			return prifly.EpicHostReply{}, err
 		}
@@ -67,8 +81,8 @@ func (adapter epicHostAdapter) requestWithAnswer(ctx context.Context, request pr
 	var output boundedEpicReply
 	process.Stdout = &output
 	run := process.Run
-	if recheck != nil {
-		run = func() error { return runWithEpicAnswerCheck(ctx, process, checkKey, recheck) }
+	if options.recheck != nil {
+		run = func() error { return runWithEpicAnswerCheck(ctx, process, checkKey, options.recheck) }
 	}
 	if err := run(); err != nil {
 		return prifly.EpicHostReply{}, fmt.Errorf("epic adapter %s: %w", request.Action, err)
@@ -270,7 +284,12 @@ func (c *cli) dispatchEpicChat(ctx context.Context, engine *prifly.Engine, view 
 }
 
 func (c *cli) settleEpicChat(ctx context.Context, engine *prifly.Engine, view prifly.EpicView, task *prifly.EpicTaskView, adapter *epicHostAdapter, action string) (prifly.EpicView, error) {
-	reply, err := adapter.request(ctx, prifly.EpicHostRequest{SchemaVersion: prifly.EpicHostVersion, Action: action, Epic: view, TaskID: task.Definition.ID})
+	name, err := engine.EpicTaskChatName(ctx, view.OrchestratorID, task.Definition.ID)
+	if err != nil {
+		return view, err
+	}
+	request := prifly.EpicHostRequest{SchemaVersion: prifly.EpicHostVersion, Action: action, Epic: view, TaskID: task.Definition.ID}
+	reply, err := adapter.requestWithOptions(ctx, request, epicHostRequestOptions{chatName: name})
 	operation := task.State.Chat.OperationID
 	switch {
 	case err != nil:

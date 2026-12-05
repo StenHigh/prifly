@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Reference epic-host/1 adapter for one trusted local Codex account."""
 
+import argparse
 import base64
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -11,6 +13,7 @@ import re
 import socket
 import sqlite3
 import struct
+import subprocess
 import sys
 import time
 
@@ -162,29 +165,89 @@ def find_chat(client, location):
     return chats[0] if len(chats) == 1 else None
 
 
-def open_chat(client, db, state, action, view, task):
-    operation = task["state"]["chat"]["operation_id"]
-    key = hashlib.sha256(f"{view['authority_id']}\0{operation}".encode()).hexdigest()
-    stored = db.execute("SELECT chat FROM operations WHERE id=?", (key,)).fetchone()
-    if stored and stored[0]:
-        client.call("thread/read", {"threadId": stored[0]})
-        return chat_reply(stored[0])
+def confirm_chat_name(client, db, key, thread, name):
+    chat = thread["id"]
+    if name and not db.execute("SELECT 1 FROM named_chats WHERE operation = ?", (key,)).fetchone():
+        if thread.get("name") != name:
+            client.call("thread/name/set", {"threadId": chat, "name": name})
+        db.execute("INSERT OR IGNORE INTO named_chats VALUES (?)", (key,))
+        db.commit()
+    return chat_reply(chat)
+
+
+def open_named_chat(client, db, state, key, action, name):
+    stored = db.execute("SELECT chat FROM operations WHERE id = ?", (key,)).fetchone()
     location = state / key
     if stored:
-        recovered = find_chat(client, location)
-        if recovered:
-            save_chat(db, key, recovered)
-            return chat_reply(recovered)
-        return reply("unknown")
+        chat = stored[0] or find_chat(client, location)
+        if not chat:
+            return reply("unknown")
+        if not stored[0]:
+            save_chat(db, key, chat)
+        thread = client.call("thread/read", {"threadId": chat})["thread"]
+        return confirm_chat_name(client, db, key, thread, name)
     if action == "find-chat":
         return reply("unknown")
     location.mkdir(mode=0o700, exist_ok=True)
     if not reserve(db, key):
         return reply("unknown")
-    created = client.call("thread/start", {"cwd": str(location), "ephemeral": False})
-    chat = created["thread"]["id"]
-    save_chat(db, key, chat)
-    return chat_reply(chat)
+    thread = client.call("thread/start", {"cwd": str(location), "ephemeral": False})["thread"]
+    save_chat(db, key, thread["id"])
+    return confirm_chat_name(client, db, key, thread, name)
+
+
+def open_chat(client, db, state, action, view, task):
+    operation = task["state"]["chat"]["operation_id"]
+    key = hashlib.sha256(f"{view['authority_id']}\0{operation}".encode()).hexdigest()
+    return open_named_chat(client, db, state, key, action, os.environ.get("PRIFLY_EPIC_CHAT_NAME", ""))
+
+
+def initialize_journal(db):
+    db.execute("CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, chat TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS named_chats (operation TEXT PRIMARY KEY)")
+    db.execute("CREATE TABLE IF NOT EXISTS coordinator_requests "
+               "(operation TEXT PRIMARY KEY, arguments TEXT NOT NULL, name TEXT NOT NULL)")
+
+
+def pin_coordinator_name(db, key, arguments, name):
+    with db:
+        db.execute("INSERT OR IGNORE INTO coordinator_requests VALUES (?, ?, ?)", (key, arguments, name))
+        stored_arguments, stored_name = db.execute(
+            "SELECT arguments, name FROM coordinator_requests WHERE operation = ?", (key,)).fetchone()
+        if stored_arguments != arguments:
+            raise ValueError("This coordinator command ID belongs to a different request")
+    return stored_name
+
+
+def open_coordinator(socket_path, state, args):
+    parser = argparse.ArgumentParser(description="Open a named Codex chat before launching the coordinator Run.")
+    parser.add_argument("--repository", required=True)
+    parser.add_argument("--epic-id", required=True)
+    parser.add_argument("--epic-number")
+    parser.add_argument("--run-name")
+    parser.add_argument("--command-id", required=True, help="stable identity for this chat operation")
+    options = parser.parse_args(args)
+    if not options.command_id.strip():
+        parser.error("--command-id must be nonempty")
+    command = ["prifly", "project", "epic", "chat-name", "--json",
+               f"--repository={options.repository}", f"--epic-id={options.epic_id}"]
+    if options.epic_number is not None:
+        command.append(f"--epic-number={options.epic_number}")
+    if options.run_name is not None:
+        command.append(f"--run-name={options.run_name}")
+    named = json.loads(subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout)
+    if named.get("schema_version") != "epic-chat-name/1":
+        raise ValueError("Unsupported coordinator chat name response")
+    key = hashlib.sha256(f"coordinator\0{named['authority_id']}\0{options.command_id}".encode()).hexdigest()
+    arguments = json.dumps([options.epic_id, options.epic_number, options.run_name])
+    with (state / f"{key}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with contextlib.closing(sqlite3.connect(state / "adapter.sqlite3")) as db:
+            initialize_journal(db)
+            name = pin_coordinator_name(db, key, arguments, named["name"])
+            with connect(socket_path) as client:
+                return open_named_chat(client, db, state, key, "open-chat", name)
+
 
 
 def send_notice(client, db, chat, key, text):
@@ -413,13 +476,18 @@ def main():
         raise ValueError("Configure an absolute Codex socket path and one local participant")
     if state.stat().st_uid != os.getuid() or state.stat().st_mode & 0o077:
         raise ValueError("The adapter state directory must be private to the local operator")
+    if sys.argv[1:2] == ["open-coordinator"]:
+        print(json.dumps(open_coordinator(socket_path, state, sys.argv[2:])))
+        return
+    if len(sys.argv) > 1:
+        raise ValueError("Expected open-coordinator or an epic-host request on stdin")
     request = json.load(sys.stdin)
     if request.get("action") == "hello":
         print(json.dumps(handle(None, None, state, participant, request)))
         return
     try:
         with contextlib.closing(sqlite3.connect(state / "adapter.sqlite3")) as db, connect(socket_path) as client:
-            db.execute("CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, chat TEXT)")
+            initialize_journal(db)
             result = handle(client, db, state, participant, request)
     except (OSError, RuntimeError) as error:
         if request.get("action") != "read-answer":
@@ -432,5 +500,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (KeyError, OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+    except (KeyError, OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.CalledProcessError) as error:
         sys.exit(f"Codex epic adapter: {error}")

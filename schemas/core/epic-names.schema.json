@@ -1,0 +1,63 @@
+{
+  "$defs": {
+    "EpicChatNameV1": {
+      "$ref": "#/$defs/projectwire_EpicChatName"
+    },
+    "EpicLaunchNameV1": {
+      "$ref": "#/$defs/runtime_EpicLaunchName"
+    },
+    "projectwire_EpicChatName": {
+      "additionalProperties": false,
+      "properties": {
+        "authority_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "epic-chat-name/1"
+        }
+      },
+      "required": [
+        "authority_id",
+        "name",
+        "schema_version"
+      ],
+      "type": "object"
+    },
+    "runtime_EpicLaunchName": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 8192,
+          "minLength": 1,
+          "type": "string"
+        },
+        "orchestrator_run_id": {
+          "pattern": "^run:[A-Za-z0-9._:/-]+$",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "epic-launch-name/1"
+        }
+      },
+      "required": [
+        "name",
+        "orchestrator_run_id",
+        "schema_version"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:prifly:epic-names:1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pri-Fly epic names",
+  "x-prifly-contracts": [
+    "EpicChatNameV1",
+    "EpicLaunchNameV1"
+  ]
+}

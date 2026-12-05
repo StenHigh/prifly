@@ -2763,6 +2763,7 @@ Global: --project DIR  --json  --format text|json|csv
                                    Seal one declared YAML package; import remains a separate owner decision
   project epic open --file PLAN.json --command-id ID [--repository DIR]
   project epic show --run RUN_ID [--repository DIR]
+  project epic chat-name --epic-id ID [--epic-number NUMBER] [--run-name NAME] [--repository DIR]
   project epic set-parallelism --run RUN_ID --parallelism N --expected-version VERSION --command-id ID [--repository DIR]
   project epic command --file COMMAND.json [--repository DIR]
   project epic answer --file ANSWER.json [--repository DIR]

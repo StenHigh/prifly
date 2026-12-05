@@ -92,6 +92,7 @@ def check(args, generator):
         ("epic-orchestration", ["--epic-orchestration"], ("internal/runtime/epic-orchestration.schema.json", "schemas/core/epic-orchestration.schema.json")),
         ("epic-command-v2", ["--epic-command-v2"], ("internal/runtime/epic-command-v2.schema.json", "schemas/core/epic-command-v2.schema.json")),
         ("epic-parallelism", ["--epic-parallelism"], ("internal/runtime/epic-parallelism.schema.json", "schemas/core/epic-parallelism.schema.json")),
+        ("epic-names", ["--epic-names"], ("internal/runtime/epic-names.schema.json", "schemas/core/epic-names.schema.json")),
         ("project-schema-migration", ["--project-schema-migration"], ("internal/runtime/project-schema-migration.schema.json", "schemas/core/project-schema-migration.schema.json")),
         ("owner-attempt", ["--owner-attempt"], ("internal/runtime/owner-attempt.schema.json", "schemas/core/owner-attempt.schema.json")),
         ("schema-migration", ["--schema-migration"], ("internal/runtime/schema-migration.schema.json", "schemas/core/schema-migration.schema.json")),

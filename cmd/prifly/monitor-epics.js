@@ -49,7 +49,7 @@ function taskBadge(status) {
 }
 function link(url, label) {return '<a href="'+esc(url)+'">'+esc(label)+'</a>';}
 function epicName(epic) {
- if(epic.subject) return epic.subject;
+ if(epic.run_name || epic.subject) return epic.run_name || epic.subject;
  return 'Эпик '+epic.orchestrator_run_id.replace(/^run:/,'').slice(0,12);
 }
 function route(source, epic, task='', reader) {
@@ -88,12 +88,62 @@ let focusTask=false,returnToCatalogue=null;
 function showCatalogue() {
  const query = byId('search').value.trim().toLocaleLowerCase();
  const status = byId('status-filter').value;
- const rows = catalogRows.filter(r=>(!status || r.status===status) && [r.subject,r.orchestrator_run_id,r.project,r.source].some(v=>String(v||'').toLocaleLowerCase().includes(query)));
- rows.sort((a,b)=>(a.project||'').localeCompare(b.project||'')||(a.subject||a.orchestrator_run_id).localeCompare(b.subject||b.orchestrator_run_id));
+ const rows = catalogRows.filter(r=>(!status || r.status===status) && [epicName(r),r.orchestrator_run_id,r.project,r.source].some(v=>String(v||'').toLocaleLowerCase().includes(query)));
+ rows.sort((a,b)=>(a.project||'').localeCompare(b.project||'')||epicName(a).localeCompare(epicName(b)));
  byId('catalogue-status').textContent=loading?'Чтение источников…':('Найдено эпиков · '+rows.length);
  byId('failures').innerHTML=failures.length?'<details class="ep-subsection"><summary>Недоступные источники · '+failures.length+'</summary><ul>'+failures.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul></details>':'';
- byId('rows').innerHTML=rows.length?'<div class="ep-scroll"><table class="ep-table"><thead><tr><th>Эпик</th><th>Проект</th><th>Состояние</th><th>Подтверждено задач</th></tr></thead><tbody>'+rows.map(r=>'<tr><th>'+link(route(r.source,r.orchestrator_run_id),epicName(r))+'<small class="ep-meta">'+esc(r.orchestrator_run_id)+'</small></th><td>'+esc(r.project)+'</td><td>'+badge(r.status)+'</td><td>'+r.confirmed+' / '+r.task_count+'</td></tr>').join('')+'</tbody></table></div>':
+ byId('rows').innerHTML=rows.length?'<div class="ep-scroll"><table class="ep-table"><thead><tr><th>Эпик</th><th>Проект</th><th>Состояние</th><th>Подтверждено задач</th></tr></thead><tbody>'+rows.map(r=>'<tr><th scope="row">'+link(route(r.source,r.orchestrator_run_id),epicName(r))+'<small class="ep-meta">'+esc(r.orchestrator_run_id)+'</small>'+renameEpicButton(r)+'</th><td>'+esc(r.project)+'</td><td>'+badge(r.status)+'</td><td>'+r.confirmed+' / '+r.task_count+'</td></tr>').join('')+'</tbody></table></div>':
  (loading?'':'<p class="ep-empty">'+(query||status?'Нет эпиков с такими параметрами.':(failures.length?'В доступных источниках эпиков нет.':'В подключённых источниках пока нет эпиков.'))+'</p>');
+}
+function renameEpicButton(row) {
+ if(!row.authority)return '';
+ return '<button class="ep-rename" type="button" data-rename-epic="'+esc(route(row.source,row.orchestrator_run_id))+'" aria-label="'+esc('Переименовать эпик '+epicName(row))+'">Переименовать</button>';
+}
+function setupEpicRename() {
+ const dialog=byId('rename-epic-dialog'), form=byId('rename-epic-form');
+ const input=byId('epic-name-input'), status=byId('epic-name-status');
+ const cancel=byId('cancel-epic-name'), submit=form.querySelector('[type=submit]');
+ const notice=byId('epic-name-notice'), rows=byId('rows');
+ const key=item=>route(item.source,item.orchestrator_run_id);
+ let row, saving=false;
+ rows.addEventListener('click',event=>{
+  const button=event.target.closest('[data-rename-epic]');
+  if(!button)return;
+  row=catalogRows.find(item=>key(item)===button.dataset.renameEpic);
+  if(!row?.authority)return;
+  notice.hidden=true;
+  status.textContent='';status.classList.remove('error');
+  input.value=row.run_name || row.subject || '';
+  dialog.showModal();
+  input.focus();input.select();
+ });
+ cancel.addEventListener('click',()=>dialog.close());
+ dialog.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+ dialog.addEventListener('close',()=>{
+  const button=Array.from(rows.querySelectorAll('[data-rename-epic]')).find(item=>item.dataset.renameEpic===key(row));
+  (button || byId('search')).focus();
+  row=null;
+ });
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(!row || saving)return;
+  const name=input.value.trim();
+  if(!name){status.textContent='Введите имя эпика.';status.classList.add('error');input.focus();return;}
+  saving=true;input.readOnly=true;cancel.disabled=true;submit.disabled=true;
+  status.textContent='Сохраняем имя…';status.classList.remove('error');
+  try{
+   const saved=await monitorRunNames.save({source:row.source,authority:row.authority,run_id:row.orchestrator_run_id,name});
+   const current=catalogRows.find(item=>key(item)===key(row));
+   if(current)current.run_name=saved;
+   showCatalogue();
+   notice.textContent='Имя сохранено.';notice.hidden=false;
+   dialog.close();
+  }catch(error){
+   status.textContent=error.message;status.classList.add('error');
+  }finally{
+   saving=false;input.readOnly=false;cancel.disabled=false;submit.disabled=false;
+  }
+ });
 }
 async function loadCatalogue(signal) {
  catalogRows=[]; failures=[]; loading=true; showCatalogue();
@@ -109,7 +159,7 @@ async function loadCatalogue(signal) {
      do {
       const page=await api('api/epics',{source:s.id,after},signal);
       if(signal.aborted) return;
-      for(const item of page.epics) catalogRows.push({...item,source:s.id,project:item.project || s.project || s.id});
+      for(const item of page.epics) catalogRows.push({...item,source:s.id,authority:s.authority,project:item.project || s.project || s.id});
       after=page.next;
       if(page.epics.length) showCatalogue();
      } while(after && !signal.aborted);
@@ -425,7 +475,7 @@ function renderDetail() {
   const title=byId('selected-title');
   title.focus({preventScroll:true});title.scrollIntoView({block:'start'});
  }
- document.title=(detail.subject || detail.orchestrator_run_id)+' · Эпики · Pri-Fly';
+ document.title=epicName(detail)+' · Эпики · Pri-Fly';
 }
 async function loadDetail(source,id,signal) {
  if(busy) return;
@@ -514,6 +564,7 @@ if(typeof document!=='undefined'){
  for(const event of ['pointerout','focusout'])tasks.addEventListener(event,e=>{
   if(e.target.closest('.ep-node') && !e.relatedTarget?.closest?.('.ep-node'))highlightEdges(selectedNode());
  });
+ setupEpicRename();
  byId('refresh').addEventListener('click',()=>navigate(true));
  byId('search').addEventListener('input',showCatalogue);
  byId('status-filter').addEventListener('change',showCatalogue);
