@@ -39,7 +39,7 @@
 Сохранённые Runs, historical evidence и release contracts остаются неизменными.
 Readability product patch и внешний AI Factory package не меняются этим исправлением.
 
-Исходные результаты: [evidence](../improve-workflow-authoring-readability/evidence/worktree-gate-failure.json).
+Исходные результаты: [evidence](../2026-12-06-improve-workflow-authoring-readability/evidence/worktree-gate-failure.json).
 Причина package failure установлена и исправлена: конкурентная публикация одного каталога пакета.
 Отдельный отказ подготовки worktree исследован: Git читает незавершённую регистрацию соседнего дерева.
 Общий вызов Git защищает одну команду реестра; lifecycle независимых Runs остаётся параллельным.

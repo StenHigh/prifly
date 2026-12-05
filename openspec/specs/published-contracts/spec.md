@@ -343,3 +343,73 @@ WorkflowRevisionV9 and ChoiceDecisionV2 SHALL describe the new source and its du
 - **WHEN** a reviewed continuation reuses a completed child invocation containing a choice
 - **THEN** the reused activation and source Run identify the original choice event and exact ledger record
 - **AND** a fresh choice reads only the new Run's own ledger
+
+### Requirement: Изменение лимита эпика имеет собственные версии запроса и состояния
+
+Core SHALL публиковать capability `epic_parallelism_control`, схему `EpicParallelismCommandV1` для `epic-parallelism-command/1` и схему `EpicStateV2` для `epic-state/2`. Действующий лимит SHALL храниться отдельным полем `parallelism` в `epic-state/2`. Исходный лимит остаётся в `epic-plan/1`. Существующие формы эпика, хоста и Run MUST сохранять опубликованные версии и формы.
+
+#### Scenario: Действующий эпик с первой версией состояния
+
+- **WHEN** новый Core читает эпик в `epic-state/1`
+- **THEN** Core использует лимит утверждённого плана
+- **AND** команда смены лимита или сверка чата с записью нового статуса `waiting_capacity` обновляет запись до `epic-state/2` с тем же планом
+
+### Requirement: Имена эпика имеют собственные контракты
+
+Формы `epic-launch-name/1` и `epic-chat-name/1` SHALL публиковаться отдельно от форм Run и хоста эпика. Проверка SHALL читать сохранённое имя запуска и действительный ответ CLI по их схемам. Источник требований — `openspec/specs/published-contracts/spec.md` и этот delta.
+
+#### Scenario: Хост читает имя запуска
+
+- **WHEN** хост получает имя до создания чата и затем запускает Run оркестратора
+- **THEN** схемы принимают ответ CLI и сохранённую запись с ID этого Run
+- **AND** сохранённые формы Run и `epic-host/1` сохраняют прежний контракт
+
+### Requirement: Resolved cancellation использует существующие immutable facts
+
+Reviewed recovery после отмены writer SHALL читать existing cancellation Stops, flags, `attempt.resolved` journal и resolution diagnostics без расширения historical closed shapes. Recovery plan/provenance SHALL использовать existing execute action; resolution MUST NOT публиковаться как accepted StepResult или revalidated candidate. Historical schema bundles и release evidence MUST оставаться неизменными.
+
+#### Scenario: Старый source прочитан новым planner
+- **WHEN** source записан прежним поддерживаемым binary с отменой и owner resolution
+- **THEN** planner проверяет сохранённые immutable facts и может подготовить execute recovery без изменения source или его contract version
+
+### Requirement: Строгая проверка сохраняет опубликованные формы и identity
+
+Флаг проверки SHALL быть параметром проектной команды. Он MUST NOT входить в Build Identity, identities компонентов, SealedPackage, manifest, launch review digest, fingerprint команды Start или Run Binding. При равных входах успешный строгий Compile SHALL выпускать те же package bytes и provenance, что и обычный Compile.
+
+Новая проверка MUST использовать существующий закрытый Problem и сохранять опубликованные схемы и их версии. Она MUST NOT вводить новые authoring поля, расширять требования при импорте или переоценивать сохранённые Runs. Прежние SealedPackage SHALL оставаться пригодными для обычных операций в пределах действующих версий и статусов доверия. Читатели Runs SHALL использовать закреплённые определения и существующие правила совместимости.
+
+CLI SHALL объявлять поддержку через `project_strict_child_outcome_routes` в существующем `capabilities/2`. Эта запись SHALL означать наличие строгого флага в обеих командах. Она MUST NOT стать обязательной capability в manifest при сборке с флагом.
+
+#### Scenario: Один граф собирается в двух режимах
+
+- **WHEN** обычный и строгий Compile используют одинаковые входы и строгая проверка проходит
+- **THEN** identity, manifest, provenance и файлы компонентов совпадают побайтно
+
+#### Scenario: Повтор принятого Start указывает флаг
+
+- **WHEN** повтор с тем же command ID меняет только флаг проверки и прежний результат доступен по правилам replay
+- **THEN** CLI возвращает прежний результат без нового Run и без повторной проверки графа
+
+#### Scenario: Открывается Run из старого пакета
+
+- **WHEN** текущий Core читает или продолжает исполнение Run, закреплённого до появления флага
+- **THEN** Core сохраняет прежние формы и использует закреплённый граф, включая его маршруты и прежние ошибки исполнения
+
+### Requirement: Поддержка строгой проверки доступна автору и оператору
+
+Сборка с обеими строгими командами SHALL объявлять `project_strict_child_outcome_routes` в существующем `capabilities/2`. Авторский справочник SHALL показывать поля маршрутов Call и Repeat, применимые ревизии и пример исправления. Эксплуатационный справочник SHALL показывать флаг, значение по умолчанию и соответствующий Problem.
+
+#### Scenario: Автор сверяет поддержку установленного Core
+
+- **WHEN** установленный Core объявляет `project_strict_child_outcome_routes`
+- **THEN** обе проектные команды поддерживают флаг, а индексы автора и оператора ведут к примерам его использования
+
+### Requirement: Привязка связанного Run имеет отдельную версию команды
+
+Core SHALL публиковать закрытую схему `EpicCommandV2` для `epic-command/2` с действием `bind-run`. Существующая форма `epic-command/1` MUST оставаться доступной для прежних действий. Опубликованные схемы, прежние квитанции и сохранённые данные Run MUST сохранять свои версии и смысл.
+
+#### Scenario: Действия эпика используют свою версию команды
+
+- **WHEN** клиент читает опубликованные схемы команд и отправляет `bind-run` по `/2`, а затем `confirm` по `/1`
+- **THEN** обе схемы доступны по своим именам и CLI принимает обе формы по их контрактам
+- **AND** `bind-run` в форме `/1` получает отказ до изменения привязки

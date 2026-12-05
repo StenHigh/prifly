@@ -115,7 +115,7 @@ Handoff не разрешает upstream commit, release или установк
 Readability-specific проверки выше прошли. Это не делает весь `ci-check` зелёным.
 Checkpoint-коммит не создан; исправление core/CLI не входит в этот product patch.
 
-Последующий package fix устранил rename race. Полные локальные ворота прошли; [результаты](../../fix-concurrent-named-worktree-start/acceptance.md).
+Последующий package fix устранил rename race. Полные локальные ворота прошли; [результаты](../../2026-12-06-fix-concurrent-named-worktree-start/acceptance.md).
 На том этапе человеческая приёмка handoff оставалась открытой. Теперь владелец принял его по review.
 
 

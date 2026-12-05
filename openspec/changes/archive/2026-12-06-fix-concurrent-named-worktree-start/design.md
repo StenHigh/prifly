@@ -1,7 +1,7 @@
 ## Context
 
 Мотивация — [proposal.md](proposal.md). Baseline — Pri-Fly `6de187d22435447c464b9b41269cd8b2aec50d2e`, Go 1.27.3, macOS arm64.
-[Evidence](../improve-workflow-authoring-readability/evidence/worktree-gate-failure.json) получено до создания этого плана.
+[Evidence](../2026-12-06-improve-workflow-authoring-readability/evidence/worktree-gate-failure.json) получено до создания этого плана.
 
 | Проверенный факт | Наблюдение |
 |---|---|
