@@ -18,6 +18,9 @@ import sys
 import time
 
 
+REVIEWER_ENV = "PRIFLY_EPIC_CODEX_APPROVALS_REVIEWER"
+
+
 def reply(status, **fields):
     return {"schema_version": "epic-host/1", "status": status, **fields}
 
@@ -27,9 +30,16 @@ class CodexNotSent(OSError):
 
 
 class CodexRPCError(RuntimeError):
-    def __init__(self, method, code):
+    def __init__(self, method, code, message=""):
         super().__init__(f"Codex rejected {method} ({code})")
         self.code = code
+        self.message = message
+
+
+class ApprovalReviewerError(RuntimeError):
+    def __init__(self, message, before_dispatch=False):
+        super().__init__(message)
+        self.before_dispatch = before_dispatch
 
 
 class Codex:
@@ -103,7 +113,8 @@ class Codex:
             message = self.receive()
             if "method" not in message and message.get("id") == self.seq:
                 if "error" in message:
-                    raise CodexRPCError(method, message["error"]["code"])
+                    error = message["error"]
+                    raise CodexRPCError(method, error["code"], error.get("message", ""))
                 return message["result"]
         raise RuntimeError(f"Codex did not finish {method}")
 
@@ -139,15 +150,57 @@ def connect(socket_path):
             yield client
 
 
+def call_with_reviewer(client, method, params, reviewer):
+    if not reviewer:
+        return client.call(method, params)
+    try:
+        return client.call(method, {**params, "approvalsReviewer": reviewer})
+    except CodexRPCError as error:
+        # Codex validates thread settings before applying any turn input.
+        before_dispatch = error.code in (-32601, -32602) or (
+            method == "turn/start" and error.code == -32600
+            and error.message.startswith("invalid thread settings override:"))
+        detail = f": {error.message[:1024]}" if error.message else ""
+        raise ApprovalReviewerError(
+            f"Could not apply Codex approvalsReviewer {reviewer!r}: {error}{detail}", before_dispatch) from error
+
+
+def verify_thread_reviewer(result, reviewer):
+    if not reviewer:
+        return
+    effective = result.get("approvalsReviewer")
+    if effective != reviewer:
+        raise ApprovalReviewerError(
+            f"Codex applied approvalsReviewer {effective!r} instead of {reviewer!r}. "
+            "Check the Codex version and managed approval settings.")
+    if reviewer == "auto_review" and result.get("approvalPolicy") == "never":
+        raise ApprovalReviewerError("Codex approvalPolicy 'never' cannot route requests to 'auto_review'. "
+                                    "Configure an interactive approval policy in Codex.")
+
+
+def resume_chat(client, chat, reviewer):
+    result = call_with_reviewer(client, "thread/resume", {"threadId": chat, "excludeTurns": True}, reviewer)
+    verify_thread_reviewer(result, reviewer)
+    return result["thread"]
+
+
+def release_operation(db, key):
+    db.execute("DELETE FROM operations WHERE id=?", (key,))
+    db.commit()
+
+
 def reserve(db, key):
     cursor = db.execute("INSERT OR IGNORE INTO operations (id, chat) VALUES (?, NULL)", (key,))
     db.commit()
     return cursor.rowcount == 1
 
 
-def save_chat(db, operation, chat):
-    db.execute("UPDATE operations SET chat=? WHERE id=? AND (chat IS NULL OR chat=?)", (chat, operation, chat))
-    db.commit()
+def save_chat(db, operation, chat, reviewer=None):
+    with db:
+        updated = db.execute("UPDATE operations SET chat=? WHERE id=? AND (chat IS NULL OR chat=?)",
+                             (chat, operation, chat))
+        if updated.rowcount and reviewer:
+            db.execute("INSERT OR IGNORE INTO chat_reviewers VALUES (?, ?)", (operation, reviewer))
 
 
 def chat_reply(chat):
@@ -175,7 +228,7 @@ def confirm_chat_name(client, db, key, thread, name):
     return chat_reply(chat)
 
 
-def open_named_chat(client, db, state, key, action, name):
+def open_named_chat(client, db, state, key, action, name, reviewer=None):
     stored = db.execute("SELECT chat FROM operations WHERE id = ?", (key,)).fetchone()
     location = state / key
     if stored:
@@ -184,22 +237,35 @@ def open_named_chat(client, db, state, key, action, name):
             return reply("unknown")
         if not stored[0]:
             save_chat(db, key, chat)
-        thread = client.call("thread/read", {"threadId": chat})["thread"]
+        verified = reviewer and db.execute(
+            "SELECT 1 FROM chat_reviewers WHERE operation = ? AND reviewer = ?", (key, reviewer)).fetchone()
+        if reviewer and not verified:
+            thread = resume_chat(client, chat, reviewer)
+            save_chat(db, key, chat, reviewer)
+        else:
+            thread = client.call("thread/read", {"threadId": chat})["thread"]
         return confirm_chat_name(client, db, key, thread, name)
     if action == "find-chat":
         return reply("unknown")
     location.mkdir(mode=0o700, exist_ok=True)
     if not reserve(db, key):
         return reply("unknown")
-    thread = client.call("thread/start", {"cwd": str(location), "ephemeral": False})["thread"]
-    save_chat(db, key, thread["id"])
+    result = call_with_reviewer(client, "thread/start", {"cwd": str(location), "ephemeral": False}, reviewer)
+    thread = result["thread"]
+    try:
+        verify_thread_reviewer(result, reviewer)
+    except ApprovalReviewerError:
+        save_chat(db, key, thread["id"])
+        raise
+    save_chat(db, key, thread["id"], reviewer)
     return confirm_chat_name(client, db, key, thread, name)
 
 
-def open_chat(client, db, state, action, view, task):
+def open_chat(client, db, state, action, view, task, reviewer=None):
     operation = task["state"]["chat"]["operation_id"]
     key = hashlib.sha256(f"{view['authority_id']}\0{operation}".encode()).hexdigest()
-    return open_named_chat(client, db, state, key, action, os.environ.get("PRIFLY_EPIC_CHAT_NAME", ""))
+    name = os.environ.get("PRIFLY_EPIC_CHAT_NAME", "")
+    return open_named_chat(client, db, state, key, action, name, reviewer)
 
 
 def initialize_journal(db):
@@ -207,6 +273,27 @@ def initialize_journal(db):
     db.execute("CREATE TABLE IF NOT EXISTS named_chats (operation TEXT PRIMARY KEY)")
     db.execute("CREATE TABLE IF NOT EXISTS coordinator_requests "
                "(operation TEXT PRIMARY KEY, arguments TEXT NOT NULL, name TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS epic_reviewers "
+               "(authority TEXT NOT NULL, run TEXT NOT NULL, reviewer TEXT NOT NULL, PRIMARY KEY (authority, run))")
+    db.execute("CREATE TABLE IF NOT EXISTS chat_reviewers (operation TEXT PRIMARY KEY, reviewer TEXT NOT NULL)")
+
+
+def epic_reviewer(db, view):
+    configured = os.environ.get(REVIEWER_ENV)
+    if configured not in (None, "auto_review", "user"):
+        raise ApprovalReviewerError(f"Set {REVIEWER_ENV} to 'auto_review' or 'user', or leave it unset.")
+    scope = (view["authority_id"], view["orchestrator_run_id"])
+    query = "SELECT reviewer FROM epic_reviewers WHERE authority = ? AND run = ?"
+    stored = db.execute(query, scope).fetchone()
+    if stored is None:
+        with db:
+            db.execute("INSERT OR IGNORE INTO epic_reviewers VALUES (?, ?, ?)", (*scope, configured or ""))
+            stored = db.execute(query, scope).fetchone()
+    reviewer = stored[0]
+    if configured is not None and configured != reviewer:
+        raise ApprovalReviewerError(f"{REVIEWER_ENV} selects {configured!r}. "
+                                    f"This epic already uses {reviewer or 'Codex defaults'!r}.")
+    return reviewer or None
 
 
 def pin_coordinator_name(db, key, arguments, name):
@@ -250,18 +337,24 @@ def open_coordinator(socket_path, state, args):
 
 
 
-def send_notice(client, db, chat, key, text):
+def send_notice(client, db, chat, key, text, reviewer=None):
     key = hashlib.sha256(f"{chat}\0{key}".encode()).hexdigest()
     thread = client.call("thread/read", {"threadId": chat})["thread"]
     status = thread["status"]["type"]
     if status == "active":
         return
     if status == "notLoaded":
-        client.call("thread/resume", {"threadId": chat, "excludeTurns": True})
+        resume_chat(client, chat, reviewer)
     if not reserve(db, key):
         return
-    client.call("turn/start", {"threadId": chat, "cwd": str(Path.cwd()), "clientUserMessageId": key,
-                               "input": [{"type": "text", "text": text, "text_elements": []}]})
+    params = {"threadId": chat, "cwd": str(Path.cwd()), "clientUserMessageId": key,
+              "input": [{"type": "text", "text": text, "text_elements": []}]}
+    try:
+        call_with_reviewer(client, "turn/start", params, reviewer)
+    except ApprovalReviewerError as error:
+        if error.before_dispatch:
+            release_operation(db, key)
+        raise
 
 
 def answer_history_page(client, chat, thread, cursor=None):
@@ -310,13 +403,13 @@ def authorize_monitor_send():
         return check.recv(1) == b"\x01"
 
 
-def deliver_monitor_answer(client, db, chat, thread, key, answer):
+def deliver_monitor_answer(client, db, chat, thread, key, answer, reviewer=None):
     digest, version = answer["request_digest"], answer["expected_run_version"]
     text = f"/prifly-answer {digest} @{version} " + json.dumps(answer["value"], ensure_ascii=False)
     params = {"threadId": chat, "clientUserMessageId": key,
               "input": [{"type": "text", "text": text, "text_elements": []}]}
     if thread["status"]["type"] == "notLoaded":
-        thread = client.call("thread/resume", {"threadId": chat, "excludeTurns": True})["thread"]
+        thread = resume_chat(client, chat, reviewer)
     status = thread["status"]["type"]
     method = "turn/start"
     if status == "active":
@@ -335,29 +428,28 @@ def deliver_monitor_answer(client, db, chat, thread, key, answer):
     try:
         current = authorize_monitor_send()
     except OSError:
-        release_monitor_send(db, key)
+        release_operation(db, key)
         raise
     if not current:
-        release_monitor_send(db, key)
+        release_operation(db, key)
         return
     try:
-        client.call(method, params)
+        call_with_reviewer(client, method, params, reviewer if method == "turn/start" else None)
     except CodexNotSent:
-        release_monitor_send(db, key)
+        release_operation(db, key)
+    except ApprovalReviewerError as error:
+        if error.before_dispatch:
+            release_operation(db, key)
+        raise
     except CodexRPCError as error:
         # Rejection before turn handling is safe to retry. Other errors may
         # have happened after applying the request.
         if error.code in (-32601, -32602):
-            release_monitor_send(db, key)
+            release_operation(db, key)
         else:
             print(f"Codex epic answer: waiting to verify delivery ({error})", file=sys.stderr)
     except (OSError, RuntimeError) as error:
         print(f"Codex epic answer: waiting to verify delivery ({error})", file=sys.stderr)
-
-
-def release_monitor_send(db, key):
-    db.execute("DELETE FROM operations WHERE id=?", (key,))
-    db.commit()
 
 
 def answer_from_items(items, prefix, delivery, key):
@@ -383,7 +475,7 @@ def answer_from_items(items, prefix, delivery, key):
     return None
 
 
-def read_answer(client, db, view, task, chat, participant):
+def read_answer(client, db, view, task, chat, participant, reviewer=None):
     decision = task["pending_decision"]
     digest = task["pending_decision_digest"]
     prefix = f"/prifly-answer {digest} "
@@ -419,27 +511,23 @@ def read_answer(client, db, view, task, chat, participant):
         })
     if delivery is not None:
         if not operation:
-            deliver_monitor_answer(client, db, chat, thread, key, delivery)
+            deliver_monitor_answer(client, db, chat, thread, key, delivery, reviewer)
         return reply("waiting")
     text = (f"Pri-Fly: Run {decision['run_id']} awaits the decision {decision['decision_id']}. "
             f"Ask the project operator to send a message in this chat with the text `{prefix}<JSON value>`. "
             "Keep the current Run ID. Do not answer the decision yourself.")
-    send_notice(client, db, chat, digest, text)
+    send_notice(client, db, chat, digest, text, reviewer)
     return reply("waiting")
 
 
-def handle(client, db, state, participant, request):
+def handle(client, db, state, participant, request, reviewer=None):
     action, view = request["action"], request["epic"]
-    if request["schema_version"] != "epic-host/1" or view["host"] != "codex-app":
-        return reply("unsupported")
-    if action == "hello":
-        return reply("ready", host="codex-app")
     task = next(task for task in view["tasks"] if task["definition"]["id"] == request["task_id"])
     if action in {"open-chat", "find-chat"}:
-        return open_chat(client, db, state, action, view, task)
+        return open_chat(client, db, state, action, view, task, reviewer)
     chat = task["state"]["chat"]["id"]
     if action == "read-answer":
-        return read_answer(client, db, view, task, chat, participant)
+        return read_answer(client, db, view, task, chat, participant, reviewer)
     if action != "wake-chat":
         return reply("unsupported")
     run_id = task["state"].get("run_id")
@@ -464,7 +552,7 @@ def handle(client, db, state, participant, request):
         "Run project commands and tests only in that isolated environment. "
         "If the environment is unavailable, report the reason and pause those commands and tests."
     )
-    send_notice(client, db, chat, run_id or f"launch:{len(task['state'].get('run_history', []))}", text)
+    send_notice(client, db, chat, run_id or f"launch:{len(task['state'].get('run_history', []))}", text, reviewer)
     return reply("ready")
 
 
@@ -482,13 +570,20 @@ def main():
     if len(sys.argv) > 1:
         raise ValueError("Expected open-coordinator or an epic-host request on stdin")
     request = json.load(sys.stdin)
-    if request.get("action") == "hello":
-        print(json.dumps(handle(None, None, state, participant, request)))
+    if request["schema_version"] != "epic-host/1" or request["epic"]["host"] != "codex-app":
+        print(json.dumps(reply("unsupported")))
         return
     try:
-        with contextlib.closing(sqlite3.connect(state / "adapter.sqlite3")) as db, connect(socket_path) as client:
+        with contextlib.closing(sqlite3.connect(state / "adapter.sqlite3")) as db:
             initialize_journal(db)
-            result = handle(client, db, state, participant, request)
+            reviewer = epic_reviewer(db, request["epic"])
+            if request["action"] == "hello":
+                result = reply("ready", host="codex-app")
+            else:
+                with connect(socket_path) as client:
+                    result = handle(client, db, state, participant, request, reviewer)
+    except ApprovalReviewerError as error:
+        result = reply("unsupported", reason=str(error))
     except (OSError, RuntimeError) as error:
         if request.get("action") != "read-answer":
             raise
