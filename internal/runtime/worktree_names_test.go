@@ -321,7 +321,12 @@ func TestNamedWorktreeExternalCollisionRetriesSameClaim(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			chosen, err := e.prepareNamedWorktree(ctx, claim)
+			ownership, err := openSharedOwnership(ctx, claim.Repository)
+			if err != nil {
+				t.Fatal(err)
+			}
+			chosen, err := e.prepareNamedWorktree(ctx, claim, ownership)
+			ownership.close()
 			if err != nil || chosen.ID != claim.ID || chosen.Naming.Ordinal != 2 {
 				t.Fatalf("collision %s: %+v %v", kind, chosen, err)
 			}

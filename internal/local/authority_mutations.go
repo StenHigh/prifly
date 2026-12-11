@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 )
 
 // AuthorityMutation is an internal pure reducer. Its stable inputs must be in
@@ -58,7 +60,38 @@ func prepareAuthorityWrites(ctx context.Context, conn *sql.Conn, mutations []Aut
 	return writes, nil
 }
 
+// AuthorityReplacement uses nil Data to remove a versioned authority state.
+// Command receipts remain independent of the state they were recorded against.
+type AuthorityReplacement struct {
+	Version int64
+	Data    json.RawMessage
+}
+
+func prepareAuthorityReplacements(ctx context.Context, conn *sql.Conn, commandKey string, changes map[string]AuthorityReplacement) ([]authorityWrite, error) {
+	writes := make([]authorityWrite, 0, len(changes))
+	for _, key := range slices.Sorted(maps.Keys(changes)) {
+		change := changes[key]
+		if key == commandKey || key == StorageBudgetKey || !validAuthorityKey(key) ||
+			change.Data != nil && (len(change.Data) > MaxSnapshotBytes || !json.Valid(change.Data)) {
+			return nil, ErrIntegrity
+		}
+		state, err := loadAuthoritySnapshot(ctx, conn, key)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return nil, err
+		}
+		if state.Version != change.Version || change.Data == nil && state.Version == 0 {
+			return nil, Reject("version_conflict", "related authority state changed")
+		}
+		writes = append(writes, authorityWrite{key: key, version: state.Version + 1, data: change.Data})
+	}
+	return writes, nil
+}
+
 func (write authorityWrite) apply(ctx context.Context, conn *sql.Conn, cut int64) error {
+	if write.data == nil {
+		_, err := conn.ExecContext(ctx, "DELETE FROM authority_states WHERE state_key=?", write.key)
+		return err
+	}
 	_, err := conn.ExecContext(ctx, `INSERT INTO authority_states(state_key,version,cut,data,digest) VALUES(?,?,?,?,?)
 ON CONFLICT(state_key) DO UPDATE SET version=excluded.version,cut=excluded.cut,data=excluded.data,digest=excluded.digest`,
 		write.key, write.version, cut, []byte(write.data), digestBytes(write.data))

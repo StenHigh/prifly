@@ -162,8 +162,10 @@ type AuthorityChange struct {
 	// Versions and held slots are rechecked in the same write transaction.
 	PruneRuns       map[string]int64
 	RetirePrestable bool
-	Data            json.RawMessage
-	Result          json.RawMessage
+	// Replacements share the command's commit and are guarded by each state version.
+	Replacements map[string]AuthorityReplacement
+	Data         json.RawMessage
+	Result       json.RawMessage
 	// SetCapacity changes how many attempts this authority admits at once, in
 	// the same transaction that records the decision, so the recorded decision
 	// and the capacity it describes can never disagree.
@@ -1672,6 +1674,19 @@ func (s *Store) ApplyAuthority(ctx context.Context, cmd AuthorityCommand, transf
 		if err != nil && !errors.As(err, &rejection) {
 			return out, err
 		}
+	}
+	if rejection == nil && len(change.Replacements) > 0 {
+		for _, write := range authorityWrites {
+			if _, exists := change.Replacements[write.key]; exists {
+				return out, ErrIntegrity
+			}
+		}
+		var replacements []authorityWrite
+		replacements, err = prepareAuthorityReplacements(ctx, conn, cmd.Key, change.Replacements)
+		if err != nil && !errors.As(err, &rejection) {
+			return out, err
+		}
+		authorityWrites = append(authorityWrites, replacements...)
 	}
 	budgetChange := rejection == nil && change.SetStorageBudget != nil
 	if budgetChange {

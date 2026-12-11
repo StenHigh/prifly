@@ -26,6 +26,7 @@ import (
 var EventTypes = []string{"run.created", "run.recovery_created", "stage.activated", "attempt.admitted", "attempt.dispatching", "attempt.started", "attempt.result_candidate", "attempt.cost_reported", "attempt.session_taken", "attempt.observed", "attempt.settled", "attempt.resolved", "check.resolved", "run.finished", "run.restricted", "stop.released", "run.resumed", "run.reopened", "run.recovered", "step.publication", "artifact.attached", "artifact.publication_prepared", "artifact.publication_checked", "artifact.publication_checks_failed", "action.intent_proposed", "action.admitted", "state.changed", "diagnostic.recorded", "stage.failed", "stage.error_handled", "stage.choice_decided", "invocation.created", "invocation.finished", "stage.call_returned", "stage.owner_finished", "stage.repeat_entered", "stage.repeat_decided", "stage.parallel_entered", "stage.join_decided", "stage.map_entered", "stage.map_empty", "stage.wait_entered", "stage.wait_resolved", "wait.event_received", "wait.reserved", "guard.observed", "guard.processed", "run.context_pinned", "check.admitted", "check.dispatching", "check.started", "check.observed", "check.settled", "check.recovered", "acceptance.prepared", "acceptance.passed", "acceptance.failed", "attempt.accepted", "decision.requested", "decision.defaulted", "decision.answered"}
 
 type Engine struct {
+	epicCleanupMu   *sync.Mutex
 	maintenanceLock *os.File
 	maintenance     bool
 	// AfterRunCreated runs after a successful creation transaction, before any Drive.
@@ -826,7 +827,7 @@ func openEngineVerified(root string, readOnly, maintenance bool, verification *l
 		store.Close()
 		return nil, err
 	}
-	engine := &Engine{maintenanceLock: lock, maintenance: maintenance, Root: root, Config: config, Installation: installation, Store: store, Blobs: blobs, ReadOnly: readOnly, clock: newClock(), owner: fmt.Sprintf("local:uid:%d", os.Geteuid())}
+	engine := &Engine{epicCleanupMu: &sync.Mutex{}, maintenanceLock: lock, maintenance: maintenance, Root: root, Config: config, Installation: installation, Store: store, Blobs: blobs, ReadOnly: readOnly, clock: newClock(), owner: fmt.Sprintf("local:uid:%d", os.Geteuid())}
 	if err := engine.loadPackages(); err != nil {
 		_ = engine.Close()
 		return nil, err

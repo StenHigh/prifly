@@ -881,3 +881,52 @@ require('node:test').test('closed notifications open only their exact Full route
  assert.equal(mrApprovalHTML({...draft,url:'javascript:alert(1)'},false),'');
  assert.equal(mrApprovalHTML(null,false),'');
 }
+
+async function testEpicReportSurvivesReload(){
+ const beginning=monitorJSSource.indexOf("let epicCleanupSource='';");
+ const end=monitorJSSource.indexOf("$('more-events').onclick",beginning);
+ assert.ok(beginning>=0 && end>beginning);
+ const elements=new Map();
+ const requests=[];
+ const report={
+  id:'epic-cleanup:one',orchestrator:'run:coordinator',status:'running',
+  runs:['run:coordinator','run:task'],deleted_runs:[],
+  worktrees:[
+   {path:'/tmp/first',branch:'first',status:'removed'},
+   {path:'/tmp/second',branch:'second',status:'pending'},
+  ],
+ };
+ const browser=vm.createContext({
+  $,esc,maintenanceBusy:false,source:'different-source',selected:'',
+  AbortSignal,get:async()=>({token:'maintenance-token'}),endpoint:path=>path,
+  fetch:async(path,options)=>{
+   assert.equal(path,'/api/maintenance');
+   assert.equal(options.headers['X-PriFly-Maintenance'],'maintenance-token');
+   const request=JSON.parse(options.body);
+   requests.push(request);
+   const result=request.action==='epic-resume'?{...report,status:'completed',deleted_runs:report.runs}:report;
+   return {ok:true,json:async()=>result};
+  },
+  localStorage:{getItem:()=>JSON.stringify({source:'chosen-source',operation:report.id}),setItem(){}},
+  schedule(){},refreshStorage(){},
+ });
+ function $(id){
+  if(!elements.has(id))elements.set(id,{hidden:true,textContent:'',innerHTML:'',addEventListener(){}});
+  return elements.get(id);
+ }
+ vm.runInContext(monitorJSSource.slice(beginning,end)+'\nrestoreEpicCleanup();',browser);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal($('epic-maintenance').hidden,false);
+ assert.match($('epic-maintenance-content').innerHTML,/first.*Удалена/);
+ assert.match($('epic-maintenance-content').innerHTML,/second.*Ожидает удаления/);
+ await vm.runInContext("actOnEpicCleanup({dataset:{epicResume:'epic-cleanup:one'},hasAttribute:()=>false})",browser);
+ assert.deepEqual(requests,[
+  {source:'chosen-source',action:'epic-status',operation:report.id},
+  {source:'chosen-source',action:'epic-resume',operation:report.id,digest:''},
+ ]);
+ assert.match($('epic-maintenance-content').innerHTML,/Удаление завершено/);
+}
+testEpicReportSurvivesReload().then(()=>console.log('monitor epic cleanup: reload, partial report and exact resume passed')).catch(error=>{
+ console.error(error);
+ process.exitCode=1;
+});

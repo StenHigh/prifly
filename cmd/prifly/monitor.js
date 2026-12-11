@@ -1874,7 +1874,7 @@ const sizeText = n => {if(n==null)return 'Недоступно';const units=['Б
 async function refreshStorage(){
  if(storageBusy)return;storageBusy=true;
  try {const data=await get('/api/storage');$('storage-title').textContent=data.measured?'Учтено в найденных хранилищах: '+sizeText(data.bytes)+(data.sources.some(s=>s.errors.length)?' · подсчёт неполный':''):'Размер хранилищ: измерение…';
- preserve($('storage-details'),`<p class="muted">Выделенное место по данным файловой системы. Общие файлы учтены один раз. Клоны и снимки APFS могут использовать одни блоки, поэтому размер приблизительный. Внешние рабочие репозитории не включены. ${data.scanning?'Измерение продолжается.':''} ${data.measured?'Измерено '+esc(date(data.measured)):''}</p>${(data.sources||[]).map(s=>`<div class="storage-source"><b>${esc(s.root)}</b><p>${s.errors.length?'Учтено (неполно)':'Занято'}: ${sizeText(s.measured?s.bytes:null)} · артефакты: ${sizeText(s.measured?s.artifacts:null)} · доступно на диске: ${sizeText(s.available)}</p>${s.errors.length?'':`<button type="button" data-clean-source="${esc(s.id)}">Очистить завершённые Run…</button>`}${s.errors.map(e=>`<p class="error">${esc(e)}</p>`).join('')}</div>`).join('')}`);
+ preserve($('storage-details'),`<p class="muted">Выделенное место по данным файловой системы. Общие файлы учтены один раз. Клоны и снимки APFS могут использовать одни блоки, поэтому размер приблизительный. Внешние рабочие репозитории не включены. ${data.scanning?'Измерение продолжается.':''} ${data.measured?'Измерено '+esc(date(data.measured)):''}</p>${(data.sources||[]).map(s=>`<div class="storage-source"><b>${esc(s.root)}</b><p>${s.errors.length?'Учтено (неполно)':'Занято'}: ${sizeText(s.measured?s.bytes:null)} · артефакты: ${sizeText(s.measured?s.artifacts:null)} · доступно на диске: ${sizeText(s.available)}</p>${s.errors.length?'':`<button type="button" data-clean-source="${esc(s.id)}">Очистить завершённые Run…</button> <button type="button" data-epic-source="${esc(s.id)}">Удалить эпик…</button>`}${s.errors.map(e=>`<p class="error">${esc(e)}</p>`).join('')}</div>`).join('')}`);
  }catch(err){$('storage-title').textContent='Размер хранилищ недоступен: '+err.message;}finally{storageBusy=false;}
 }
 function renderList(data) {
@@ -3100,7 +3100,113 @@ async function cleanStorage(targetSource,run='') {
  }catch(err){status.textContent='Очистка не завершена: '+err.message;}finally{maintenanceBusy=false;if(state)renderDetail();}
 }
 $('delete-run').onclick=()=>cleanStorage(source,selected);
-$('storage-details').addEventListener('click',event=>{const target=event.target.closest('[data-clean-source]');if(target)cleanStorage(target.dataset.cleanSource);});
+$('storage-details').addEventListener('click',event=>{
+ const target=event.target.closest('[data-clean-source]');
+ if(target)cleanStorage(target.dataset.cleanSource);
+ const epics=event.target.closest('[data-epic-source]');
+ if(epics)showEpicCleanup(epics.dataset.epicSource);
+});
+let epicCleanupSource='';
+const epicCleanupStorageKey='prifly-full-epic-cleanup';
+const epicCleanupStates={ready:'Готова к удалению',blocked:'Заблокирована',absent:'Уже отсутствует',pending:'Ожидает удаления',intent:'Исход Git требует проверки',removed:'Удалена'};
+async function epicMaintenance(action,fields={}){
+ const {token}=await get('/api/maintenance-token');
+ const response=await fetch(endpoint('/api/maintenance'),{
+  method:'POST',headers:{'Content-Type':'application/json','X-PriFly-Maintenance':token},
+  body:JSON.stringify({source:epicCleanupSource,action,...fields}),signal:AbortSignal.timeout(120000),
+ });
+ const body=await response.json();
+ if(!response.ok)throw new Error(body.message||body.detail||'Запрос отклонён');
+ return body;
+}
+function epicWorktreeRows(worktrees){
+ return worktrees.map(tree=>`<li><code>${esc(tree.path)}</code> · ${esc(tree.branch)} · ${esc(epicCleanupStates[tree.status]||tree.status)}${tree.reason?` · ${esc(tree.reason)}`:''}</li>`).join('');
+}
+function epicCleanupRemember(operation){
+ try{localStorage.setItem(epicCleanupStorageKey,JSON.stringify({source:epicCleanupSource,operation}));}catch{}
+}
+async function showEpicCleanup(target,operation=''){
+ if(maintenanceBusy)return;
+ maintenanceBusy=true;
+ epicCleanupSource=target;
+ $('epic-maintenance').hidden=false;
+ const results=$('epic-maintenance-content');
+ results.textContent='Чтение состояния эпиков…';
+ try{
+  if(operation){
+   renderEpicCleanupOperation(await epicMaintenance('epic-status',{operation}));
+  }else{
+   const {epics,operations}=await epicMaintenance('epic-list');
+   results.innerHTML=operations.map(op=>`<p><button type="button" data-epic-status="${esc(op.id)}">Отчёт по ${esc(op.orchestrator)}</button></p>`).join('')+
+    epics.map(run=>`<p><button type="button" data-epic-preview="${esc(run)}">Удалить эпик ${esc(run)}…</button></p>`).join('');
+   if(!results.innerHTML)results.textContent='В этом хранилище нет завершённых эпиков.';
+  }
+ }catch(err){results.textContent=err.message;}finally{maintenanceBusy=false;}
+}
+function renderEpicCleanupOperation(operation){
+ const complete=operation.status==='completed';
+ const deleted=new Set(operation.deleted_runs);
+ $('epic-maintenance-content').innerHTML=`<p>Эпик <code>${esc(operation.orchestrator)}</code></p>
+ <p role="status">${complete?'Удаление завершено.':esc(operation.message||'Удаление можно продолжить.')}</p>
+ <ul>${operation.runs.map(id=>`<li>${esc(id)} · ${deleted.has(id)?'Удалён':'Ожидает удаления'}</li>`).join('')}</ul>
+ <ul>${epicWorktreeRows(operation.worktrees)}</ul>
+ ${complete?'':`<button type="button" data-epic-resume="${esc(operation.id)}"${operation.reconfirm?' data-epic-reconfirm=""':''}>${operation.reconfirm?'Проверить остаток…':'Продолжить удаление'}</button>`}
+ <button type="button" data-epic-show-list>Все завершённые эпики</button>`;
+ if(complete){
+  if(source===epicCleanupSource && deleted.has(selected))goTo('#');
+  schedule();refreshStorage();
+ }
+}
+async function confirmEpicPreview(plan){
+ const dialog=$('epic-cleanup-dialog');
+ $('epic-cleanup-preview').innerHTML=`<p>Хранилище <code>${esc(plan.authority)}</code></p><p>Run</p>
+ <ul>${plan.runs.map(id=>`<li>${esc(id)}</li>`).join('')}</ul>
+ <p>Рабочие копии</p><ul>${epicWorktreeRows(plan.worktrees)}</ul>
+ ${plan.blocked.length?`<p>Блокировки</p><ul>${plan.blocked.map(reason=>`<li>${esc(reason)}</li>`).join('')}</ul>`:''}`;
+ $('epic-cleanup-confirm').disabled=plan.blocked.length>0;
+ dialog.returnValue='';
+ const confirmation=new Promise(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue==='delete'),{once:true}));
+ dialog.showModal();
+ return await confirmation && plan.blocked.length===0;
+}
+async function actOnEpicCleanup(target){
+ if(maintenanceBusy)return;
+ maintenanceBusy=true;
+ try{
+  const run=target.dataset.epicPreview;
+  const operation=target.dataset.epicResume;
+  if(run){
+   const plan=await epicMaintenance('epic-preview',{run});
+   if(await confirmEpicPreview(plan)){
+    epicCleanupRemember(plan.operation);
+    renderEpicCleanupOperation(await epicMaintenance('epic-delete',{run,digest:plan.digest}));
+   }
+  }else if(operation){
+   let digest='';
+   if(target.hasAttribute('data-epic-reconfirm')){
+    const plan=await epicMaintenance('epic-remainder',{operation});
+    if(!await confirmEpicPreview(plan))return;
+    digest=plan.digest;
+   }
+   epicCleanupRemember(operation);
+   renderEpicCleanupOperation(await epicMaintenance('epic-resume',{operation,digest}));
+  }
+ }catch(err){$('maintenance-status').textContent=err.message;}finally{maintenanceBusy=false;}
+}
+$('epic-maintenance-close').onclick=()=>{$('epic-maintenance').hidden=true;};
+$('epic-maintenance-content').addEventListener('click',event=>{
+ const target=event.target.closest('button');
+ if(!target)return;
+ if(target.hasAttribute('data-epic-show-list'))showEpicCleanup(epicCleanupSource);
+ else if(target.dataset.epicStatus)showEpicCleanup(epicCleanupSource,target.dataset.epicStatus);
+ else actOnEpicCleanup(target);
+});
+function restoreEpicCleanup(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(epicCleanupStorageKey));
+  if(saved?.source && saved?.operation)showEpicCleanup(saved.source,saved.operation);
+ }catch{}
+}
 $('more-events').onclick=()=>{eventPending=true;schedule();};
 restorePins();
 history.scrollRestoration='manual';
@@ -3129,6 +3235,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 if(document.hidden)visibleReads.abort();
 useRoute();
+restoreEpicCleanup();
 setInterval(schedule,1500);
 function readVisibleStorage(){
  if(!document.hidden && personalView.enabled('storage') && !observing && !selected && $('storage').closest('.list-metadata').open)refreshStorage();
