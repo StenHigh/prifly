@@ -1,20 +1,34 @@
 # AI Factory classic workflow
 
+## Версия для Pri-Fly Core
+
+Проект поддерживает эту копию на основе
+[aif-classic v1.62.0](https://github.com/StenHigh/prifly-aif-workflows/tree/818d0bab98e0b762ebfd0cfb7e11206fa6bf66c8/aif-classic).
+Она требует `aif:package/composition-contracts@2.0.0` из того же тега.
+
+Шаги `implement`, `fix` и `commit` используют `git_diff_artifacts`. При
+вердикте `pass` Pri-Fly сохраняет общий diff по коммитам из `implementation`.
+Шаги `fix` и `commit` также сохраняют diff самого шага, если он добавил коммит.
+Хост заполняет только выданные выходные слоты. Если снимок не удалось
+получить, повторите отправку отчёта после устранения причины отказа.
+
 Ревью и улучшение плана завершают Run штатным `rejected`, если исполнитель
 возвращает `no_work` без результата. Сохраняйте рабочую копию и готовьте
 `project continue --prepare` для повторения нужной стадии. Новые запуски
 используют общий gate `1.3.0`: owner-only требует `blocking: true`.
-[Проверки после ревью](../docs/changes/workflow-audit-fixes.md)
+[Проверки после ревью](https://github.com/StenHigh/prifly-aif-workflows/blob/818d0bab98e0b762ebfd0cfb7e11206fa6bf66c8/docs/changes/workflow-audit-fixes.md)
 
-## Git diff в принятых шагах
+## Одно ревью исправленного коммита
 
-Classic 3.5.0 сохраняет Git diff в новых Run. При принятии `pass` у `implement`, `fix` и `commit` Pri-Fly заполняет выход `diff` от `base_commit` до `head_commit` принятого `implementation`.
-Для `fix` и `commit` Pri-Fly также заполняет `step_diff`, если входной `head_commit` отличается от выходного и от `base_commit`.
-Оба сравнения доступны в выходах шага после освобождения рабочей копии. Исполнитель передаёт `implementation` с полными Git-хешами. Исторические Run используют свои закреплённые определения.
+Classic 3.8.1 использует `owner_attempt` из Pri-Fly 0.13.103. Приёмка прошла на стабильном Pri-Fly 0.13.105.
+Full показывает SHA принятого исправления и идентификатор отчёта. Хост может показать сводку и сравнение замечаний до ответа.
+Одно согласие запускает одно ревью в исходном Run. Повторная доставка этого ответа сохраняет первое решение.
+При повторных замечаниях шаг `fix` создаёт новое исправление. Следующий вопрос и ревью получают его SHA. Чистый отчёт передаёт проверенный SHA в `commit`. Остановка сохраняет последний отчёт и завершает Run с `partial`.
+[Настройка, ответ и отдельный экспорт review-commit](https://github.com/StenHigh/prifly-aif-workflows/blob/818d0bab98e0b762ebfd0cfb7e11206fa6bf66c8/examples/review-limit/README.md).
 
 ## Epic pilot
 
-The optional `epic-classic` launch uses Pri-Fly 0.13.98 and Codex App.
+The current `epic-classic` launch uses Codex App and the same Core build as Classic.
 It asks the operator after every exhausted series of three review rounds.
 Each approval allows one more series in the original Run, up to eight series.
 The ordinary `aif-classic` launch keeps its project review settings.
@@ -22,7 +36,7 @@ The ordinary `aif-classic` launch keeps its project review settings.
 
 ## Project task limit
 
-Use **Pri-Fly 0.13.98** and Project profile `/3`, `/4` or `/5`.
+Use a Core build with `owner_attempt` and Project profile `/3`, `/4` or `/5`.
 The package declares `task_description_limit` in `compile-parameters.yaml`.
 The default is **12000 Unicode characters**. The allowed range is
 `1..9007199254740991`, Core's safe JSON integer range. Other input/document
@@ -46,7 +60,7 @@ Task now uses the package-owned `aif:schema/task@1.2.0` source.
 Project-owned consumers must use `{{schema_task}}` for the exact compiled type.
 The former external `{{contract_schema_task}}` alias is removed from these packages.
 Cross-owner consumers of the frozen task1.1.0 type require an explicit compatible design.
-Classic 3.5.0 uses [shared schemas 2.0.0](../contracts/README.md) from the same checkout.
+Classic 3.6.0 uses [shared schemas 2.0.0](https://github.com/StenHigh/prifly-aif-workflows/blob/818d0bab98e0b762ebfd0cfb7e11206fa6bf66c8/contracts/README.md) from the same checkout.
 
 [Complete setup, prepare/start, continue and opt-in example](https://github.com/StenHigh/prifly-aif-workflows/tree/v1.60.0/examples/task-description-limit).
 The 2.0.0 section below records the previous release.
@@ -114,7 +128,7 @@ Continue сохраняет принятые warmup/plan/improve/implement и р
 Новая проверка читает дерево как есть; новый Run начинает счёт раундов заново.
 Предыдущий gate остаётся в истории и не становится результатом последней проверки.
 `partial` по-прежнему требует пригодный gate; `blocked` с отчётом сохраняет этот маршрут.
-Готовые команды и ограничения прежних Runs: [пример](../examples/classic/README.md).
+Готовые команды и ограничения прежних Runs: [пример](https://github.com/StenHigh/prifly-aif-workflows/blob/818d0bab98e0b762ebfd0cfb7e11206fa6bf66c8/examples/classic/README.md).
 
 
 `aif-classic` следует обычному порядку AI Factory: `warmup → plan → improve →
@@ -192,6 +206,6 @@ launcher передаёт `--host codex-cli`, `codex-app` или `claude-code`; 
 
 Корень и verify-loop используют блочный YAML. Verify bridge подключает Markdown через `context.source`.
 Значения графа и decoded bytes инструкции сохранены; author versions повышены.
-Готовые task и полные команды: [самостоятельный classic/profiled](../examples/classic/README.md).
-[Release guide](../docs/releases/v1.54.0.md) описывает обновление с сохранением `extend.yaml`.
+Готовые task и полные команды: [самостоятельный classic/profiled](https://github.com/StenHigh/prifly-aif-workflows/blob/818d0bab98e0b762ebfd0cfb7e11206fa6bf66c8/examples/classic/README.md).
+[Release guide](https://github.com/StenHigh/prifly-aif-workflows/blob/818d0bab98e0b762ebfd0cfb7e11206fa6bf66c8/docs/releases/v1.54.0.md) описывает обновление с сохранением `extend.yaml`.
 Прежний отказ `verify fail/no_work` отслеживается отдельно в [issue #7](https://github.com/StenHigh/prifly-aif-workflows/issues/7).

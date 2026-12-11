@@ -1,0 +1,19 @@
+authoring: prifly-step/2
+id: aif:step/review-commit
+version: 1.1.0
+title: Review the recorded commit once
+kind: worker
+inputs:
+  implementation: {schema_ref: "{{contract_schema_implementation}}"}
+  previous_gate: {schema_ref: "{{contract_schema_gate-result}}"}
+  candidate: {schema_ref: "{{schema_review-commit-candidate}}", required: false}
+outputs:
+  gate: {schema_ref: "{{contract_schema_gate-result}}", required_for: [pass, needs_revision, blocked]}
+  reviewed: {schema_ref: "{{contract_schema_implementation}}", required_for: [pass, needs_revision, blocked]}
+executor: {adapter_ref: "{{assisted_adapter}}", operation: session}
+instructions_ref: "{{context_review-commit}}"
+context_refs: ["{{context_aif-review}}"]
+repository_workspace: read_only
+effects: {class: none, retry_class: pure}
+session_limits: {active_timeout_ms: null}
+result_schema_ref: "{{step_result_schema_v2}}"

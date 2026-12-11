@@ -1,0 +1,66 @@
+authoring: prifly-workflow/1
+schema_version: "6"
+id: aif:workflow/owner-review
+version: 2.0.0
+title: Review the authorized repair and return the next accepted result
+policy_ref: "{{local_policy}}"
+inputs:
+  handoff: {schema_ref: "{{contract_schema_warmup-handoff}}"}
+  implementation: {schema_ref: "{{contract_schema_implementation}}"}
+  previous_gate: {schema_ref: "{{contract_schema_gate-result}}"}
+outputs:
+  implementation: {schema_ref: "{{contract_schema_implementation}}", required_for: [partial, succeeded]}
+  gate: {schema_ref: "{{contract_schema_gate-result}}", required_for: [partial, no_work]}
+limits: {max_step_instances: 4, max_control_transitions: 36, max_parallelism: 1, max_child_depth: 2}
+entry: review
+stages:
+  review:
+    kind: call
+    workflow_ref: "{{workflow_review-pinned}}"
+    input_bindings: {implementation: $inputs.implementation, previous_gate: $inputs.previous_gate}
+    on: {succeeded: clean, partial: repairable, rejected: unavailable}
+  clean:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {implementation: $stages.review.implementation}
+  repairable:
+    kind: choice
+    selection: exclusive
+    branches:
+      - id: fixable
+        predicate:
+          op: all
+          args:
+            - {op: eq, left: $stages.review.gate#/status, right: failed}
+            - {op: eq, left: $stages.review.gate#/blocking, right: true}
+            - {op: eq, left: $stages.review.gate#/blocking_owner_only, right: false}
+        next: fix
+    default: unresolved
+    on_unknown: unresolved
+  fix:
+    kind: step
+    step_ref: "{{step_fix}}"
+    input_bindings: {gate: $stages.review.gate, implementation: $stages.review.implementation, handoff: $inputs.handoff}
+    on: {pass: repaired, needs_revision: unresolved, fail: unresolved, no_work: unresolved}
+    impossible_verdicts: [blocked]
+  repaired:
+    kind: choice
+    selection: exclusive
+    branches:
+      - id: changed
+        predicate: {op: ne, left: $stages.fix.implementation#/head_commit, right: $inputs.implementation#/head_commit}
+        next: fixed
+    default: unresolved
+    on_unknown: unresolved
+  fixed:
+    kind: finish
+    outcome: partial
+    output_bindings: {gate: $stages.review.gate, implementation: $stages.fix.implementation}
+  unresolved:
+    kind: finish
+    outcome: no_work
+    output_bindings: {gate: $stages.review.gate}
+  unavailable:
+    kind: finish
+    outcome: no_work
+    output_bindings: {gate: $inputs.previous_gate}

@@ -1,0 +1,16 @@
+id: aif:context/review-limit-choice
+version: 1.0.0
+media_type: text/markdown; charset=utf-8
+text: |
+  Show the complete question input in the task chat. Full exposes this same
+  input on the waiting attempt. Take the attempt. If the launch sheet seals
+  a runtime answer for review_repaired_commit, return no_work. Only the owner
+  reading this report can spend this permission.
+  Request review_repaired_commit for this attempt and envelope with the current
+  Run version and --yield-execution. Leave the Run waiting until Core delivers
+  the answer. On restart, read run decisions for this attempt. Wait on an
+  existing request. If it already has an answer, use the renewed delivery.
+  After an answer, take the renewed delivery. Record the owner's answer in
+  answered_questions and submit pass for either choice. For false use the
+  exact summary "Остановил владелец". For true name the approved SHA. The graph reads the
+  decision ledger. Issue one request per attempt.

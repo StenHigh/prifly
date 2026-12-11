@@ -16,6 +16,7 @@ answers:
     plan_tests: true
     plan_docs: false # docs/ is forbidden by release-documentation-layout; no /aif-docs checkpoint
     plan_logging: minimal # the CLI has no logging: one final document on stdout
+    plan_constraints: "" # Use the package recommendation; project rules are read during warmup.
     gate_warnings: ignore
     gate_checks: |
       make check-fast GO="$(go env GOROOT)/bin/go"

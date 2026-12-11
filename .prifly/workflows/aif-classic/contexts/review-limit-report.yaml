@@ -1,0 +1,27 @@
+id: aif:context/review-limit-report
+version: 1.1.0
+media_type: text/markdown; charset=utf-8
+text: |
+  Use the host's read-only Pri-Fly commands in the authority that owns this
+  Run: run status RUN and artifact export --ref FILE --output FILE. A host
+  with the review_limit.py reader installed can use its --text output.
+  Check the launch decision sheet. If review_repaired_commit has a sealed
+  answer from actor or project_default, return no_work.
+
+  Find the root review call's ordinary round repeat and its on_limit record.
+  Follow the last body invocation to the accepted review and fix attempts.
+  Confirm the fix consumed that review's gate and produced the implementation
+  input. Require a changed head_commit that earlier ordinary rounds did not
+  review. Read the fix summary, the reviewed SHA, and the bound round limit.
+  For a follow-up, trace the preceding owner-review iteration's accepted exact
+  review and fix. Match the review gate to previous_gate and the fix input.
+  Match the accepted fix output to this question's implementation. Show the
+  newly repaired SHA, the preceding reviewed SHA, and the latest fix summary.
+
+  Include round/limit, repaired SHA, fix summary, reviewed SHA, review status
+  and all findings in the question. Compare finding texts with all earlier
+  reports of this batch. List repeated and new texts. For the first round or
+  incomplete comparison history say «Сравнение недоступно» and give the reason.
+  For a missing or mismatched repair or latest gate return no_work.
+  Submit the question as a JSON string. In the result summary include the SHA
+  and latest findings. Leave requesting the owner decision to the next step.
