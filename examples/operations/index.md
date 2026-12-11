@@ -14,6 +14,7 @@
 | Получить задание, выполнить шаг, записать outputs, отправить отчёт | [Исполнение](hosting.md) |
 | Ответить на preflight/runtime question, yield, отчёт о вопросах | [Решения](decisions.md) |
 | Continue/resume/reopen/recover; cancelled writer; неизвестные эффекты | [Восстановление](recovery.md) |
+| Полный сброс истории и локальных данных всех Authority | [Сброс установки](operations.md#полный-сброс-локальной-установки) |
 | Worktree/checkout, claims, дерево входа/выхода, permitted effects | [Рабочее дерево](workspace.md) |
 | Написать или изменить YAML, extension, composition, программу | [Авторинг](authoring.md) |
 | ArtifactRef, schema, task/source import, package trust | [Данные и пакеты](artifacts.md) |

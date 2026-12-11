@@ -138,7 +138,12 @@ func pruneMonitorRegistry(sources string) (int, error) {
 }
 
 func registerMonitorRoot(root string) error {
-	root, err := filepath.EvalSymlinks(root)
+	registration, err := lockAuthorityRegistration()
+	if err != nil {
+		return err
+	}
+	defer registration.Close()
+	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
 		return err
 	}

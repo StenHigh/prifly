@@ -54,6 +54,7 @@
 | `project_compile_parameters` | Core `0.13.90+`, Project `/3`–`/5`, `prifly-compile-parameters/1`, `prifly-compile-values/1`; существующие Call и StepDefinition contracts | [Руководство](authoring/compile-parameters-guide.md), [объявление](authoring/compile-parameters-authoring-reference.yaml), [значение проекта](authoring/compile-values-authoring-reference.yaml), [полный пример](compile-parameters/README.md) |
 | `project_strict_child_outcome_routes` | Core со строгим флагом, WorkflowRevision v1 для Call и v3 для Repeat | [Проверка маршрутов](operations/authoring.md#проверка-маршрутов-исходов), [поля YAML](authoring/workflow-authoring-reference.yaml) |
 | `run_storage_generation` | Поколение 1, `storage runs preview` и подтверждённый `retire` для обоих профилей | [Поколение хранения Run](authoring/storage-recovery-guide.md#run-storage-generation) |
+| `local_installation_reset` | CLI `reset --full-force` и `local-installation-reset/1`. Сценарий не объявляет сброс | [Восстановление storage](authoring/storage-recovery-guide.md#полный-сброс-установки) |
 | `storage_budget_management` | CLI `storage budget show`, reviewed `set`, storage 10; YAML quota field отсутствует | [Восстановление storage](authoring/storage-recovery-guide.md) |
 | `on_error` | `on_error` у стадии | workflow |
 | `json_projection` | `pointer` и `projected_schema_ref` в binding | workflow |

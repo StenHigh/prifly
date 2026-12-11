@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -616,32 +617,125 @@ func initProfileWithStoreOptions(root, profile string, projectContext bool, opti
 	if err != nil {
 		return err
 	}
-	for _, path := range []string{"prifly.json", "definitions.json", ".prifly/installation.json", ".prifly/state/state.sqlite3"} {
-		if _, err := os.Lstat(filepath.Join(root, path)); err == nil {
-			return fault("initialization_conflict", "existing configuration or partial installation was not overwritten")
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
 	defs, _, err := Builtins()
 	if err != nil {
 		return err
 	}
-	for _, p := range []string{"steps", "workflows", "schemas", "packages", ".prifly", ".prifly/state", ".prifly/artifacts", ".prifly/artifact-refs", ".prifly/work", ".prifly/inventory", PackageRoot} {
+	config, retained, err := initConfiguration(root, initialProjectConfig(newID("project"), profile, projectContext, defs))
+	if err != nil {
+		return err
+	}
+	dirs := append([]string{"steps", "workflows", "schemas", "packages", ".prifly", PackageRoot}, authorityDataRoots(config.Configuration)...)
+	for _, p := range dirs {
 		path := filepath.Join(root, p)
-		if st, err := os.Lstat(path); err == nil && (!st.IsDir() || st.Mode()&os.ModeSymlink != 0) {
+		if st, err := os.Lstat(path); err == nil && !st.IsDir() {
 			return local.ErrUnsafePath
 		}
 		if err := os.MkdirAll(path, 0700); err != nil {
 			return err
 		}
 	}
-	store, err := local.OpenStore(filepath.Join(root, ".prifly/state"), options)
+	store, err := local.OpenStore(filepath.Join(root, config.Configuration.StateRoot), options)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
-	config := ProjectConfig{"1", newID("project"), []flow.Ref{}, builtinRef(defs, "core:policy/local"), map[string]flow.Ref{"local_process": builtinRef(defs, "core:adapter/local-process")}, builtinRef(defs, "core:schema/local-configuration"), Configuration{SchemaVersion: "1", SemanticsProfile: profile, TrustProfile: "core-local/cooperative", StateRoot: ".prifly/state", ArtifactRoot: ".prifly/artifacts", WorkspaceRoot: ".prifly/work", RegistryFile: "definitions.json", Executors: map[string]ExecutorConfig{}}, map[string]string{}}
+	var cursorKey [32]byte
+	if _, err := rand.Read(cursorKey[:]); err != nil {
+		return err
+	}
+	installation := Installation{"1", store.Info().AuthorityID, root, os.Geteuid(), time.Now().UTC().Format(time.RFC3339Nano), hex.EncodeToString(cursorKey[:])}
+	// New configuration is published last. Existing author files remain
+	// byte-for-byte intact, and a missing generated companion is restored.
+	type initFile struct {
+		path  string
+		value any
+	}
+	files := []initFile{}
+	if !retained.registry {
+		files = append(files, initFile{"definitions.json", RegistryFile{SchemaVersion: "1", Entries: []Definition{}}})
+	}
+	files = append(files, initFile{resetInstallationFile, installation})
+	if !retained.configuration {
+		files = append(files, initFile{"prifly.json", config})
+	}
+	for _, file := range files {
+		b, err := json.MarshalIndent(file.value, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := writeExclusive(filepath.Join(root, file.path), append(b, '\n')); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type retainedInitSettings struct {
+	configuration bool
+	registry      bool
+}
+
+// Reuse author-owned settings only when runtime data is absent or empty.
+// A database or installation marker still identifies a partial installation.
+func initConfiguration(root string, generated ProjectConfig) (ProjectConfig, retainedInitSettings, error) {
+	empty := retainedInitSettings{}
+	conflict := func() (ProjectConfig, retainedInitSettings, error) {
+		return ProjectConfig{}, empty, fault("initialization_conflict", "existing configuration or partial installation was not overwritten")
+	}
+	for _, marker := range []string{resetInstallationFile, ".prifly/state/state.sqlite3"} {
+		if _, err := os.Lstat(filepath.Join(root, marker)); err == nil {
+			return conflict()
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return ProjectConfig{}, empty, err
+		}
+	}
+	config := generated
+	retained := retainedInitSettings{}
+	_, err := os.Lstat(filepath.Join(root, "prifly.json"))
+	if err == nil {
+		config, err = readProjectConfiguration(root)
+		if err != nil || config.Configuration.SemanticsProfile != generated.Configuration.SemanticsProfile ||
+			config.Configuration.SchemaVersion != generated.Configuration.SchemaVersion ||
+			!slices.Equal(authorityDataRoots(config.Configuration), authorityDataRoots(generated.Configuration)) {
+			return conflict()
+		}
+		retained.configuration = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ProjectConfig{}, empty, err
+	}
+	_, err = os.Lstat(filepath.Join(root, config.Configuration.RegistryFile))
+	if err == nil {
+		configured := &Engine{Root: root, Config: config}
+		if _, err := configured.localRegistry(); err != nil {
+			return conflict()
+		}
+		retained.registry = true
+	} else if !errors.Is(err, os.ErrNotExist) || config.Configuration.RegistryFile != generated.Configuration.RegistryFile {
+		return conflict()
+	}
+	if !retained.configuration && !retained.registry {
+		return config, retained, nil
+	}
+	for _, relative := range append(authorityDataRoots(config.Configuration), PackageRoot) {
+		dir := filepath.Join(root, relative)
+		canonical, err := filepath.EvalSymlinks(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || canonical != dir {
+			return conflict()
+		}
+		files, err := os.ReadDir(canonical)
+		if err != nil || len(files) > 0 {
+			return conflict()
+		}
+	}
+	return config, retained, nil
+}
+
+func initialProjectConfig(projectID, profile string, projectContext bool, defs []PinnedDefinition) ProjectConfig {
+	config := ProjectConfig{"1", projectID, []flow.Ref{}, builtinRef(defs, "core:policy/local"), map[string]flow.Ref{"local_process": builtinRef(defs, "core:adapter/local-process")}, builtinRef(defs, "core:schema/local-configuration"), Configuration{SchemaVersion: "1", SemanticsProfile: profile, TrustProfile: "core-local/cooperative", StateRoot: ".prifly/state", ArtifactRoot: ".prifly/artifacts", WorkspaceRoot: ".prifly/work", RegistryFile: "definitions.json", Executors: map[string]ExecutorConfig{}}, map[string]string{}}
 	if profile == flow.CoreProfile {
 		config.DefaultPolicyRef = builtinVersionRef(defs, "core:policy/local", "2.0.0")
 		config.ConfigurationSchemaRef = builtinRef(defs, "core:schema/core-configuration")
@@ -653,26 +747,7 @@ func initProfileWithStoreOptions(root, profile string, projectContext bool, opti
 			config.Configuration.SchemaVersion = CoreContextConfigVersion
 		}
 	}
-	var cursorKey [32]byte
-	if _, err := rand.Read(cursorKey[:]); err != nil {
-		return err
-	}
-	installation := Installation{"1", store.Info().AuthorityID, root, os.Geteuid(), time.Now().UTC().Format(time.RFC3339Nano), hex.EncodeToString(cursorKey[:])}
-	// The public configuration is the last published file. An interrupted init
-	// remains visibly incomplete and cannot authorize an execution.
-	for _, file := range []struct {
-		path  string
-		value any
-	}{{".prifly/installation.json", installation}, {"definitions.json", RegistryFile{SchemaVersion: "1", Entries: []Definition{}}}, {"prifly.json", config}} {
-		b, err := json.MarshalIndent(file.value, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := writeExclusive(filepath.Join(root, file.path), append(b, '\n')); err != nil {
-			return err
-		}
-	}
-	return nil
+	return config
 }
 
 // authorityNotFound separates a path that holds no authority from an object
@@ -688,7 +763,84 @@ func openEngine(root string, readOnly, maintenance bool) (*Engine, error) {
 	return openEngineVerified(root, readOnly, maintenance, nil)
 }
 
-func openEngineVerified(root string, readOnly, maintenance bool, verification *local.ReadVerification) (_ *Engine, openErr error) {
+func openEngineVerified(root string, readOnly, maintenance bool, verification *local.ReadVerification) (*Engine, error) {
+	return openEngineWithStore(root, readOnly, maintenance, verification, nil)
+}
+
+func authorityDataRoots(cfg Configuration) []string {
+	return []string{cfg.StateRoot, cfg.ArtifactRoot, cfg.WorkspaceRoot, ".prifly/artifact-refs", ".prifly/inventory"}
+}
+
+func readProjectConfiguration(root string) (ProjectConfig, error) {
+	b, err := readLocal(root, "prifly.json", MaxDefinitionBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return ProjectConfig{}, authorityNotFound(root)
+	}
+	if err != nil {
+		return ProjectConfig{}, fmt.Errorf("read project configuration (run prifly init first): %w", err)
+	}
+	if err := flow.ValidateProtocol("ProjectConfig", b); err != nil {
+		return ProjectConfig{}, err
+	}
+	var config ProjectConfig
+	if err := decode(b, &config); err != nil {
+		return ProjectConfig{}, err
+	}
+	defs, reg, err := Builtins()
+	if err != nil {
+		return ProjectConfig{}, err
+	}
+	contextConfiguration := config.ConfigurationSchemaRef == builtinVersionRef(defs, "core:schema/core-configuration", "2.0.0")
+	if !contextConfiguration && config.ConfigurationSchemaRef != builtinRef(defs, "core:schema/local-configuration") && config.ConfigurationSchemaRef != builtinRef(defs, "core:schema/core-configuration") {
+		return ProjectConfig{}, errors.New("unsupported configuration schema")
+	}
+	supportedPolicy := config.DefaultPolicyRef == builtinRef(defs, "core:policy/local") || config.Configuration.SemanticsProfile == flow.CoreProfile && config.DefaultPolicyRef == builtinVersionRef(defs, "core:policy/local", "2.0.0")
+	adapter := builtinRef(defs, "core:adapter/local-process")
+	if contextConfiguration {
+		adapter = builtinVersionRef(defs, "core:adapter/local-process", "2.0.0")
+	}
+	if !supportedPolicy || len(config.AdapterBindings) != 1 || config.AdapterBindings["local_process"] != adapter {
+		return ProjectConfig{}, fault("unsupported_configuration", "expected an exact local policy supported by the selected profile and the local_process adapter binding")
+	}
+	var rawConfig struct {
+		Configuration json.RawMessage `json:"configuration"`
+	}
+	if err := json.Unmarshal(b, &rawConfig); err != nil {
+		return ProjectConfig{}, err
+	}
+	if err := flow.ValidateSchema(reg, config.ConfigurationSchemaRef, rawConfig.Configuration); err != nil {
+		return ProjectConfig{}, err
+	}
+	if config.Configuration.SemanticsProfile == flow.Profile && len(config.Configuration.InputValues) != 0 {
+		return ProjectConfig{}, fault("unsupported_configuration", "input values require core-workflow/1")
+	}
+	if len(config.InstalledPackages) != 0 || len(config.SecretRefs) != 0 {
+		return ProjectConfig{}, errors.New("packages and secret providers are unsupported in foundation-sequence/1")
+	}
+	paths := []string{config.Configuration.StateRoot, config.Configuration.ArtifactRoot, config.Configuration.WorkspaceRoot, config.Configuration.RegistryFile}
+	for _, p := range paths {
+		if !safeRelative(p) {
+			return ProjectConfig{}, local.ErrUnsafePath
+		}
+	}
+	roots := authorityDataRoots(config.Configuration)
+	for i, p := range roots {
+		for _, q := range roots[:i] {
+			if overlaps(p, q) {
+				return ProjectConfig{}, errors.New("state, artifacts, inventory and workspaces must be disjoint roots")
+			}
+		}
+		if overlaps(p, PackageRoot) {
+			return ProjectConfig{}, errors.New("sealed package payloads must be disjoint from the configured data roots")
+		}
+		if overlaps(p, config.Configuration.RegistryFile) {
+			return ProjectConfig{}, errors.New("registry must be outside protected data roots")
+		}
+	}
+	return config, nil
+}
+
+func openEngineWithStore(root string, readOnly, maintenance bool, verification *local.ReadVerification, prepareStore func(string) (string, error)) (_ *Engine, openErr error) {
 	absolute, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -700,75 +852,16 @@ func openEngineVerified(root string, readOnly, maintenance bool, verification *l
 	if err != nil {
 		return nil, err
 	}
-	b, err := readLocal(root, "prifly.json", MaxDefinitionBytes)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, authorityNotFound(root)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read project configuration (run prifly init first): %w", err)
-	}
-	if err := flow.ValidateProtocol("ProjectConfig", b); err != nil {
-		return nil, err
-	}
-	var config ProjectConfig
-	if err := decode(b, &config); err != nil {
-		return nil, err
-	}
-	defs, reg, err := Builtins()
+	config, err := readProjectConfiguration(root)
 	if err != nil {
 		return nil, err
 	}
-	contextConfiguration := config.ConfigurationSchemaRef == builtinVersionRef(defs, "core:schema/core-configuration", "2.0.0")
-	if !contextConfiguration && config.ConfigurationSchemaRef != builtinRef(defs, "core:schema/local-configuration") && config.ConfigurationSchemaRef != builtinRef(defs, "core:schema/core-configuration") {
-		return nil, errors.New("unsupported configuration schema")
-	}
-	supportedPolicy := config.DefaultPolicyRef == builtinRef(defs, "core:policy/local") || config.Configuration.SemanticsProfile == flow.CoreProfile && config.DefaultPolicyRef == builtinVersionRef(defs, "core:policy/local", "2.0.0")
-	adapter := builtinRef(defs, "core:adapter/local-process")
-	if contextConfiguration {
-		adapter = builtinVersionRef(defs, "core:adapter/local-process", "2.0.0")
-	}
-	if !supportedPolicy || len(config.AdapterBindings) != 1 || config.AdapterBindings["local_process"] != adapter {
-		return nil, fault("unsupported_configuration", "expected an exact local policy supported by the selected profile and the local_process adapter binding")
-	}
-	var rawConfig struct {
-		Configuration json.RawMessage `json:"configuration"`
-	}
-	if err := json.Unmarshal(b, &rawConfig); err != nil {
-		return nil, err
-	}
-	if err := flow.ValidateSchema(reg, config.ConfigurationSchemaRef, rawConfig.Configuration); err != nil {
-		return nil, err
-	}
-	if config.Configuration.SemanticsProfile == flow.Profile && len(config.Configuration.InputValues) != 0 {
-		return nil, fault("unsupported_configuration", "input values require core-workflow/1")
-	}
-	if len(config.InstalledPackages) != 0 || len(config.SecretRefs) != 0 {
-		return nil, errors.New("packages and secret providers are unsupported in foundation-sequence/1")
-	}
-	paths := []string{config.Configuration.StateRoot, config.Configuration.ArtifactRoot, config.Configuration.WorkspaceRoot, config.Configuration.RegistryFile}
-	for _, p := range paths {
-		if !safeRelative(p) {
-			return nil, local.ErrUnsafePath
-		}
-	}
-	roots := []string{config.Configuration.StateRoot, config.Configuration.ArtifactRoot, config.Configuration.WorkspaceRoot, ".prifly/artifact-refs", ".prifly/inventory"}
-	for i, p := range roots {
-		for _, q := range roots[:i] {
-			if overlaps(p, q) {
-				return nil, errors.New("state, artifacts, inventory and workspaces must be disjoint roots")
-			}
-		}
-		if overlaps(p, PackageRoot) {
-			return nil, errors.New("sealed package payloads must be disjoint from the configured data roots")
-		}
-		if overlaps(p, config.Configuration.RegistryFile) {
-			return nil, errors.New("registry must be outside protected data roots")
-		}
-		if err := checkDirectory(root, p); err != nil {
+	for _, path := range authorityDataRoots(config.Configuration) {
+		if err := checkDirectory(root, path); err != nil {
 			return nil, err
 		}
 	}
-	b, err = readLocal(root, ".prifly/installation.json", MaxDefinitionBytes)
+	b, err := readLocal(root, resetInstallationFile, MaxDefinitionBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -809,7 +902,14 @@ func openEngineVerified(root string, readOnly, maintenance bool, verification *l
 			lock.Close()
 		}
 	}()
-	store, err := local.OpenStore(filepath.Join(root, config.Configuration.StateRoot), local.StoreOptions{EventTypes: EventTypes, ReadOnly: readOnly, ReadVerification: verification})
+	storage := filepath.Join(root, config.Configuration.StateRoot)
+	if prepareStore != nil {
+		storage, err = prepareStore(storage)
+		if err != nil {
+			return nil, err
+		}
+	}
+	store, err := local.OpenStore(storage, local.StoreOptions{EventTypes: EventTypes, ReadOnly: readOnly, ReadVerification: verification})
 	if err != nil {
 		return nil, err
 	}

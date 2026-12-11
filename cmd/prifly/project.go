@@ -1403,6 +1403,34 @@ func (c *cli) projectInit(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	localPath := filepath.Join(root, ".prifly", "local.yaml")
+	reuseLocal := false
+	if _, err := os.Lstat(localPath); err == nil {
+		_, localAuthority, _, err := readProjectLocalExecution(root)
+		if err != nil {
+			return err
+		}
+		if *stateRoot == "" {
+			*stateRoot = localAuthority
+		}
+		requested, err := canonicalProjectPath(*stateRoot)
+		if err != nil {
+			return err
+		}
+		if requested != localAuthority {
+			return refusal("project_local_conflict", "existing .prifly/local.yaml points to a different Authority")
+		}
+		// Keep an author's machine settings when rebuilding an empty Authority
+		// after reset. Do not overwrite or attach to an existing installation.
+		for _, marker := range []string{".prifly/installation.json", ".prifly/state/state.sqlite3"} {
+			if _, err := os.Lstat(filepath.Join(requested, marker)); !errors.Is(err, fs.ErrNotExist) {
+				return refusal("project_local_conflict", "existing .prifly/local.yaml was not overwritten")
+			}
+		}
+		reuseLocal = true
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	if *stateRoot == "" {
 		*stateRoot, err = defaultProjectAuthorityRoot(root)
 		if err != nil {
@@ -1438,6 +1466,11 @@ func (c *cli) projectInit(ctx context.Context, args []string) error {
 			return err
 		}
 	}
+	registration, err := lockAuthorityRegistration()
+	if err != nil {
+		return err
+	}
+	defer registration.Close()
 	if err := ensureProjectAuthority(authority); err != nil {
 		return err
 	}
@@ -1448,8 +1481,10 @@ func (c *cli) projectInit(ctx context.Context, args []string) error {
 		return err
 	}
 	if existing {
-		if err := writeProjectLocal(profile, authority, executable); err != nil {
-			return err
+		if !reuseLocal {
+			if err := writeProjectLocal(profile, authority, executable); err != nil {
+				return err
+			}
 		}
 	} else {
 		if err := writeProjectProfile(profile, authority, executable, hosts...); err != nil {
@@ -3336,11 +3371,7 @@ func existingProjectProfile(root, profile string) (bool, []string, error) {
 	if err != nil {
 		return false, nil, err
 	}
-	if _, err := os.Lstat(filepath.Join(profile, "local.yaml")); err == nil {
-		return false, nil, refusal("project_local_conflict", "existing .prifly/local.yaml was not overwritten")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return false, nil, err
-	}
+
 	ignored, err := os.ReadFile(filepath.Join(profile, ".gitignore"))
 	if err != nil || !strings.Contains("\n"+strings.TrimSpace(string(ignored))+"\n", "\nlocal.yaml\n") {
 		return false, nil, refusal("project_local_ignore_missing", ".prifly/.gitignore must ignore local.yaml")

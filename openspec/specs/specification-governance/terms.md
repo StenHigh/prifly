@@ -1181,6 +1181,11 @@ Provenance ограниченного допуска schemas, закреплён
 
 Оговорка нынешнего F1: `runtime.Installation` — метаданные `.prifly/installation.json` конкретного project root, а не описание общего местоположения бинарника. Его `ID` совпадает с `StoreInfo.AuthorityID`; `ProjectConfig.ID` — отдельная identity проекта. Такое соответствие реализации не делает Installation, Project и Authority синонимами.
 
+<a id="local-installation-reset"></a>
+### Local Installation Reset — Полный сброс локальной установки
+
+Операция владельца, которая очищает подтверждённые локальные Authority текущего OS-пользователя. Предпросмотр связывает digest с путями, владением и состоянием Git worktree. Сброс сохраняет установленный binary, исходные репозитории, Git refs и авторские файлы. Журнал операции хранит согласованный список за пределами удаляемых Authority до завершения.
+
 <a id="managed-binary-installation"></a>
 ### Managed binary installation — Управляемая установка binary
 
