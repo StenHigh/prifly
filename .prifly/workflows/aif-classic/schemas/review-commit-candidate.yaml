@@ -1,0 +1,12 @@
+id: aif:schema/review-commit-candidate
+version: 1.0.0
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+additionalProperties: false
+required: [base_commit, head_commit, base_tree, head_tree]
+properties:
+  base_commit: {type: string, pattern: "^[0-9a-f]{40}$"}
+  head_commit: {type: string, pattern: "^[0-9a-f]{40}$"}
+  base_tree: {type: string, pattern: "^[0-9a-f]{40}$"}
+  head_tree: {type: string, pattern: "^[0-9a-f]{40}$"}
+  patch: {type: string, description: Complete committed patch when it fits a UTF-8 Core artifact.}

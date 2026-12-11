@@ -1,0 +1,12 @@
+authoring: prifly-run-decision/1
+id: review_repaired_commit
+title: Проверить исправленный коммит ещё раз?
+description: Одно согласие запускает одно ревью указанного SHA. Хост может показать номер раунда, последнее исправление и сравнение замечаний командой tools/review_limit.py с параметром --text.
+phase: runtime
+required: false
+automatic: false
+choices:
+  - {id: review, title: Запустить одно ревью, value: true}
+  - {id: stop, title: Остановить с частичным итогом, value: false}
+sensitivity: scope-changing
+destination: {kind: session_context, name: review_repaired_commit}

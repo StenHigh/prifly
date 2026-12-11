@@ -65,6 +65,20 @@ documentation, roadmap linkage, conditional milestone and free-form
 constraints. A selected `plan_profile` is passed to `aif-plan` as its leading
 mode (`fast`, `full` or `ultra`).
 
+## Ordinary review after the limit
+
+After the final automatic round, Core opens `review_repaired_commit` for the
+accepted repair's SHA and the latest blocking report. The Run waits for the
+owner, even when the launch included a standing runtime answer.
+Full shows the SHA and the report digest. The host can show the repair summary
+and compare findings with `tools/review_limit.py --text`.
+
+Each approval starts one review of that SHA in the same Run. Redelivering the
+answer preserves the recorded decision. If the next review leads to another
+accepted repair, Core opens a fresh request for its SHA and report. The owner
+can repeat this as often as needed. Choosing stop preserves the report and
+completes the Run with `partial`.
+
 ## Epic review
 
 The project-owned epic launch adds `continue_epic_review` to its catalog.

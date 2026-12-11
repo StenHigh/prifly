@@ -1,0 +1,5 @@
+id: aif:schema/review-question
+version: 1.0.0
+$schema: https://json-schema.org/draft/2020-12/schema
+type: string
+minLength: 1

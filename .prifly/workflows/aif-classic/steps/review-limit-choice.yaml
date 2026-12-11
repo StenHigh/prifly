@@ -1,0 +1,12 @@
+authoring: prifly-step/2
+id: aif:step/review-limit-choice
+version: 1.0.0
+title: Получить решение владельца по исправленному коммиту
+kind: worker
+inputs:
+  question: {schema_ref: "{{schema_review-question}}"}
+executor: {adapter_ref: "{{assisted_adapter}}", operation: session}
+instructions_ref: "{{context_review-limit-choice}}"
+effects: {class: none, retry_class: pure}
+session_limits: {active_timeout_ms: null}
+result_schema_ref: "{{step_result_schema}}"

@@ -1,0 +1,35 @@
+authoring: prifly-workflow/1
+schema_version: "6"
+id: aif:workflow/review-commit
+version: 1.1.0
+title: Review a specific repaired commit once
+policy_ref: "{{local_policy}}"
+inputs:
+  implementation: {schema_ref: "{{contract_schema_implementation}}"}
+  previous_gate: {schema_ref: "{{contract_schema_gate-result}}"}
+outputs:
+  implementation: {schema_ref: "{{contract_schema_implementation}}", required_for: [succeeded, partial]}
+  gate: {schema_ref: "{{contract_schema_gate-result}}", required_for: [succeeded, partial]}
+entry: capture
+limits: {max_step_instances: 2, max_control_transitions: 20, max_parallelism: 1, max_child_depth: 2}
+stages:
+  capture:
+    kind: step
+    step_ref: "{{step_capture-review-commit}}"
+    input_bindings: {implementation: $inputs.implementation}
+    on: {pass: review, needs_revision: rejected, fail: rejected, no_work: rejected}
+    impossible_verdicts: [blocked]
+  review:
+    kind: call
+    workflow_ref: "{{workflow_review-pinned}}"
+    input_bindings: {implementation: $inputs.implementation, previous_gate: $inputs.previous_gate, candidate: $stages.capture.candidate}
+    on: {succeeded: clean, partial: findings, rejected: rejected}
+  clean:
+    kind: finish
+    outcome: succeeded
+    output_bindings: {implementation: $stages.review.implementation, gate: $stages.review.gate}
+  findings:
+    kind: finish
+    outcome: partial
+    output_bindings: {implementation: $stages.review.implementation, gate: $stages.review.gate}
+  rejected: {kind: finish, outcome: rejected}

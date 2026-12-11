@@ -20,6 +20,7 @@ inputs:
   handoff: schema_warmup-handoff
   plan: schema_plan_manifest
 outputs:
+  reviewed: {schema_ref: schema_implementation, required_for: [partial]}
   implementation: {schema_ref: schema_implementation, required_for: [succeeded, partial]}
   gate: {schema_ref: schema_gate-result, required_for: [partial, rejected]}
 limits: {max_step_instances: 16, max_control_transitions: 112, max_parallelism: 1, max_child_depth: 4}
@@ -73,7 +74,7 @@ stages:
   fixed:
     kind: finish
     outcome: partial
-    output_bindings: {implementation: $stages.fix.implementation, gate: $stages.review.gate}
+    output_bindings: {implementation: $stages.fix.implementation, reviewed: $inputs.implementation, gate: $stages.review.gate}
     description: Blockers were fixed; the caller reviews the changed implementation again.
   unresolved:
     kind: finish

@@ -1,0 +1,12 @@
+authoring: prifly-step/1
+id: aif:step/capture-review-commit
+version: 1.0.0
+title: Resolve the recorded commits and capture their immutable Git trees
+kind: worker
+inputs:
+  implementation: {schema_ref: "{{contract_schema_implementation}}"}
+outputs:
+  candidate: {schema_ref: "{{schema_review-commit-candidate}}", required_for: [pass]}
+executor: {adapter_ref: "{{git_process}}", operation: process}
+effects: {class: none, retry_class: pure}
+result_schema_ref: "{{step_result_schema}}"

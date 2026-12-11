@@ -1,7 +1,7 @@
 authoring: prifly-project-workflow/3
 package:
   id: aif:package/classic
-  version: 3.5.0
+  version: 3.8.1-prifly.1
   description: Canonical AI Factory development workflow with bounded plan improvement.
   requires_core_protocol: "1"
   profiles:
@@ -35,6 +35,7 @@ package:
     contract_schema_implementation: aif:schema/implementation@1.2.0
     contract_schema_round-limit: aif:schema/round-limit@1.1.0
     contract_schema_warmup-handoff: aif:schema/warmup-handoff@1.0.0
+    git_process: core:adapter/local-process@2.0.0
     assisted_adapter: core:adapter/assisted-session@1.0.0
     # 4.0.0 admits external_write beside none and workspace_write, with the same
     # limits. None of this package's steps writes outside; a project step
@@ -43,11 +44,11 @@ package:
     local_policy: core:policy/local@4.0.0
     step_result_schema: core:schema/step-result@1.0.0
     step_result_schema_v2: core:schema/step-result@2.0.0
-    git_diff_schema: core:schema/git-diff@1.0.0
     workspace_tree_manifest: core:schema/workspace-tree-manifest@1.0.0
+    git_diff_schema: core:schema/git-diff@1.0.0
 id: aif:workflow/classic
 schema_version: "8"
-version: 3.5.0
+version: 3.8.1-prifly.1
 title: AI Factory classic development workflow
 refs:
   schema_task: "{{schema_task}}"
@@ -87,6 +88,7 @@ decision_catalog:
   - .prifly/workflows/aif-classic/decisions/improve/apply.yaml
   - .prifly/workflows/aif-classic/decisions/gates/checks.yaml
   - .prifly/workflows/aif-classic/decisions/gates/warnings.yaml
+  - .prifly/workflows/aif-classic/decisions/gates/review-repair.yaml
 outputs:
   implementation:
     schema_ref: schema_implementation
@@ -97,6 +99,7 @@ outputs:
   gate:
     schema_ref: schema_gate-result
     required_for: [partial]
+  stop_reason: {schema_ref: "{{schema_owner-stop-reason}}", required_for: []}
 limits:
   max_step_instances: 256
   max_control_transitions: 1024
@@ -220,6 +223,7 @@ stages:
     on:
       succeeded: commit
       partial: fix-after-review
+      rejected: owner-stopped
       no_work: abandoned
   commit:
     kind: step
@@ -262,10 +266,24 @@ stages:
     output_bindings:
       gate: $stages.review.gate
     description: Review rounds ended with blockers still open; the findings are reported unchanged.
+  owner-stopped:
+    kind: finish
+    outcome: partial
+    output_bindings: {gate: $stages.review.gate, stop_reason: $stages.review.stop_reason}
+    description: Остановил владелец.
   # A step that cannot finish its work has nowhere to go on this route: there
   # is no revision loop outside the gates. Ending here reports that plainly,
   # where an undeclared verdict would end the Run as an engine failure.
   abandoned:
     kind: finish
     outcome: rejected
-exports: {"workflows": {"verify": "{{workflow_verify-once}}", "review": "{{workflow_review-once}}"}, "points": {"before-verify": {"workflow": "verify", "point": "before-verify"}, "before-review": {"workflow": "review", "point": "before-review"}}}
+exports: {"workflows": {"verify": "{{workflow_verify-once}}", "review": "{{workflow_review-once}}", "review-commit": "{{workflow_review-commit}}"}, "points": {"before-verify": {"workflow": "verify", "point": "before-verify"}, "before-review": {"workflow": "review", "point": "before-review"}}}
+execution_bindings:
+  steps:
+    aif:step/capture-review-commit:
+      executable: python
+      args: [-B, capture_review_commit.py]
+      files: {capture_review_commit.py: files/capture_review_commit.py}
+      timeout_ms: 120000
+      grace_ms: 100
+      max_output_bytes: 1048576
