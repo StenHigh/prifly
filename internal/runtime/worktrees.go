@@ -228,6 +228,30 @@ func (e *Engine) ClaimWorktrees(ctx context.Context, commandID string, requests 
 			return nil, err
 		}
 	}
+	ownerships := make(map[string]*sharedOwnership, len(prepared))
+	defer func() {
+		for _, ownership := range ownerships {
+			ownership.close()
+		}
+	}()
+	for _, claim := range sharedClaimOrder(prepared) {
+		if err := e.checkEpicCleanupFence(ctx, claim); err != nil {
+			return nil, err
+		}
+		common := claim.Repository.CommonDir
+		ownership, err := openSharedOwnership(ctx, claim.Repository)
+		if err != nil {
+			return nil, err
+		}
+		ownerships[common] = ownership
+		candidate, err := e.sharedClaim(claim)
+		if err != nil {
+			return nil, err
+		}
+		if err := ownership.check(candidate, false); err != nil {
+			return nil, err
+		}
+	}
 	payload, err := canonical(map[string]any{"operation": "worktree.claim_set", "command_id": commandID, "claims": prepared})
 	if err != nil {
 		return nil, err
@@ -288,8 +312,16 @@ func (e *Engine) ClaimWorktrees(ctx context.Context, commandID string, requests 
 			claims = append(claims, existing)
 			continue
 		}
+		ownership := ownerships[claim.Repository.CommonDir]
+		if err := e.reserveSharedClaim(ownership, claim); err != nil {
+			return claims, err
+		}
 		device, inode, err := e.createWorktree(ctx, claim)
 		if err != nil {
+			return claims, err
+		}
+		claim.Device, claim.Inode = device, inode
+		if err := e.reserveSharedClaim(ownership, claim); err != nil {
 			return claims, err
 		}
 		activated, err := e.activateClaim(ctx, claim.ID, device, inode)
@@ -375,6 +407,28 @@ func (e *Engine) ClaimWorktreeWithOutcome(ctx context.Context, request ClaimRequ
 	}
 	claim := WorktreeClaim{ID: claimID, Repository: identity, Path: path, Mode: mode, Branch: branch, BaseCommit: commit, OwnerID: request.OwnerID, Actor: e.owner, Status: "preparing",
 		Process: ClaimProcess{PID: os.Getpid(), Session: e.clock.session, Started: e.clock.start.UTC().Format(time.RFC3339Nano)}}
+	if err := e.checkEpicCleanupFence(ctx, claim); err != nil {
+		return WorktreeClaim{}, false, err
+	}
+	ownership, err := openSharedOwnership(ctx, identity)
+	if err != nil {
+		return WorktreeClaim{}, false, err
+	}
+	defer ownership.close()
+	candidate, err := e.sharedClaim(claim)
+	if err != nil {
+		return WorktreeClaim{}, false, err
+	}
+	if err := ownership.check(candidate, false); err != nil {
+		return WorktreeClaim{}, false, err
+	}
+	if mode == "checkout" {
+		// The directory may have changed while waiting on a foreign release.
+		checkoutDevice, checkoutInode, err = e.checkCleanCheckout(ctx, identity)
+		if err != nil {
+			return WorktreeClaim{}, false, err
+		}
+	}
 	payload, err := canonical(map[string]any{"operation": "worktree.claim", "command_id": request.CommandID, "repository": identity, "base_commit": commit, "owner_id": request.OwnerID, "workspace_mode": mode})
 	if err != nil {
 		return WorktreeClaim{}, false, err
@@ -435,12 +489,19 @@ func (e *Engine) ClaimWorktreeWithOutcome(ctx context.Context, request ClaimRequ
 		}
 		return existing, false, err
 	}
+	if err := e.reserveSharedClaim(ownership, claim); err != nil {
+		return claim, true, err
+	}
 	device, inode := checkoutDevice, checkoutInode
 	if mode == "worktree" {
 		device, inode, err = e.createWorktree(ctx, claim)
 		if err != nil {
 			return claim, true, err
 		}
+	}
+	claim.Device, claim.Inode = device, inode
+	if err := e.reserveSharedClaim(ownership, claim); err != nil {
+		return claim, true, err
 	}
 	activated, err := e.activateClaim(ctx, claimID, device, inode)
 	if err != nil {
@@ -643,6 +704,21 @@ func (e *Engine) releaseWorktree(ctx context.Context, request ClaimReleaseReques
 	if !claim.active() {
 		return WorktreeClaim{}, local.Reject("claim_state_conflict", "claim is already released")
 	}
+	if err := e.checkEpicCleanupFence(ctx, claim); err != nil {
+		return WorktreeClaim{}, err
+	}
+	ownership, err := openSharedOwnership(ctx, claim.Repository)
+	if err != nil {
+		return WorktreeClaim{}, err
+	}
+	defer ownership.close()
+	candidate, err := e.sharedClaim(claim)
+	if err != nil {
+		return WorktreeClaim{}, err
+	}
+	if err := ownership.check(candidate, false); err != nil {
+		return WorktreeClaim{}, err
+	}
 	var proofCut *int64
 	if unboundOnly {
 		if claim.RunID != "" {
@@ -702,6 +778,9 @@ func (e *Engine) releaseWorktree(ctx context.Context, request ClaimReleaseReques
 		return WorktreeClaim{}, fault("claim_generation_conflict", "claim no longer owns this cleanup")
 	}
 	if err := e.removeWorktree(ctx, claim); err != nil {
+		return WorktreeClaim{}, err
+	}
+	if err := ownership.forget(candidate); err != nil {
 		return WorktreeClaim{}, err
 	}
 	observed := e.clock.now()
@@ -951,7 +1030,11 @@ func (e *Engine) gitWorktreeRegistryLock(ctx context.Context, dir string) (*os.F
 		}
 		return nil, err
 	}
-	file, err := os.OpenFile(filepath.Join(common, "prifly-worktrees.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
+	return gitResourceLock(ctx, common, "prifly-worktrees.lock")
+}
+
+func gitResourceLock(ctx context.Context, common, name string) (*os.File, error) {
+	file, err := os.OpenFile(filepath.Join(common, name), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
 		return nil, err
 	}

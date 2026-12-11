@@ -28,10 +28,11 @@ func monitorMaintenance(mux *http.ServeMux, catalog *monitorCatalog) {
 			return
 		}
 		var input struct {
-			Source string `json:"source"`
-			Run    string `json:"run"`
-			Action string `json:"action"`
-			Digest string `json:"digest"`
+			Source    string `json:"source"`
+			Run       string `json:"run"`
+			Action    string `json:"action"`
+			Digest    string `json:"digest"`
+			Operation string `json:"operation"`
 		}
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 		d.DisallowUnknownFields()
@@ -44,7 +45,12 @@ func monitorMaintenance(mux *http.ServeMux, catalog *monitorCatalog) {
 			http.Error(w, "invalid request", 400)
 			return
 		}
-		if input.Action != "preview" && input.Action != "delete" {
+		var write bool
+		switch input.Action {
+		case "delete", "epic-delete", "epic-resume":
+			write = true
+		case "preview", "epic-list", "epic-preview", "epic-status", "epic-remainder":
+		default:
 			http.Error(w, "invalid action", 400)
 			return
 		}
@@ -66,7 +72,7 @@ func monitorMaintenance(mux *http.ServeMux, catalog *monitorCatalog) {
 		defer catalog.engines.Unlock()
 		var e *prifly.Engine
 		if err == nil {
-			e, err = prifly.OpenMonitorMaintenance(source.Root, input.Action == "preview")
+			e, err = prifly.OpenMonitorMaintenance(source.Root, !write)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		fail := func(err error) {
@@ -87,21 +93,36 @@ func monitorMaintenance(mux *http.ServeMux, catalog *monitorCatalog) {
 			http.Error(w, "authority identity changed", http.StatusConflict)
 			return
 		}
-		if input.Action == "preview" {
-			plan, err := e.PreviewCleanup(r.Context(), input.Run)
-			if err != nil {
-				fail(err)
-				return
+		var output any
+		switch input.Action {
+		case "preview":
+			output, err = e.PreviewCleanup(r.Context(), input.Run)
+		case "delete":
+			output, err = e.Cleanup(r.Context(), input.Run, input.Digest)
+		case "epic-list":
+			var candidates []string
+			var operations []prifly.EpicCleanupOperation
+			candidates, err = e.EpicCleanupCandidates(r.Context())
+			if err == nil {
+				operations, err = e.ActiveEpicCleanups(r.Context())
 			}
-			_ = json.NewEncoder(w).Encode(plan)
-			return
+			output = map[string]any{"epics": candidates, "operations": operations}
+		case "epic-preview":
+			output, err = e.PreviewEpicCleanup(r.Context(), input.Run)
+		case "epic-delete":
+			output, err = e.ConfirmEpicCleanup(r.Context(), input.Run, input.Digest)
+		case "epic-status":
+			output, err = e.EpicCleanupStatus(r.Context(), input.Operation)
+		case "epic-remainder":
+			output, err = e.PreviewEpicCleanupRemainder(r.Context(), input.Operation)
+		case "epic-resume":
+			output, err = e.ResumeEpicCleanup(r.Context(), input.Operation, input.Digest)
 		}
-		result, err := e.Cleanup(r.Context(), input.Run, input.Digest)
 		if err != nil {
 			fail(err)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(result)
+		_ = json.NewEncoder(w).Encode(output)
 	})
 }
 

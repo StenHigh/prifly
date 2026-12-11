@@ -32,7 +32,7 @@ type RunRetirementResult struct {
 	DeletedRuns   int    `json:"deleted_runs"`
 }
 
-func (e *Engine) protectRetainedRuns(ctx context.Context, plan *CleanupPlan) error {
+func (e *Engine) protectRetainedRuns(ctx context.Context, plan *CleanupPlan, runs map[string]Run) error {
 	protect := func(id, reason string) {
 		if _, ok := plan.Runs[id]; ok {
 			delete(plan.Runs, id)
@@ -64,34 +64,14 @@ func (e *Engine) protectRetainedRuns(ctx context.Context, plan *CleanupPlan) err
 			}
 		}
 	}
-	after := ""
-	for {
-		more, err := e.Store.VisitEpicStates(ctx, after, 100, func(state local.AuthoritySnapshot) error {
-			after = state.Key
-			epic, err := e.decodeEpic(state)
-			if err != nil {
-				return err
-			}
-			reason := "Сохраняется история эпика " + epic.Plan.OrchestratorRunID
-			protect(epic.Plan.OrchestratorRunID, reason)
-			for _, task := range epic.Tasks {
-				protect(task.RunID, reason)
-				for _, id := range task.RunHistory {
-					protect(id, reason)
-				}
-				if task.Launch != nil {
-					protect(task.Launch.RunID, reason)
-				}
-				if task.Confirmation != nil {
-					protect(task.Confirmation.RunID, reason)
-				}
-			}
-			return nil
-		})
-		if err != nil || !more {
-			return err
-		}
+	scope, err := e.epicCleanupOwners(ctx, runs)
+	if err != nil {
+		return err
 	}
+	for id := range scope.owners {
+		protect(id, "Сохраняется история эпика")
+	}
+	return nil
 }
 
 func (e *Engine) PreviewRunRetirement(ctx context.Context) (RunRetirementReview, error) {

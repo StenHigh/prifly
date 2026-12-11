@@ -127,6 +127,10 @@ func (e *Engine) EpicRunBinding(ctx context.Context, runID string) (*EpicRunBind
 	if err != nil {
 		return nil, err
 	}
+	return decodeEpicRunBinding(snapshot)
+}
+
+func decodeEpicRunBinding(snapshot local.AuthoritySnapshot) (*EpicRunBinding, error) {
 	var binding EpicRunBinding
 	if json.Unmarshal(snapshot.Data, &binding) != nil || !validEpicID(binding.OrchestratorID) ||
 		!validEpicID(binding.TaskID) || !validEpicID(binding.ChatID) || !validEpicID(binding.Host) || !validEpicID(binding.Launch) ||

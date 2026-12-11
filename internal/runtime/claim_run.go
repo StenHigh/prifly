@@ -97,6 +97,9 @@ func (e *Engine) prepareClaimRunBinding(ctx context.Context, runID, claimID stri
 		}
 		proofCut = &scan.Cut
 	}
+	if err := e.checkEpicCleanupFence(ctx, *selected); err != nil {
+		return nil, err
+	}
 	if err := e.checkClaimDirectory(*selected); err != nil {
 		return nil, err
 	}
@@ -162,6 +165,9 @@ func (e *Engine) prepareClaimHandover(ctx context.Context, runID, sourceRunID, c
 	}
 	if !claimRunFinished(source) {
 		return nil, fault("claim_run_active", "the source Run is unfinished or uncertain; its tree is handed over only once it is over")
+	}
+	if err := e.checkEpicCleanupFence(ctx, *selected); err != nil {
+		return nil, err
 	}
 	if err := e.checkClaimDirectory(*selected); err != nil {
 		return nil, err
@@ -280,8 +286,12 @@ func (e *Engine) releaseSettledClaim(ctx context.Context, commonDir string) erro
 	if err != nil {
 		return err
 	}
+	fenced, err := e.epicCleanupFences(ctx)
+	if err != nil {
+		return err
+	}
 	for _, claim := range record.Claims {
-		if claim.Repository.CommonDir != commonDir || !claim.active() || claim.RunID == "" {
+		if claim.Repository.CommonDir != commonDir || !claim.active() || claim.RunID == "" || fenced[claim.ID] || fenced[claim.Path] {
 			continue
 		}
 		run, _, err := e.load(ctx, claim.RunID)

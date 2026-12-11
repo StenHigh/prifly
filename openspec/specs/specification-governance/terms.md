@@ -1025,6 +1025,11 @@ claims одного repository не конфликтуют; checkout исклю�
 Очередь execution slots не передаёт
 владение claim; распределённые и remote claims этим не реализуются.
 
+Совместимые Authority, которые используют один локальный Git-репозиторий,
+сверяют общий учёт владения в Git common directory. Claim в Authority
+по-прежнему хранит поколение и привязку к Run. Для удаления сохранившейся
+копии эпика Core требует подтверждения в обоих источниках.
+
 Named claim сохраняет `claim:<64 hex>` и фактические path/branch отдельно от
 читаемой основы. Authority record `/4` хранит optional allocation metadata
 `naming` (policy, base, ordinal, preparation phase); старые hash claims остаются

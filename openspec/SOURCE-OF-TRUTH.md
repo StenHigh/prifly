@@ -69,6 +69,10 @@ Private authority acceptance не выполнялась и сохраняет �
 [`track-epic-task-continuation`](changes/archive/2026-12-06-track-epic-task-continuation/tasks.md)
 и [`select-epic-codex-approval-reviewer`](changes/archive/2026-12-06-select-epic-codex-approval-reviewer/tasks.md).
 
+Пока `delete-completed-epics` активен, его deltas задают удаление одного
+завершённого эпика в `epic-orchestration`, `runtime-resources` и
+`local-run-monitor`. Владение остальными требованиями сохраняется.
+
 До archive `add-workflow-component-imports-and-layers` его deltas задают opt-in
 folder `/2`, extension `/3` и compile-time composition. Остальные правила
 workflow-and-context, CLI и published contracts сохраняют указанный выше source set.

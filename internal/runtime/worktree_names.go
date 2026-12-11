@@ -92,7 +92,10 @@ func (e *Engine) worktreeNameInventory(ctx context.Context, repository Repositor
 	if err := e.checkClaimRoot(); err != nil {
 		return nil, err
 	}
-	busy := map[string]bool{}
+	busy, err := e.epicCleanupFences(ctx)
+	if err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(filepath.Join(e.Root, filepath.FromSlash(ClaimRoot)))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -276,6 +279,17 @@ func (e *Engine) claimNamedWorktree(ctx context.Context, request ClaimRequest) (
 	if err != nil {
 		return WorktreeClaim{}, false, err
 	}
+	ownership, err := openSharedOwnership(ctx, identity)
+	if err != nil {
+		return WorktreeClaim{}, false, err
+	}
+	defer ownership.close()
+	// An existing foreign checkout excludes every name in this repository.
+	// Check before consuming a local claim or the caller's command identity.
+	requested := sharedClaim{Authority: e.Installation.ID, ID: id, Mode: "worktree"}
+	if err := ownership.check(requested, false); err != nil {
+		return WorktreeClaim{}, false, err
+	}
 	busy, err := e.worktreeNameInventory(ctx, identity, request.Naming.Base)
 	if err != nil {
 		return WorktreeClaim{}, false, err
@@ -332,7 +346,7 @@ func (e *Engine) claimNamedWorktree(ctx context.Context, request ClaimRequest) (
 		}
 		return claim, false, err
 	}
-	claim, err = e.prepareNamedWorktree(ctx, claim)
+	claim, err = e.prepareNamedWorktree(ctx, claim, ownership)
 	return claim, true, err
 }
 
@@ -400,7 +414,7 @@ func (e *Engine) namedPhase(ctx context.Context, claim WorktreeClaim, phase stri
 	return e.updateNamedClaim(ctx, claim, after)
 }
 
-func (e *Engine) prepareNamedWorktree(ctx context.Context, claim WorktreeClaim) (WorktreeClaim, error) {
+func (e *Engine) prepareNamedWorktree(ctx context.Context, claim WorktreeClaim, ownership *sharedOwnership) (WorktreeClaim, error) {
 	purity.Guard("prepare named worktree")
 	if err := e.checkClaimRoot(); err != nil {
 		return claim, err
@@ -409,6 +423,9 @@ func (e *Engine) prepareNamedWorktree(ctx context.Context, claim WorktreeClaim) 
 		return claim, err
 	}
 	for claim.Naming.Ordinal <= MaxWorktreeNames {
+		if err := e.reserveSharedClaim(ownership, claim); err != nil {
+			return claim, err
+		}
 		target := filepath.Join(e.Root, filepath.FromSlash(claim.Path))
 		err := os.Mkdir(target, 0700)
 		collision := errors.Is(err, os.ErrExist)
@@ -465,6 +482,9 @@ func (e *Engine) prepareNamedWorktree(ctx context.Context, claim WorktreeClaim) 
 				}
 				claim, err = e.namedPhase(ctx, claim, "tree", 0, 0)
 				if err != nil {
+					return claim, err
+				}
+				if err := e.reserveSharedClaim(ownership, claim); err != nil {
 					return claim, err
 				}
 				return e.activateClaim(ctx, claim.ID, claim.Device, claim.Inode)

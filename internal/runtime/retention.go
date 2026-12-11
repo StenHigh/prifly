@@ -124,24 +124,31 @@ func markRetention(data []byte, marked map[string]bool) {
 	walk(value, 0)
 }
 
-// candidates is nil for ordinary retention. A generation review supplies
-// the exact prestable population, including an empty set on fresh storage.
-func (e *Engine) selectCleanupRuns(ctx context.Context, selected string, candidates map[string]int64, plan *CleanupPlan) (map[string]Run, error) {
-	if !e.maintenance && candidates == nil {
-		return nil, fault("maintenance_required", "exclusive authority access required")
+func (e *Engine) checkCleanupAccess(ctx context.Context, exclusive bool) error {
+	if !e.maintenance && exclusive {
+		return fault("maintenance_required", "exclusive authority access required")
 	}
 	if _, err := e.readAccess(ctx); err != nil {
-		return nil, err
+		return err
 	}
 	control, version, err := e.Control(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if version > 0 && !control.allows(e.owner, "project", e.Config.ID, ControlOperationResolve) {
-		return nil, fault("object_access_denied", "owner has no project resolution access")
+		return fault("object_access_denied", "owner has no project resolution access")
 	}
-	if candidates == nil && e.driverLive() {
-		return nil, fault("storage_busy", "driver is still active")
+	if exclusive && e.driverLive() {
+		return fault("storage_busy", "driver is still active")
+	}
+	return nil
+}
+
+// candidates is nil for ordinary retention. A generation review supplies
+// the exact prestable population, including an empty set on fresh storage.
+func (e *Engine) selectCleanupRuns(ctx context.Context, selected string, candidates map[string]int64, plan *CleanupPlan) (map[string]Run, error) {
+	if err := e.checkCleanupAccess(ctx, candidates == nil); err != nil {
+		return nil, err
 	}
 	runs := map[string]Run{}
 	if candidates != nil && len(candidates) == 0 {
@@ -163,7 +170,7 @@ func (e *Engine) selectCleanupRuns(ctx context.Context, selected string, candida
 				return nil, local.ErrIntegrity
 			}
 			if _, candidate := candidates[r.ID]; candidates != nil && !candidate {
-				runs[r.ID] = Run{Fork: r.Fork}
+				runs[r.ID] = Run{Fork: r.Fork, Recovery: r.Recovery}
 				continue
 			}
 			runs[r.ID] = r
@@ -211,23 +218,27 @@ func (e *Engine) selectCleanupRuns(ctx context.Context, selected string, candida
 			}
 		}
 	}
-	if err := e.protectRetainedRuns(ctx, plan); err != nil {
+	if err := e.protectRetainedRuns(ctx, plan, runs); err != nil {
 		return nil, err
 	}
 	protectForkSources(runs, plan)
 	if selected != "" && len(plan.Runs) == 0 {
 		return nil, fault("run_not_deletable", plan.Protected[selected])
 	}
-	audits := map[string]any{}
-	for id := range plan.Runs {
-		r := runs[id]
-		audits[id] = map[string]any{"decisions": r.DecisionLedger, "waivers": r.Waivers, "action_intents": r.ActionIntents, "action_admissions": r.ActionAdmissions, "action_deliveries": r.ActionDeliveries}
-	}
-	plan.audit, err = canonical(audits)
+	plan.audit, err = runCleanupAudit(runs, plan.Runs)
 	if err != nil {
 		return nil, err
 	}
 	return runs, nil
+}
+
+func runCleanupAudit(runs map[string]Run, selected map[string]int64) (json.RawMessage, error) {
+	audits := map[string]any{}
+	for id := range selected {
+		r := runs[id]
+		audits[id] = map[string]any{"decisions": r.DecisionLedger, "waivers": r.Waivers, "action_intents": r.ActionIntents, "action_admissions": r.ActionAdmissions, "action_deliveries": r.ActionDeliveries}
+	}
+	return canonical(audits)
 }
 
 func protectForkSources(runs map[string]Run, plan *CleanupPlan) {
@@ -239,10 +250,10 @@ func protectForkSources(runs map[string]Run, plan *CleanupPlan) {
 			if _, deleting := plan.Runs[id]; deleting {
 				continue
 			}
-			if r.Fork != nil {
-				if _, ok := plan.Runs[r.Fork.SourceRunID]; ok {
-					delete(plan.Runs, r.Fork.SourceRunID)
-					plan.Protected[r.Fork.SourceRunID] = "Источник другого сохранённого Run"
+			for _, source := range epicCleanupRunSources(r) {
+				if _, ok := plan.Runs[source]; ok {
+					delete(plan.Runs, source)
+					plan.Protected[source] = "Источник другого сохранённого Run"
 					changed = true
 				}
 			}
