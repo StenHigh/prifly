@@ -10,7 +10,7 @@ from fixture_environment import cli_environment, leased_session
 
 GROUPS = {
     "core": ("install", "examples", "fixture-environment", "authoring", "cli", "core", "context",
-             "parallel-worktrees", "monitor", "capacity", "decision-choice", "bind-run", "epic-parallelism", "progress"),
+             "parallel-worktrees", "monitor", "capacity", "decision-choice", "bind-run", "epic-parallelism", "installation-reset", "progress"),
     "extension-points": ("extension-points",),
     "workflow-composition": ("workflow-composition",),
     "unified": ("unified-composition", "unified-groups"),
@@ -34,6 +34,8 @@ def main(binary, group=None):
         "fixture-environment": python("test_fixture_environment.py", "--binary", binary),
         "decision-choice": cli("decision-choice", "--target", root / "decision-choice"),
         "bind-run": python(here.parents[1] / "examples/workflows/epic-merge-request/bind_run.py", binary),
+        "installation-reset": python("fixture_environment.py", sys.executable, "-B",
+                                     here / "verify-installation-reset.py", binary),
         "progress": cli("progress", "--target", root / "progress"),
     }
     for name in ("authoring", "cli", "core", "context", "parallel-worktrees", "monitor", "capacity", "epic-parallelism"):

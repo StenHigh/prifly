@@ -39,13 +39,22 @@ func openSharedOwnership(ctx context.Context, repository RepositoryIdentity) (*s
 	if err != nil {
 		return nil, err
 	}
-	ownership := &sharedOwnership{lock: lock, common: repository.CommonDir, claims: map[string]sharedClaim{}}
-	data, err := readLocal(ownership.common, sharedOwnershipFile, local.MaxSnapshotBytes)
+	ownership, err := readSharedOwnership(repository.CommonDir)
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	ownership.lock = lock
+	return ownership, nil
+}
+
+func readSharedOwnership(common string) (*sharedOwnership, error) {
+	ownership := &sharedOwnership{common: common, claims: map[string]sharedClaim{}}
+	data, err := readLocal(common, sharedOwnershipFile, local.MaxSnapshotBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return ownership, nil
 	}
 	if err != nil {
-		ownership.close()
 		return nil, err
 	}
 	record := struct {
@@ -53,14 +62,12 @@ func openSharedOwnership(ctx context.Context, repository RepositoryIdentity) (*s
 		Claims  map[string]sharedClaim `json:"claims"`
 	}{}
 	if decode(data, &record) != nil || record.Version != 1 || record.Claims == nil {
-		ownership.close()
 		return nil, local.ErrIntegrity
 	}
 	for id, claim := range record.Claims {
 		if id != claim.ID || !claimIDPattern.MatchString(id) || claim.Authority == "" ||
 			!filepath.IsAbs(claim.Path) || filepath.Clean(claim.Path) != claim.Path ||
 			!slices.Contains([]string{"worktree", "checkout"}, claim.Mode) {
-			ownership.close()
 			return nil, local.ErrIntegrity
 		}
 	}

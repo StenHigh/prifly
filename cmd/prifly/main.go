@@ -558,6 +558,8 @@ func (c *cli) run(ctx context.Context, args []string) error {
 		return c.emit(c.versionView())
 	case "monitor":
 		return c.monitor(ctx, c.project, args[1:])
+	case "reset":
+		return c.resetLocalInstallation(ctx, args[1:])
 	case "init":
 		f := flags("init")
 		profile := f.String("profile", flow.Profile, "explicit execution semantics profile")
@@ -571,6 +573,11 @@ func (c *cli) run(ctx context.Context, args []string) error {
 		if f.NArg() == 1 {
 			root = f.Arg(0)
 		}
+		registration, err := lockAuthorityRegistration()
+		if err != nil {
+			return err
+		}
+		defer registration.Close()
 		if err := prifly.InitProfile(root, *profile); err != nil {
 			return err
 		}
@@ -2724,6 +2731,8 @@ Global: --project DIR  --json  --format text|json|csv
 
   update                           Install the newest signed stable release for this managed binary
   init [--profile PROFILE] [DIR]    Empty installation; default foundation-sequence/1
+  reset --full-force [--scan-root DIR]... [--confirm DIGEST] | reset --full-force --resume ID [--confirm DIGEST]
+                                   Preview or confirm deletion of current-user Pri-Fly data and owned worktrees; preserves source repositories and Git refs
   project init [--repository DIR] [--state-root DIR] [--host codex-cli|codex-app|claude-code]
                                    Create a tracked .prifly project profile and separate local authority state
   project workflows [--repository DIR]

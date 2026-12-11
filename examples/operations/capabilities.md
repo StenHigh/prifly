@@ -24,6 +24,7 @@ Capability без public handler описывается как contract boundary
 | `project_compile_parameters` | [Процедура](launch.md) | Core `0.13.90+`; [руководство](../authoring/compile-parameters-guide.md), [объявление](../authoring/compile-parameters-authoring-reference.yaml), [значение проекта](../authoring/compile-values-authoring-reference.yaml), [полный пример](../compile-parameters/README.md) |
 | `project_strict_child_outcome_routes` | [Процедура](authoring.md) | Проверка `call.on` и `repeat.on_complete` перед Compile или Start. |
 | `run_storage_generation` | [Процедура](operations.md) | Просмотр и подтверждение снятия Run прежнего поколения |
+| `local_installation_reset` | [Процедура](operations.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `storage_budget_management` | [Процедура](operations.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `on_error` | [Процедура](authoring.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `json_projection` | [Процедура](authoring.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |

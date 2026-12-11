@@ -18,6 +18,8 @@ Global: --project DIR  --json  --format text|json|csv
 
   update                           Install the newest signed stable release for this managed binary
   init [--profile PROFILE] [DIR]    Empty installation; default foundation-sequence/1
+  reset --full-force [--scan-root DIR]... [--confirm DIGEST] | reset --full-force --resume ID [--confirm DIGEST]
+                                   Preview or confirm deletion of current-user Pri-Fly data and owned worktrees; preserves source repositories and Git refs
   project init [--repository DIR] [--state-root DIR] [--host codex-cli|codex-app|claude-code]
                                    Create a tracked .prifly project profile and separate local authority state
   project workflows [--repository DIR]
@@ -708,6 +710,19 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `--input-ref` | повторяемое значение | `[]` | explicit immutable input port=REF.json |
 | `--id` | строка | `""` | Точный ID выбранной сущности из её view либо новый ID при объявлении. Смысл определяется подкомандой. |
 
+### reset
+
+<!-- cli-flags:resetLocalInstallation -->
+
+| Flag | Тип | Default | Назначение |
+| --- | --- | --- | --- |
+| `--full-force` | bool | false | Выбирает полный сброс. Команда требует этот флаг и работает на уровне текущего пользователя. |
+| `--scan-root` | путь | — | Добавляет корень обнаружения. Флаг можно повторить. Передайте те же корни при первом подтверждении. |
+| `--confirm` | digest | — | Подтверждает точный список с показанным состоянием рабочих копий. |
+| `--resume` | ID | — | Продолжает подтверждённую операцию в пределах закреплённого списка. |
+
+JSON выводит `local-installation-reset/1`. Порядок действий и обработка отказов описаны в [процедуре сброса](operations.md#полный-сброс-локальной-установки).
+
 <!-- cli-flags:runCommand -->
 
 ### run start/fork/status/next/explain/events/timing/output/progress/drive/decision/pause/cancel/stop/release/resume/reopen/resolve/waive
@@ -987,6 +1002,7 @@ Compile, prepare и start читают этот файл. `--value` не пер�
 | `grant` |
 | `help` |
 | `init` |
+| `reset` |
 | `inventory` |
 | `monitor` |
 | `package` |

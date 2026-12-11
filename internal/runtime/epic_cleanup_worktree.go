@@ -28,10 +28,11 @@ type epicWorktreeReview struct {
 }
 
 type gitWorktree struct {
-	path   string
-	head   string
-	branch string
-	locked bool
+	path     string
+	head     string
+	branch   string
+	locked   bool
+	prunable bool
 }
 
 func (e *Engine) worktreeRegistration(ctx context.Context, toplevel, target string) (*gitWorktree, error) {
@@ -39,6 +40,10 @@ func (e *Engine) worktreeRegistration(ctx context.Context, toplevel, target stri
 	if err != nil {
 		return nil, err
 	}
+	return findWorktreeRegistration(output, target)
+}
+
+func findWorktreeRegistration(output, target string) (*gitWorktree, error) {
 	var found *gitWorktree
 	var entry gitWorktree
 	for _, property := range strings.Split(output, "\x00") {
@@ -61,8 +66,10 @@ func (e *Engine) worktreeRegistration(ctx context.Context, toplevel, target stri
 			entry.head = value
 		case "branch":
 			entry.branch = value
-		case "locked", "prunable":
+		case "locked":
 			entry.locked = true
+		case "prunable":
+			entry.prunable = true
 		}
 	}
 	return found, nil
@@ -105,7 +112,7 @@ func (e *Engine) inspectEpicWorktree(ctx context.Context, claim WorktreeClaim, o
 		review.Worktree.Status = "absent"
 		return review, nil
 	}
-	if statErr != nil || !stat.IsDir() || registered == nil || registered.locked ||
+	if statErr != nil || !stat.IsDir() || registered == nil || registered.locked || registered.prunable ||
 		registered.branch != "refs/heads/"+claim.Branch || !commitPattern.MatchString(registered.head) {
 		return block("Рабочая копия заменена, заблокирована или не подтверждена Git")
 	}
