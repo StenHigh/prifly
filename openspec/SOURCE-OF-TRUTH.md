@@ -27,7 +27,7 @@
 | Локальная очередь задач проекта | `openspec/specs/project-task-queue/spec.md` | Перенесено; реализация и приёмка v0.13.77 в archived `2026-10-16-add-project-task-queue` | `project-task-queue` |
 | Оркестрация эпиков | `openspec/specs/epic-orchestration/spec.md` | Перенесено. Приёмка Core `v0.13.96` сохранена в `2026-11-28-add-epic-orchestration`. Живая приёмка рабочих Workflow ведётся отдельно | `epic-orchestration` |
 | Pri-Fly Light | active `openspec/changes/add-prifly-light-task-board/specs/prifly-light/spec.md`, `design.md`, `read-contract.md` | E6: реализация; released/production gates отдельно; после archive+sync источник `openspec/specs/prifly-light/spec.md` | `prifly-light` |
-| Полный сброс локальной установки | active `openspec/changes/reset-local-installation/specs/local-installation-reset/spec.md` и `design.md` | Новый договор в активном change | `local-installation-reset` |
+| Полный сброс локальной установки | `openspec/specs/local-installation-reset/spec.md` | Source set установлен в `reset-local-installation` | `local-installation-reset` |
 | Локальный монитор Run | `openspec/specs/local-run-monitor/spec.md` | Новая capability; source set установлен в `add-local-run-monitor` | `local-run-monitor` |
 | Канонический AI Factory workflow | `openspec/specs/aif-classic-workflow/spec.md` | Новая capability; source set установлен в `harden-aif-classic-gate-routing` | `aif-classic-workflow` |
 | CLI и публичный протокол | `openspec/specs/cli-protocol/spec.md` | Перенесено | `cli-protocol` |
@@ -70,9 +70,9 @@ Private authority acceptance не выполнялась и сохраняет �
 [`track-epic-task-continuation`](changes/archive/2026-12-06-track-epic-task-continuation/tasks.md)
 и [`select-epic-codex-approval-reviewer`](changes/archive/2026-12-06-select-epic-codex-approval-reviewer/tasks.md).
 
-Пока `delete-completed-epics` активен, его deltas задают удаление одного
-завершённого эпика в `epic-orchestration`, `runtime-resources` и
-`local-run-monitor`. Владение остальными требованиями сохраняется.
+Удаление завершённого эпика описано в [epic-orchestration](specs/epic-orchestration/spec.md),
+[runtime-resources](specs/runtime-resources/spec.md) и [local-run-monitor](specs/local-run-monitor/spec.md).
+История сохранена в архиве [delete-completed-epics](changes/archive/2026-12-12-delete-completed-epics/tasks.md).
 
 До archive `add-workflow-component-imports-and-layers` его deltas задают opt-in
 folder `/2`, extension `/3` и compile-time composition. Остальные правила
