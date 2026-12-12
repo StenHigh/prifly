@@ -135,14 +135,18 @@ func readResetAuthority(ctx context.Context, path string, locks *resetLocks) (re
 func checkResetRunWriters(ctx context.Context, engine *Engine) error {
 	after := ""
 	for {
-		snapshots, next, err := engine.MonitorRevisions(ctx, after)
+		revisions, next, err := engine.MonitorRevisions(ctx, after)
 		if err != nil {
 			return err
 		}
-		for _, snapshot := range snapshots {
-			run, err := engine.decodeSnapshot(snapshot)
+		for _, revision := range revisions {
+			// MonitorRevisions lists identifiers and versions without the Run state.
+			run, err := engine.liveRun(ctx, revision.RunID)
 			if err != nil {
 				return err
+			}
+			if run.ID != revision.RunID {
+				return local.ErrIntegrity
 			}
 			for _, id := range run.Active {
 				attempt := run.Attempts[id]
