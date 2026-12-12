@@ -6,11 +6,63 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/stenhigh/prifly/internal/flow"
 )
+
+func TestInstallationResetPreviewWithCompletedRun(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	e, id, _ := assistedFixture(t)
+	task := handOver(t, e, id)
+	if _, err := e.SubmitSession(ctx, hostResult(t, e, task, "planned")); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Drive(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	run := driverRun(t, e, id)
+	if run.Status != "completed" || run.Outcome == nil || *run.Outcome != "succeeded" {
+		t.Fatalf("expected a successful Run, got %s %v", run.Status, run.Outcome)
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := ResetLocalInstallation(ctx, InstallationResetOptions{UserDir: t.TempDir(), ScanRoots: []string{e.Root}})
+	if err != nil || len(view.Blockers) != 0 || view.Digest == "" || len(view.Authorities) != 1 || view.Authorities[0].ID != e.Installation.ID {
+		t.Fatalf("preview after completion: %v, blockers: %+v, authorities: %+v", err, view.Blockers, view.Authorities)
+	}
+	reader, err := Open(e.Root, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if got := driverRun(t, reader, id); got.Status != run.Status {
+		t.Fatalf("preview changed Run status to %s", got.Status)
+	}
+}
+
+func TestInstallationResetPreviewBlocksActiveSession(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	e, id, _ := assistedFixture(t)
+	task := handOver(t, e, id)
+	if _, err := e.TakeSession(ctx, id, task.AttemptID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := ResetLocalInstallation(ctx, InstallationResetOptions{UserDir: t.TempDir(), ScanRoots: []string{e.Root}})
+	if err != nil || view.Digest != "" || len(view.Blockers) != 1 || !strings.HasPrefix(view.Blockers[0].Reason, "reset_execution_active:") {
+		t.Fatalf("preview with active session: %v, blockers: %+v, digest: %q", err, view.Blockers, view.Digest)
+	}
+}
 
 func TestInstallationResetReconcilesInterruptedRemovalAndFreshConfirmation(t *testing.T) {
 	t.Parallel()
