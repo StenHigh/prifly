@@ -1,0 +1,222 @@
+{
+  "task": "3.2",
+  "started_at": "2026-12-12T10:10:14Z",
+  "finished_at": "2026-12-12T10:14:58Z",
+  "cli_version": "0.1.dev1+gc8e05b653",
+  "go_version": "1.27.5",
+  "package": "./internal/runtime",
+  "profile": "cpu",
+  "shape": "Standard",
+  "variant": "DEFAULT",
+  "no_paid_overage_confirmed_by_operator": true,
+  "timeout_seconds": 900,
+  "max_rate_milliunits_per_hour": 100,
+  "reservation_milliunits": 25,
+  "total_seconds": 276.809,
+  "outcome": "passed",
+  "endpoint_sha256": "8f950f47d9f030c863ae25032c962123f6f380f158901b3bed2538516a0a0fff",
+  "observations_milliunits": [
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T10:11:47+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T10:13:38+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T10:14:40+00:00",
+      "phase": "executing"
+    }
+  ],
+  "samples_milliunits": [
+    {
+      "balance": 799900,
+      "rate": 0,
+      "assignments": 0
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 0,
+      "assignments": 0
+    }
+  ],
+  "measured_milliunits": 0,
+  "balance_resolution_milliunits": 10,
+  "report": {
+    "job": "a039aaa07e18b76b78080ca0d5787ed01b0440cea67f13806318527e0b13d448",
+    "snapshot": {
+      "revision": "2eb72d0e72000597f59c7bf7974c9fc3640d0bcb",
+      "sha256": "f0a36148edd27c10d2542981d042ca53772d82d1c470150632bd8c3afd51464b",
+      "suite": "go-permissions"
+    },
+    "outcome": "tests",
+    "exit_code": 0,
+    "cpu_count": 2,
+    "setup_seconds": 10.075,
+    "test_seconds": 186.216,
+    "test_uid": 65534,
+    "test_gid": 65534,
+    "stdout": "=== RUN   TestUnavailableBlobStoreAtSettlementIsAnAuthorityFailure\n=== PAUSE TestUnavailableBlobStoreAtSettlementIsAnAuthorityFailure\n=== RUN   TestCleanupRemovesOnlyOwnedWorkspace\n=== PAUSE TestCleanupRemovesOnlyOwnedWorkspace\n=== RUN   TestWorktreeRemovalFailureNamesTheClaimAndGitsReason\n=== PAUSE TestWorktreeRemovalFailureNamesTheClaimAndGitsReason\n=== CONT  TestUnavailableBlobStoreAtSettlementIsAnAuthorityFailure\n=== CONT  TestWorktreeRemovalFailureNamesTheClaimAndGitsReason\n--- PASS: TestWorktreeRemovalFailureNamesTheClaimAndGitsReason (0.88s)\n=== CONT  TestCleanupRemovesOnlyOwnedWorkspace\n--- PASS: TestUnavailableBlobStoreAtSettlementIsAnAuthorityFailure (1.80s)\n--- PASS: TestCleanupRemovesOnlyOwnedWorkspace (1.27s)\nPASS\nok  \tgithub.com/stenhigh/prifly/internal/runtime\t2.170s\n",
+    "stderr": "go: downloading github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467\ngo: downloading github.com/santhosh-tekuri/jsonschema/v6 v6.0.3\ngo: downloading go.yaml.in/yaml/v3 v3.0.5\ngo: downloading github.com/mattn/go-sqlite3 v1.14.50\ngo: downloading golang.org/x/text v0.44.0\n"
+  }
+}

@@ -234,10 +234,17 @@ func Capabilities() CapabilityManifest {
 	profile.Capabilities = append(profile.Capabilities, "shared_schema_migration", "project_launch_schema_migration")
 	profile.Capabilities = append(profile.Capabilities, "epic_orchestration", "epic_resource_wait", "epic_parallelism_control")
 	profile.Capabilities = append(profile.Capabilities, "run_chat_link", "monitor_decision_answer")
+	profile.StateVersion, profile.ReadVersion = CoreTestOffloadStateVersion, CoreTestOffloadReadVersion
+	profile.StateVersions = append(profile.StateVersions, CoreTestOffloadStateVersion)
+	profile.ReadVersions = append(profile.ReadVersions, CoreTestOffloadReadVersion)
+	profile.Capabilities = append(profile.Capabilities, "test_offload_admission")
 	return manifest
 }
 
 func supportedRun(r Run) bool {
+	if !testOffloadInvariant(r) {
+		return false
+	}
 	if recoveryInvariant(r) != nil {
 		return false
 	}

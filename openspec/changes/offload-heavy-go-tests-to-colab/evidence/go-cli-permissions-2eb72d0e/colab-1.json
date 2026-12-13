@@ -1,0 +1,240 @@
+{
+  "job": "58f838f408db225a2c97221bad014a316d40c1ea4e58fded64d8bc9f6156096a",
+  "profile": "cpu",
+  "snapshot": {
+    "revision": "2eb72d0e72000597f59c7bf7974c9fc3640d0bcb",
+    "sha256": "f0a36148edd27c10d2542981d042ca53772d82d1c470150632bd8c3afd51464b",
+    "suite": "go-cli-permissions"
+  },
+  "total_seconds": 456.259,
+  "outcome": "cloud_failed",
+  "measured_milliunits": 10,
+  "report": null,
+  "task": "3.2",
+  "started_at": "2026-12-12T11:39:46Z",
+  "finished_at": "2026-12-12T11:47:29Z",
+  "cli_version": "0.1.dev1+gc8e05b653",
+  "go_version": "1.27.5",
+  "package": "./cmd/prifly",
+  "shape": "Standard",
+  "variant": "DEFAULT",
+  "no_paid_overage_confirmed_by_operator": true,
+  "timeout_seconds": 900,
+  "max_rate_milliunits_per_hour": 100,
+  "reservation_milliunits": 25,
+  "endpoint_sha256": "ddccf9572ec6dc9914feebff562e8cccfff4835b7958ef58ad25aa3877146aed",
+  "balance_resolution_milliunits": 10,
+  "samples_milliunits": [
+    {
+      "balance": 799870,
+      "rate": 0,
+      "assignments": 0
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 0,
+      "assignments": 0
+    }
+  ],
+  "observations_milliunits": [
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:40:32+00:00",
+      "phase": "allocated"
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:41:14+00:00",
+      "phase": "allocated"
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:41:31+00:00",
+      "phase": "allocated"
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:42:28+00:00",
+      "phase": "allocated"
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:44:12+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:45:54+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:47:07+00:00",
+      "phase": "executing"
+    }
+  ]
+}

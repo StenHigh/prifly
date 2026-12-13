@@ -308,7 +308,7 @@ func (e *Engine) applyWithReadCut(ctx context.Context, expectedCut *int64, contr
 		if change.RequireStorageBudget && len(change.Data) > 8<<20 {
 			return local.Change{}, local.Reject("state_budget_exhausted", "control and settlement reserve is protected")
 		}
-		if len(change.Events) == 0 {
+		if len(change.Events) == 0 && (eventType != "diagnostic.recorded" || len(r.Diagnostics) == diagnosticStart) {
 			data, _ := canonical(map[string]any{"observation": observed, "status": r.Status})
 			change.Events = []local.EventInput{{Type: eventType, Version: 1, Data: data}}
 		}

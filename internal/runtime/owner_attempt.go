@@ -102,7 +102,7 @@ func (r *Run) ownerRecord(inv *Invocation) *DecisionRecord {
 
 func validateOwnerRecord(r Run, rec DecisionRecord, def DecisionDefinition) error {
 	target := rec.OwnerTarget
-	if r.SchemaVersion != CoreOwnerStateVersion || !ownerDecisionDefinition(def) || rec.AttemptID != "" || target == nil || target.RecordNumber < 1 || target.RecordNumber > len(r.DecisionLedger) || rec.RequestDigest == "" {
+	if !atLeast(r.SchemaVersion, CoreOwnerStateVersion) || !ownerDecisionDefinition(def) || rec.AttemptID != "" || target == nil || target.RecordNumber < 1 || target.RecordNumber > len(r.DecisionLedger) || rec.RequestDigest == "" {
 		return local.ErrIntegrity
 	}
 	a := r.Activations[target.ActivationID]

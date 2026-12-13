@@ -1,0 +1,789 @@
+{
+  "job": "46f1890b2fbbdea45f8749b5db3f22f857ef1399b339b6976660ee7278ccbe5e",
+  "profile": "cpu",
+  "snapshot": {
+    "revision": "2eb72d0e72000597f59c7bf7974c9fc3640d0bcb",
+    "sha256": "f0a36148edd27c10d2542981d042ca53772d82d1c470150632bd8c3afd51464b",
+    "suite": "go-test"
+  },
+  "total_seconds": 1121.33,
+  "outcome": "tests_failed",
+  "measured_milliunits": 20,
+  "report": {
+    "job": "46f1890b2fbbdea45f8749b5db3f22f857ef1399b339b6976660ee7278ccbe5e",
+    "snapshot": {
+      "revision": "2eb72d0e72000597f59c7bf7974c9fc3640d0bcb",
+      "sha256": "f0a36148edd27c10d2542981d042ca53772d82d1c470150632bd8c3afd51464b",
+      "suite": "go-test"
+    },
+    "outcome": "tests",
+    "exit_code": 2,
+    "cpu_count": 2,
+    "setup_seconds": 10.025,
+    "test_seconds": 1007.951,
+    "stdout": "python3 -B test/e2e/go_test_environment.py /tmp/tmpcc8f8_bc/go/bin/go test -timeout 20m ./...\n?   \tgithub.com/stenhigh/prifly/assets\t[no test files]\nok  \tgithub.com/stenhigh/prifly/cmd/prifly\t544.351s\n?   \tgithub.com/stenhigh/prifly/cmd/release-build\t[no test files]\n?   \tgithub.com/stenhigh/prifly/cmd/schema-gen\t[no test files]\n?   \tgithub.com/stenhigh/prifly/examples\t[no test files]\nok  \tgithub.com/stenhigh/prifly/internal/flow\t13.338s\nok  \tgithub.com/stenhigh/prifly/internal/local\t40.609s\n?   \tgithub.com/stenhigh/prifly/internal/projectwire\t[no test files]\n?   \tgithub.com/stenhigh/prifly/internal/purity\t[no test files]\nok  \tgithub.com/stenhigh/prifly/internal/release\t0.413s\n--- FAIL: TestWorktreeRemovalFailureNamesTheClaimAndGitsReason (0.46s)\n    worktrees_test.go:591: a removal that could not happen was reported as a release\n--- FAIL: TestUnavailableBlobStoreAtSettlementIsAnAuthorityFailure (2.13s)\n    busy_authority_test.go:216: an unsealable result was accepted or left open: &{ID:attempt:e86610ddaf81d63fa03d7dcc81ae98ce StepID:step:72147c6c0d1fa41af69ebc0eeb793433 ActivationID:activation:0bbd9c6874c3b1cea96c06c5f8bdf374 Status:completed AdmissionID:admission:c5025adfc26dcb2f430ea9f55699c091 ReservationID:reservation:532c96fa23c4d6b96eb8b69d64a0b7b5 AdmittedVersion:2 ControlEpoch:0 Envelope:{\"admitted_run_version\":2,\"attempt_deadline\":\"2026-12-12T01:45:44.127466685Z\",\"attempt_id\":\"attempt:e86610ddaf81d63fa03d7dcc81ae98ce\",\"authority_id\":\"authority-2ef8679ba499b0231ed5e71932099f6f\",\"budget_reservation_id\":\"reservation:532c96fa23c4d6b96eb8b69d64a0b7b5\",\"claims\":[],\"context_manifest_ref\":{\"artifact_id\":\"artifact:e86610ddaf81d63fa03d7dcc81ae98ce/context\",\"digest\":\"sha256:2d5528f4e8c451b37afda1654442045dcb1c8cca5022e0614ec3738ba24abc16\",\"revision\":1},\"control_epoch\":0,\"dispatch_not_after\":\"2026-12-12T01:46:04.127466685Z\",\"execution_admission_id\":\"admission:c5025adfc26dcb2f430ea9f55699c091\",\"grant_refs\":[],\"input_artifacts\":{\"source\":{\"artifact_id\":\"artifact:dec9a2bd8bbbcacdaafdbac440d309e88471a5fbe987060a135821464c45eaf1\",\"digest\":\"sha256:49faca9d095b7ecc054d09ff17d9313dd7e01eabd1dbf876cdca523e509bc93d\",\"revision\":1}},\"output_contracts\":{\"report\":{\"format\":\"blob\",\"media_types\":[\"text/plain\"],\"required_for\":[\"pass\"]}},\"package_lock_digest\":\"sha256:adce8debc5f1049244a8cdda0c5edb8d0e8e5cbcd05fda62e31d65a8a88f89fb\",\"policy_ref\":{\"digest\":\"sha256:95b274a39a66d0da2b94c0a8233cae74b41a030eb0f67ee3d8b181cf617bcb4c\",\"id\":\"core:policy/local\",\"version\":\"1.0.0\"},\"run_id\":\"run:fcfb7e9bd9c2aa2a1c067f38d65bd56610d492cb90e2af5ab4f19359b2e71321\",\"schema_version\":\"1\",\"stage_activation_id\":\"activation:0bbd9c6874c3b1cea96c06c5f8bdf374\",\"step_instance_id\":\"step:72147c6c0d1fa41af69ebc0eeb793433\",\"step_ref\":{\"digest\":\"sha256:fe4e091392251c542ae283a598208b30c9c4a145d08717625577eb7353878e84\",\"id\":\"test:step/driver\",\"version\":\"1.0.0\"},\"workflow_invocation_id\":\"invocation:052da7627c4bc171905830aff523ffdf\",\"workflow_ref\":{\"digest\":\"sha256:9d326c2f921638ef917e4923ebd417911a417e68e2fc4e884a418c4c5c1027bc\",\"id\":\"test:workflow/core-driver\",\"version\":\"1.0.0\"}} EnvelopeDigest:sha256:f09a2d05f83c6af6ba68414a1784fb768073f30efa509407087239b2be76862f TokenHash:sha256:d058d7207070d99f0262c031338db908a657e2fd8e34d84c1663cf05b2257020 Workspace:/tmp/prifly-tests-0/session-go-tests/TestUnavailableBlobStoreAtSettlementIsAnAuthorityFailure3192797897/001/.prifly/work/e86610ddaf81d63fa03d7dcc81ae98ce Context:{SchemaVersion:local-context/1 Inputs:map[source:{Ref:{ArtifactID:artifact:dec9a2bd8bbbcacdaafdbac440d309e88471a5fbe987060a135821464c45eaf1 Revision:1 Digest:sha256:49faca9d095b7ecc054d09ff17d9313dd7e01eabd1dbf876cdca523e509bc93d} Path:inputs/source}] Outputs:map[report:{ArtifactID:artifact:62393ae36533e609183034a271e70990dfe127b1689e8963bf4303da2c22d005 Revision:1 Path:outputs/report}] Dependencies:[core:adapter/local-process@1.0.0#sha256:0358d4b5da39c89f4e4304a7e89c228373aa946cad638028b7216f9270a9b40d core:policy/local@1.0.0#sha256:95b274a39a66d0da2b94c0a8233cae74b41a030eb0f67ee3d8b181cf617bcb4c core:profile/redaction@1.0.0#sha256:fdc3ab92846f57fc86161ac74e91ea231b279fb6fad82df5f62465a7446f8957 core:resolver/local@1.0.0#sha256:09f0f9a7341ee3e9daf8b2f6576fdaeac5fd588d8103f14d69d720471b0952ad core:schema/core-configuration@1.0.0#sha256:de90144c4480ce9e34303e28f3ba15fc5c76b25b50201ed8e113f91f92868153 core:schema/json-projection@1.0.0#sha256:e6a532398f7a219a61c63f7e60d281feb2aa72ea1f6e79f60de1972121bc4ba4 core:schema/local-configuration@1.0.0#sha256:c386bdf29f98a6d44fa592d6ea0a95c44b40bd8c71cac261ba56a0661c9b469a core:schema/local-context@1.0.0#sha256:8a870566875ae9e68a0ed95eacc7f324c53f5413b6d3c418a930c006f77221bb core:schema/step-result@1.0.0#sha256:0b2a5e44aa00299185d42d092b9f0136bec54359c7f6542c907ad188ad5493dd test:step/driver@1.0.0#sha256:fe4e091392251c542ae283a598208b30c9c4a145d08717625577eb7353878e84 test:workflow/core-driver@1.0.0#sha256:9d326c2f921638ef917e4923ebd417911a417e68e2fc4e884a418c4c5c1027bc snapshot:executors/afa01737906f4301e91244d0ce4d4f7e132e29bff466e97369b1d4d1d02706d0@1.0.0#sha256:afa01737906f4301e91244d0ce4d4f7e132e29bff466e97369b1d4d1d02706d0 lock:b3ca030f0fe01b1792634521c78a14fc622f0029f60a1b8b96ca7507763c931a@1.0.0#sha256:adce8debc5f1049244a8cdda0c5edb8d0e8e5cbcd05fda62e31d65a8a88f89fb] Manifest:<nil> Rendering:<nil> Sources:[]} Admitted:{UTC:2026-12-12T01:45:34.217807014Z Session:clock:78cd6fc35a5666c462cf5e2ec21a179b MonotonicMS:676 Source:go.time.monotonic SuspendBasis:excludes_suspend_on_darwin UTCTrust:local_wall_unqualified} Deadline:{UTC:2026-12-12T01:45:44.127466685Z Session:clock:78cd6fc35a5666c462cf5e2ec21a179b MonotonicMS:10586 Source:go.time.monotonic SuspendBasis:excludes_suspend_on_darwin UTCTrust:local_wall_unqualified} DispatchDeadline:{UTC:2026-12-12T01:46:04.127466685Z Session:clock:78cd6fc35a5666c462cf5e2ec21a179b MonotonicMS:30586 Source:go.time.monotonic SuspendBasis:excludes_suspend_on_darwin UTCTrust:local_wall_unqualified} Dispatch:0xa235530540 Started:0xa2355306c0 CandidateAt:0xa235530420 ExecutorEnd:0xa2355305a0 Settled:0xa235530660 Process:0xa23576afc0 ProcessOutcome:0xa23737c008 Candidate:{\"attempt_id\":\"attempt:e86610ddaf81d63fa03d7dcc81ae98ce\",\"effect_receipt_refs\":[],\"envelope_digest\":\"sha256:f09a2d05f83c6af6ba68414a1784fb768073f30efa509407087239b2be76862f\",\"evidence_refs\":[],\"outputs\":{\"report\":{\"artifact_id\":\"artifact:62393ae36533e609183034a271e70990dfe127b1689e8963bf4303da2c22d005\",\"digest\":\"sha256:68da79f12c156a3ff30e2ecde68c7b15f534becb47b82569cd9db5481a9ec221\",\"revision\":1}},\"run_id\":\"run:fcfb7e9bd9c2aa2a1c067f38d65bd56610d492cb90e2af5ab4f19359b2e71321\",\"schema_version\":\"1\",\"step_instance_id\":\"step:72147c6c0d1fa41af69ebc0eeb793433\",\"summary\":\"driver test\",\"verdict\":\"pass\"} CandidateConflict:false Accepted:0xa235f460b0 ReportedCosts:[] Session:<nil> ModelProfileReport:<nil> QuestionReport:<nil>}\n--- FAIL: TestCleanupRemovesOnlyOwnedWorkspace (1.76s)\n    retention_test.go:215: partial cleanup was not reported {1 16 5877 []} <nil>\nFAIL\nFAIL\tgithub.com/stenhigh/prifly/internal/runtime\t716.241s\nok  \tgithub.com/stenhigh/prifly/internal/testguard\t1.641s\n?   \tgithub.com/stenhigh/prifly/test/fixtures/storage9-writer\t[no test files]\nFAIL\n",
+    "stderr": "go: downloading github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467\ngo: downloading github.com/santhosh-tekuri/jsonschema/v6 v6.0.3\ngo: downloading go.yaml.in/yaml/v3 v3.0.5\ngo: downloading github.com/mattn/go-sqlite3 v1.14.50\ngo: downloading github.com/SherClockHolmes/webpush-go v1.4.0\ngo: downloading golang.org/x/text v0.44.0\ngo: downloading github.com/golang-jwt/jwt/v5 v5.3.1\ngo: downloading golang.org/x/crypto v0.59.0\nmake: *** [Makefile:19: test] Error 1\n"
+  },
+  "command": "GOFLAGS=-count=1 make test",
+  "go_version": "1.27.5",
+  "cli_version": "0.1.dev1+gc8e05b653",
+  "shape": "Standard",
+  "variant": "DEFAULT",
+  "endpoint_sha256": "e7c6c850251d9c64812f19facbc7d80bb44802f3eef10110759fe36dc30ce9c5",
+  "no_paid_overage": true,
+  "max_rate_milliunits_per_hour": 100,
+  "timeout_seconds": 2160,
+  "reservation_milliunits": 60,
+  "balance_resolution_milliunits": 10,
+  "samples_milliunits": [
+    {
+      "balance": 799920,
+      "rate": 0,
+      "assignments": 0
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799900,
+      "rate": 0,
+      "assignments": 0
+    }
+  ],
+  "started_at": "2026-12-12T01:36:16Z",
+  "finished_at": "2026-12-12T01:55:05Z",
+  "observations_milliunits": [
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:36:58+00:00",
+      "phase": "allocated"
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:38:03+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:39:58+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:42:07+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:44:18+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:46:33+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799910,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:48:38+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:50:45+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:52:49+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799900,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:54:54+00:00",
+      "phase": "executing"
+    }
+  ]
+}

@@ -26,6 +26,12 @@ const (
 // retries, and never routes the closure through a declared error handler,
 // because an attested unknown is not a known technical failure.
 func (e *Engine) ResolveObligation(ctx context.Context, runID, commandID, attemptID, checkID, outcome, reason string, expected int64) (local.ApplyResult, error) {
+	return e.ResolveObligationWithTestReport(ctx, runID, commandID, attemptID, checkID, outcome, reason, expected, nil)
+}
+
+// ResolveObligationWithTestReport preserves recovered test evidence without
+// manufacturing a worker verdict or routing an owner attestation as success.
+func (e *Engine) ResolveObligationWithTestReport(ctx context.Context, runID, commandID, attemptID, checkID, outcome, reason string, expected int64, report []byte) (local.ApplyResult, error) {
 	if attemptID == "" && checkID == "" || attemptID != "" && checkID != "" {
 		return local.ApplyResult{}, &flow.Problem{Code: "invalid_resolution", Message: "resolve names exactly one obligation: an attempt or a check"}
 	}
@@ -46,10 +52,26 @@ func (e *Engine) ResolveObligation(ctx context.Context, runID, commandID, attemp
 		event, target = "check.resolved", checkID
 	}
 	payload := map[string]any{"run_id": runID, "target": target, "outcome": outcome, "reason": reason}
+	var recovered *ArtifactRef
+	if report != nil {
+		if attemptID == "" || outcome != ResolveOutcomeApplied {
+			return local.ApplyResult{}, fault("invalid_resolution", "a recovered report requires an applied test attempt")
+		}
+		ref, err := e.sealRecoveredTestReport(ctx, runID, commandID, attemptID, report)
+		if err != nil {
+			return local.ApplyResult{}, err
+		}
+		recovered = &ref
+		payload["recovered_test_report"] = ref
+	}
 	return e.apply(ctx, e.owner, commandID, runID, event, payload, &expected, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		resolution := ObligationResolution{Outcome: outcome, Reason: reason, Actor: e.owner, Observed: obs}
 		if attemptID != "" {
-			return resolveAttempt(r, commandID, attemptID, resolution, obs)
+			change, err := resolveAttempt(r, commandID, attemptID, resolution, obs)
+			if err == nil && recovered != nil {
+				r.Attempts[attemptID].RecoveredTestReport = recovered
+			}
+			return change, err
 		}
 		return resolveCheck(r, commandID, checkID, resolution, obs)
 	})

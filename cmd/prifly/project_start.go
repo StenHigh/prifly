@@ -584,6 +584,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	var requirements projectLaunchRequirements
 	var stageResources map[string][]string
 	var resourceLimits map[string]int64
+	var testOffload *prifly.TestOffload
 	var recoveryPlan *prifly.RecoveryPlan
 	// A continuation whose launch runs the source Run's own workflow resumes
 	// that Run: the recovery plan carries what it accepted before where it
@@ -597,7 +598,10 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		}
 		launch, err := projectCompileLaunch(preflightEngine, compiled, workflowPath)
 		if err == nil {
-			stageResources, resourceLimits, err = projectLaunchResources(root, compiled.Resources, launch.plan)
+			stageResources, resourceLimits, testOffload, err = projectLaunchResources(root, compiled.Resources, launch.plan)
+			if err == nil && testOffload != nil && queueSelection != nil {
+				err = refusal("unsupported_test_offload", "queue launch receipts cannot represent test offload")
+			}
 		}
 		if err == nil && continuation {
 			resuming, err = projectResumes(ctx, preflightEngine, *sourceRun, launch.plan)
@@ -911,7 +915,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 			summary.EpicTask = &projectwire.EpicLaunchReview{OrchestratorID: epicContinuation.OrchestratorID, TaskID: epicContinuation.TaskID, ChatID: epicContinuation.ChatID}
 		}
 
-		summary.ReviewDigest, err = nameArgs.review(summary, compiled.CallExtensions, stageResources, resourceLimits, runName)
+		summary.ReviewDigest, err = nameArgs.review(summary, compiled.CallExtensions, stageResources, resourceLimits, runName, testOffload)
 		if err != nil {
 			return err
 		}
@@ -961,6 +965,9 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 			// second Run waits on one.
 			if line := projectResourceLine(stageResources, resourceLimits); line != "" {
 				fmt.Fprintln(c.errout, line)
+			}
+			if testOffload != nil {
+				fmt.Fprintln(c.errout, "project: test offload enabled in the workflow for", strings.Join(testOffload.Stages, ", "))
 			}
 			return c.emit(summary)
 		}
@@ -1140,8 +1147,8 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 			}
 			currentSummary.Continuation = &currentReview
 		}
-		if compiled.CallExtensions {
-			stageResources, resourceLimits, err = projectLaunchResources(root, compiled.Resources, requirements.plan)
+		if compiled.CallExtensions || testOffload != nil {
+			stageResources, resourceLimits, testOffload, err = projectLaunchResources(root, compiled.Resources, requirements.plan)
 			if err != nil {
 				return err
 			}
@@ -1160,7 +1167,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 				return err
 			}
 		}
-		currentDigest, err := nameArgs.review(currentSummary, compiled.CallExtensions, stageResources, resourceLimits, runName)
+		currentDigest, err := nameArgs.review(currentSummary, compiled.CallExtensions, stageResources, resourceLimits, runName, testOffload)
 		if err != nil {
 			return err
 		}
@@ -1309,7 +1316,7 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 	if len(reviewedProfiles) != 0 {
 		startOptions.ModelProfiles = reviewedProfiles
 	}
-	startOptions.StageResources, startOptions.ResourceLimits = stageResources, resourceLimits
+	startOptions.StageResources, startOptions.ResourceLimits, startOptions.TestOffload = stageResources, resourceLimits, testOffload
 	if preflight.Declared {
 		startOptions.DecisionCatalog, startOptions.DecisionSheet = &preflight.Catalog, &preflight.Sheet
 	}
@@ -1330,7 +1337,8 @@ func (c *cli) projectPrepareAndStart(ctx context.Context, args []string, invocat
 		result.RetiredEditions = retirement.Retire
 	}
 	result = assembleProjectStartResult(result, compiled, preflight, summary, projectStartReceiptMode{
-		recovery: recovering && !resuming, epic: epicSelected || epicContinuation != nil, migrationID: *schemaMigration,
+		testOffload: testOffload != nil,
+		recovery:    recovering && !resuming, epic: epicSelected || epicContinuation != nil, migrationID: *schemaMigration,
 	})
 	if savedMigration != nil {
 		response, err := json.Marshal(result)
@@ -2104,7 +2112,7 @@ func projectAcceptedSavedLaunch(ctx context.Context, engine *prifly.Engine, meta
 	if err := json.Unmarshal(metadata, &result); err != nil {
 		return result, err
 	}
-	if result.SchemaVersion != "project-start/10" || result.RunID != runID || result.SchemaMigrationChoice == nil || result.SchemaMigrationChoice.Source != "saved" {
+	if (result.SchemaVersion != "project-start/10" && result.SchemaVersion != "project-start/12") || result.RunID != runID || result.SchemaMigrationChoice == nil || result.SchemaMigrationChoice.Source != "saved" {
 		return result, local.ErrIntegrity
 	}
 	view, err := engine.View(ctx, runID)

@@ -90,7 +90,7 @@ func (g *generator) schema(t reflect.Type) map[string]any {
 			fields = func(t reflect.Type) {
 				for i := 0; i < t.NumField(); i++ {
 					field := t.Field(i)
-					if ownerAttemptField(t, field.Name) {
+					if ownerAttemptField(t, field.Name) || testOffloadField(t, field.Name) {
 						continue
 					}
 					if t == reflect.TypeFor[prifly.Run]() && field.Name == "SchemaMigration" {
@@ -602,6 +602,7 @@ var documentContracts = []struct {
 	{"light", "generate read-only Light contracts", lightSchema},
 	{"run-retirement", "generate Run retirement review and result", runRetirementSchema},
 	{"owner-attempt", "generate owner-authorized attempt contracts", ownerAttemptSchema},
+	{"test-offload", "generate test offload admission contracts", testOffloadSchema},
 	{"schema-migration", "generate explicit shared schema migration contracts", schemaMigrationSchema},
 	{"launch-schema-migration", "generate saved launch migration choice contracts", launchSchemaMigrationSchema},
 	{"epic-orchestration", "generate epic orchestration and launch contracts", epicOrchestrationSchema},

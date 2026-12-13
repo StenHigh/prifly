@@ -284,6 +284,34 @@ proposal только после указанного prerequisite.
 | Helper `continue` command | Стабильный операторский interface | Создать отдельный proposal после P2-15 |
 | MCP surface | Controlled public protocol | Создать отдельный proposal после P2-15 |
 
+<a id="heavy-tests-providers"></a>
+
+**Будущая работа: вынос тяжёлых тестов.** Статус — план пилота. Первый
+провайдер — Google Colab CPU. Следующий шаг — реализовать и принять
+[пилот Core](../../changes/offload-heavy-go-tests-to-colab/tasks.md).
+Run и агент остаются на исходной машине. Пакет `aif-classic` подключает
+тестовую стадию после поставки контракта Core.
+[Задача пакета](https://github.com/StenHigh/prifly-aif-workflows/issues/36).
+
+| Провайдер | Роль в Pri-Fly | Условие подключения |
+|---|---|---|
+| Google Colab CPU, платный профиль | Первый пилот выноса Go-тестов | Подтвердить разрешённый профиль и положительный баланс. Закрепить SHA, бюджет и тайм-аут. Получить отчёт и подтвердить остановку. [CLI](https://github.com/googlecolab/google-colab-cli) · [Условия](https://research.google.com/colaboratory/faq.html) |
+| GitHub Actions | Действующий основной CI и ворота релиза | Сохранить `verify` и `qualify` по точному SHA. Любое расширение проверить по квоте репозитория. [Квоты](https://docs.github.com/en/billing/reference/product-usage-included) |
+| GitLab-hosted runners | Резерв CI для репозитория в GitLab | Подтвердить наличие репозитория, доступность раннеров и остаток квоты группы. [Квота](https://docs.gitlab.com/ci/pipelines/compute_minutes/) |
+| Google Cloud Build | Резерв для контейнерных проверок | Подключить активный платёжный аккаунт и API. Проверить стандартный пул, отдельную квоту, стоимость трафика и тестовый образ. [Тариф](https://cloud.google.com/build/pricing) |
+| GitHub Codespaces | Интерактивные прогоны и правки до коммита | Согласовать `devcontainer.json`, лимит вычислений и срок хранения диска. [CLI](https://cli.github.com/manual/gh_codespace) · [Квоты](https://docs.github.com/en/billing/reference/product-usage-included) |
+| Oracle Cloud Always Free | Стенд с постоянным диском для Go-проверок на ARM64 | Проверить ёмкость региона, сборку и зависимости на ARM64, правила отзыва VM и хранение данных. [Условия](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) |
+| CircleCI | Резерв CI после пилота Colab | Согласовать доступ к коду, класс машины, лимит кредитов и остановку workflow. [Кредиты](https://circleci.com/docs/guides/plans-pricing/credits/) |
+| Google Colab Free | Ручной эксперимент в блокноте | Соблюдать ограничения бесплатной среды. Оставить вне автоматической очереди. [Условия](https://research.google.com/colaboratory/faq.html) |
+| Google Cloud Shell | Ручная диагностика небольшого Go-теста и Cloud Build | Использовать интерактивную среду в пределах её квот. [Лимиты](https://docs.cloud.google.com/shell/docs/quotas-limits) |
+| Deepnote Free | Совместное исследование обезличенной статистики Run | Использовать редактор. Облачная автоматизация требует отдельного решения и подходящего API-плана. [API](https://deepnote.com/docs/deepnote-api) |
+| Kaggle Notebooks | Исследования на открытых или синтетических данных | Проверить правила использования и права на данные. Оставить вне автоматического Go CI. [Условия](https://www.kaggle.com/aup) |
+| MyBinder | Публичное демо «Попробовать Pri-Fly» | Подготовить малый открытый пример и проверить лимиты памяти и сеанса. [Условия](https://mybinder.readthedocs.io/en/latest/about/user-guidelines.html) |
+
+Другие провайдеры получают отдельное решение после проверки роли, тарифа,
+квоты, разрешённых данных и остановки сеанса. Пилот Colab не меняет очередь
+приёмки P1/P2 и не закрывает ворота выпуска.
+
 Закрытая запись получает ссылку на свой OpenSpec change или release evidence;
 новая запись создаётся только вместе с OpenSpec change. Historical reports и
 архивные документы остаются в Git и archived changes, но не являются вторым

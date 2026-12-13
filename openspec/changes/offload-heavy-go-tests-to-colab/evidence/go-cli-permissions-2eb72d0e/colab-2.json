@@ -1,0 +1,230 @@
+{
+  "task": "3.2",
+  "started_at": "2026-12-12T12:10:57Z",
+  "finished_at": "2026-12-12T12:15:58Z",
+  "cli_version": "0.1.dev1+gc8e05b653",
+  "go_version": "1.27.5",
+  "package": "./cmd/prifly",
+  "profile": "cpu",
+  "shape": "Standard",
+  "variant": "DEFAULT",
+  "no_paid_overage_confirmed_by_operator": true,
+  "timeout_seconds": 900,
+  "max_rate_milliunits_per_hour": 100,
+  "reservation_milliunits": 25,
+  "total_seconds": 293.334,
+  "outcome": "passed",
+  "endpoint_sha256": "eed468f918bad30e0313e7da7e438eb16f8f83db1ed7727730c644216745f03f",
+  "observations_milliunits": [
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T12:11:34+00:00",
+      "phase": "allocated"
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T12:12:49+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T12:14:28+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799860,
+      "rate": 0,
+      "assignments": 0,
+      "checked_at": "2026-12-12T12:15:57+00:00",
+      "phase": "executing"
+    }
+  ],
+  "samples_milliunits": [
+    {
+      "balance": 799860,
+      "rate": 0,
+      "assignments": 0
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799860,
+      "rate": 0,
+      "assignments": 0
+    }
+  ],
+  "measured_milliunits": 0,
+  "balance_resolution_milliunits": 10,
+  "report": {
+    "job": "2f7f9e8a18adc3b24aa570ff7c5846a0feed10b8080f77f2e4135b0716a49f02",
+    "snapshot": {
+      "revision": "2eb72d0e72000597f59c7bf7974c9fc3640d0bcb",
+      "sha256": "f0a36148edd27c10d2542981d042ca53772d82d1c470150632bd8c3afd51464b",
+      "suite": "go-cli-permissions"
+    },
+    "outcome": "tests",
+    "exit_code": 0,
+    "cpu_count": 2,
+    "setup_seconds": 9.733,
+    "test_seconds": 199.365,
+    "test_uid": 65534,
+    "test_gid": 65534,
+    "stdout": "=== RUN   TestProjectOwnedNamingClosedWorkflowBeforeEffects\n=== PAUSE TestProjectOwnedNamingClosedWorkflowBeforeEffects\n=== RUN   TestProjectOwnedNamingReviewFreshnessAndPersistedStart\n=== PAUSE TestProjectOwnedNamingReviewFreshnessAndPersistedStart\n=== RUN   TestProjectOwnedNamingRefusalsAndPathGuards\n=== PAUSE TestProjectOwnedNamingRefusalsAndPathGuards\n=== RUN   TestProjectOwnedNamingChangedAfterSummaryBeforePreflight\n=== PAUSE TestProjectOwnedNamingChangedAfterSummaryBeforePreflight\n=== RUN   TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval\n=== PAUSE TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval\n=== RUN   TestProjectOwnedNamingNamespaceAndFlagRefusals\n=== PAUSE TestProjectOwnedNamingNamespaceAndFlagRefusals\n=== RUN   TestProjectOwnedNamingUnifiedCompositionAndQueue\n=== PAUSE TestProjectOwnedNamingUnifiedCompositionAndQueue\n=== RUN   TestProjectOwnedNamingRecoveryFromTechnicalFailure\n=== PAUSE TestProjectOwnedNamingRecoveryFromTechnicalFailure\n=== RUN   TestProjectOwnedNamingSnapshotOverflowBeforeStartEffects\n=== PAUSE TestProjectOwnedNamingSnapshotOverflowBeforeStartEffects\n=== RUN   TestProjectOwnedNamingRepeatIgnoresFlagOrder\n=== PAUSE TestProjectOwnedNamingRepeatIgnoresFlagOrder\n=== RUN   TestProjectOwnedNamingSourceSnapshotAfterHandover\n=== PAUSE TestProjectOwnedNamingSourceSnapshotAfterHandover\n=== RUN   TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen\n=== PAUSE TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen\n=== CONT  TestProjectOwnedNamingClosedWorkflowBeforeEffects\n=== CONT  TestProjectOwnedNamingUnifiedCompositionAndQueue\n--- PASS: TestProjectOwnedNamingClosedWorkflowBeforeEffects (1.14s)\n=== CONT  TestProjectOwnedNamingNamespaceAndFlagRefusals\n--- PASS: TestProjectOwnedNamingNamespaceAndFlagRefusals (0.67s)\n=== CONT  TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval\n=== RUN   TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/resume\n=== PAUSE TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/resume\n=== RUN   TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/queued-resume\n=== PAUSE TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/queued-resume\n=== RUN   TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/continue-handover\n=== PAUSE TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/continue-handover\n=== RUN   TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/continue-new-commit\n=== PAUSE TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/continue-new-commit\n=== CONT  TestProjectOwnedNamingChangedAfterSummaryBeforePreflight\n=== RUN   TestProjectOwnedNamingChangedAfterSummaryBeforePreflight/false\n=== PAUSE TestProjectOwnedNamingChangedAfterSummaryBeforePreflight/false\n=== RUN   TestProjectOwnedNamingChangedAfterSummaryBeforePreflight/true\n=== PAUSE TestProjectOwnedNamingChangedAfterSummaryBeforePreflight/true\n=== CONT  TestProjectOwnedNamingRefusalsAndPathGuards\n=== RUN   TestProjectOwnedNamingRefusalsAndPathGuards/null\n=== PAUSE TestProjectOwnedNamingRefusalsAndPathGuards/null\n=== RUN   TestProjectOwnedNamingRefusalsAndPathGuards/number\n=== PAUSE TestProjectOwnedNamingRefusalsAndPathGuards/number\n=== RUN   TestProjectOwnedNamingRefusalsAndPathGuards/prose\n=== PAUSE TestProjectOwnedNamingRefusalsAndPathGuards/prose\n=== RUN   TestProjectOwnedNamingRefusalsAndPathGuards/invalid-name\n=== PAUSE TestProjectOwnedNamingRefusalsAndPathGuards/invalid-name\n=== RUN   TestProjectOwnedNamingRefusalsAndPathGuards/remote\n=== PAUSE TestProjectOwnedNamingRefusalsAndPathGuards/remote\n=== RUN   TestProjectOwnedNamingRefusalsAndPathGuards/fragment\n=== PAUSE TestProjectOwnedNamingRefusalsAndPathGuards/fragment\n=== CONT  TestProjectOwnedNamingReviewFreshnessAndPersistedStart\n=== RUN   TestProjectOwnedNamingReviewFreshnessAndPersistedStart/unused-value\n=== RUN   TestProjectOwnedNamingReviewFreshnessAndPersistedStart/schema\n=== RUN   TestProjectOwnedNamingReviewFreshnessAndPersistedStart/declaration\n--- PASS: TestProjectOwnedNamingUnifiedCompositionAndQueue (10.53s)\n=== CONT  TestProjectOwnedNamingRepeatIgnoresFlagOrder\n--- PASS: TestProjectOwnedNamingReviewFreshnessAndPersistedStart (8.97s)\n    --- PASS: TestProjectOwnedNamingReviewFreshnessAndPersistedStart/unused-value (0.34s)\n    --- PASS: TestProjectOwnedNamingReviewFreshnessAndPersistedStart/schema (0.59s)\n    --- PASS: TestProjectOwnedNamingReviewFreshnessAndPersistedStart/declaration (0.67s)\n=== CONT  TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen\n=== RUN   TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen/owned-naming=false\n=== PAUSE TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen/owned-naming=false\n=== RUN   TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen/owned-naming=true\n=== PAUSE TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen/owned-naming=true\n=== CONT  TestProjectOwnedNamingSourceSnapshotAfterHandover\n=== RUN   TestProjectOwnedNamingSourceSnapshotAfterHandover/released-false\n=== PAUSE TestProjectOwnedNamingSourceSnapshotAfterHandover/released-false\n=== RUN   TestProjectOwnedNamingSourceSnapshotAfterHandover/released-true\n=== PAUSE TestProjectOwnedNamingSourceSnapshotAfterHandover/released-true\n=== CONT  TestProjectOwnedNamingRecoveryFromTechnicalFailure\n--- PASS: TestProjectOwnedNamingRepeatIgnoresFlagOrder (1.37s)\n=== CONT  TestProjectOwnedNamingSnapshotOverflowBeforeStartEffects\n--- PASS: TestProjectOwnedNamingSnapshotOverflowBeforeStartEffects (0.56s)\n=== CONT  TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/resume\n--- PASS: TestProjectOwnedNamingRecoveryFromTechnicalFailure (3.94s)\n=== CONT  TestProjectOwnedNamingChangedAfterSummaryBeforePreflight/false\n=== CONT  TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/continue-new-commit\n=== CONT  TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/continue-handover\n=== CONT  TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/queued-resume\n=== CONT  TestProjectOwnedNamingRefusalsAndPathGuards/null\n=== CONT  TestProjectOwnedNamingChangedAfterSummaryBeforePreflight/true\n--- PASS: TestProjectOwnedNamingChangedAfterSummaryBeforePreflight (0.00s)\n    --- PASS: TestProjectOwnedNamingChangedAfterSummaryBeforePreflight/false (0.65s)\n    --- PASS: TestProjectOwnedNamingChangedAfterSummaryBeforePreflight/true (0.86s)\n=== CONT  TestProjectOwnedNamingRefusalsAndPathGuards/fragment\n=== CONT  TestProjectOwnedNamingRefusalsAndPathGuards/remote\n=== CONT  TestProjectOwnedNamingRefusalsAndPathGuards/invalid-name\n=== CONT  TestProjectOwnedNamingRefusalsAndPathGuards/prose\n=== CONT  TestProjectOwnedNamingRefusalsAndPathGuards/number\n--- PASS: TestProjectOwnedNamingRefusalsAndPathGuards (0.00s)\n    --- PASS: TestProjectOwnedNamingRefusalsAndPathGuards/null (0.73s)\n    --- PASS: TestProjectOwnedNamingRefusalsAndPathGuards/fragment (0.56s)\n    --- PASS: TestProjectOwnedNamingRefusalsAndPathGuards/remote (0.50s)\n    --- PASS: TestProjectOwnedNamingRefusalsAndPathGuards/invalid-name (0.53s)\n    --- PASS: TestProjectOwnedNamingRefusalsAndPathGuards/prose (0.49s)\n    --- PASS: TestProjectOwnedNamingRefusalsAndPathGuards/number (0.52s)\n=== CONT  TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen/owned-naming=false\n=== CONT  TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen/owned-naming=true\n--- PASS: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval (0.00s)\n    --- PASS: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/resume (4.14s)\n    --- PASS: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/continue-new-commit (5.42s)\n    --- PASS: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/continue-handover (5.81s)\n    --- PASS: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/queued-resume (6.53s)\n=== CONT  TestProjectOwnedNamingSourceSnapshotAfterHandover/released-false\n=== CONT  TestProjectOwnedNamingSourceSnapshotAfterHandover/released-true\n--- PASS: TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen (0.00s)\n    --- PASS: TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen/owned-naming=false (3.17s)\n    --- PASS: TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen/owned-naming=true (3.11s)\n--- PASS: TestProjectOwnedNamingSourceSnapshotAfterHandover (0.00s)\n    --- PASS: TestProjectOwnedNamingSourceSnapshotAfterHandover/released-false (6.75s)\n    --- PASS: TestProjectOwnedNamingSourceSnapshotAfterHandover/released-true (6.62s)\nPASS\nok  \tgithub.com/stenhigh/prifly/cmd/prifly\t37.085s\n",
+    "stderr": "go: downloading github.com/SherClockHolmes/webpush-go v1.4.0\ngo: downloading go.yaml.in/yaml/v3 v3.0.5\ngo: downloading github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467\ngo: downloading github.com/santhosh-tekuri/jsonschema/v6 v6.0.3\ngo: downloading github.com/mattn/go-sqlite3 v1.14.50\ngo: downloading github.com/golang-jwt/jwt/v5 v5.3.1\ngo: downloading golang.org/x/crypto v0.59.0\ngo: downloading golang.org/x/text v0.44.0\n"
+  },
+  "job": "2f7f9e8a18adc3b24aa570ff7c5846a0feed10b8080f77f2e4135b0716a49f02",
+  "snapshot": {
+    "revision": "2eb72d0e72000597f59c7bf7974c9fc3640d0bcb",
+    "sha256": "f0a36148edd27c10d2542981d042ca53772d82d1c470150632bd8c3afd51464b",
+    "suite": "go-cli-permissions"
+  }
+}

@@ -31,7 +31,8 @@ type projectLocalSettings struct {
 	ModelProfiles map[string]map[string]map[string]string
 	// ResourceLimits is what THIS machine allows for a project resource; it
 	// replaces the limit extend.yaml gives, not the stages.
-	ResourceLimits map[string]int64
+	ResourceLimits     map[string]int64
+	TestOffloadProfile string
 }
 
 func projectLocalExecution(root string) (authority string, executables map[string]string, err error) {
@@ -199,7 +200,21 @@ func parseProjectLocalExecution(root string, data []byte) (projectLocalSettings,
 			limits[name] = resource.Limit
 		}
 	}
-	return projectLocalSettings{Authority: authority, Executables: executables, Environment: environment, EnvironmentFrom: sources, ModelProfiles: profiles, ResourceLimits: limits}, nil
+	var offloadProfile string
+	if value, exists := object["test_offload_profile"]; exists {
+		path, ok := value.(string)
+		if !ok || !filepath.IsAbs(path) {
+			return projectLocalSettings{}, refusal("project_local_invalid", "test_offload_profile must be an absolute path outside the repository and authority")
+		}
+		offloadProfile, err = canonicalProjectPath(path)
+		if err != nil {
+			return projectLocalSettings{}, err
+		}
+		if projectPathsOverlap(project, offloadProfile) || projectPathsOverlap(authority, offloadProfile) {
+			return projectLocalSettings{}, refusal("project_local_invalid", "test_offload_profile must be outside the repository and authority")
+		}
+	}
+	return projectLocalSettings{Authority: authority, Executables: executables, Environment: environment, EnvironmentFrom: sources, ModelProfiles: profiles, ResourceLimits: limits, TestOffloadProfile: offloadProfile}, nil
 }
 
 // Validate the full settings before publishing any part of the edit.

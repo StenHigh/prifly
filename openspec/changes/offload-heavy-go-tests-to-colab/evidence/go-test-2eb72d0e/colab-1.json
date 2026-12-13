@@ -1,0 +1,110 @@
+{
+  "job": "db06c8713e8c0ceceda3482789fc4ca502b7b5d85540e172cf5b21f916576c07",
+  "profile": "cpu",
+  "snapshot": {
+    "revision": "2eb72d0e72000597f59c7bf7974c9fc3640d0bcb",
+    "sha256": "f0a36148edd27c10d2542981d042ca53772d82d1c470150632bd8c3afd51464b",
+    "suite": "go-test"
+  },
+  "total_seconds": 245.152,
+  "outcome": "cloud_failed",
+  "measured_milliunits": 0,
+  "report": null,
+  "command": "GOFLAGS=-count=1 make test",
+  "go_version": "1.27.5",
+  "cli_version": "0.1.dev1+gc8e05b653",
+  "shape": "Standard",
+  "variant": "DEFAULT",
+  "endpoint_sha256": "f4a573311e6fedc3c136b411d7b96c2d9071f2ec472b483434c03d8fa2fdd8ef",
+  "no_paid_overage": true,
+  "max_rate_milliunits_per_hour": 100,
+  "timeout_seconds": 2160,
+  "reservation_milliunits": 60,
+  "balance_resolution_milliunits": 10,
+  "samples_milliunits": [
+    {
+      "balance": 799920,
+      "rate": 0,
+      "assignments": 0
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 0,
+      "assignments": 0
+    }
+  ],
+  "started_at": "2026-12-12T01:18:40Z",
+  "finished_at": "2026-12-12T01:22:59Z",
+  "execution_error": "Colab command was unavailable: usage",
+  "observations_milliunits": [
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:19:35+00:00",
+      "phase": "allocated"
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T01:21:12+00:00",
+      "phase": "executing"
+    }
+  ]
+}

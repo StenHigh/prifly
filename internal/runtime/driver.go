@@ -279,7 +279,7 @@ func (e *Engine) Drive(ctx context.Context, runID string, options ...DriveOption
 					return err
 				}
 			case "step":
-				if err := e.admit(ctx, r, v, p, a); err != nil {
+				if err := e.admitStage(ctx, r, v, p, a); err != nil {
 					var rejection *local.Rejection
 					if epicBinding != nil && errors.As(err, &rejection) && rejection.Code == "resource_busy" {
 						if recordErr := e.recordEpicResourceWait(ctx, r, v.Snapshot.Version, a.ID); recordErr != nil {
@@ -427,7 +427,11 @@ func (e *Engine) finish(ctx context.Context, r Run, v local.ReadView, p *flow.Pl
 	return err
 }
 
-func (e *Engine) admit(ctx context.Context, r Run, v local.ReadView, p *flow.Plan, a *Activation) (err error) {
+func (e *Engine) admit(ctx context.Context, r Run, v local.ReadView, p *flow.Plan, a *Activation) error {
+	return e.admitAt(ctx, r, v, p, a, nil)
+}
+
+func (e *Engine) admitAt(ctx context.Context, r Run, v local.ReadView, p *flow.Plan, a *Activation, placement *TestPlacement) (err error) {
 	stage := p.Workflow.Definition.Stages[a.StageID]
 	step := p.Steps[a.StageID]
 	if !isInvocationState(r.SchemaVersion) && len(r.Attempts) >= int(p.Workflow.Limits.MaxStepInstances) {
@@ -722,7 +726,11 @@ func (e *Engine) admit(ctx context.Context, r Run, v local.ReadView, p *flow.Pla
 	if err != nil {
 		return err
 	}
-	_, err = e.applyWithReadCut(ctx, ownershipCut, pin, pins, nil, claimMutation, nil, e.owner, commandID, r.ID, "attempt.admitted", map[string]any{"attempt_id": attemptID, "envelope_digest": rawDigest(envelopeBytes), "reservation_id": reservationID}, &v.Snapshot.Version, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
+	payload := map[string]any{"attempt_id": attemptID, "envelope_digest": rawDigest(envelopeBytes), "reservation_id": reservationID}
+	if placement != nil {
+		payload["test_placement"] = placement
+	}
+	_, err = e.applyWithReadCut(ctx, ownershipCut, pin, pins, nil, claimMutation, nil, e.owner, commandID, r.ID, "attempt.admitted", payload, &v.Snapshot.Version, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		if blocked != nil {
 			return local.Change{}, blocked
 		}
@@ -766,7 +774,7 @@ func (e *Engine) admit(ctx context.Context, r Run, v local.ReadView, p *flow.Pla
 			deadline, dispatchDeadline = handed, handed
 			handoff.Handed, handoff.DeadlineTrust = obs, obs.UTCTrust
 		}
-		r.Attempts[attemptID] = &Attempt{Session: handoff, ID: attemptID, StepID: a.StepID, ActivationID: a.ID, Status: "pending", AdmissionID: admissionID, ReservationID: reservationID, AdmittedVersion: s.Version + 1, ControlEpoch: r.ControlEpoch, Envelope: envelopeBytes, EnvelopeDigest: rawDigest(envelopeBytes), Workspace: workspace, Context: manifest, Admitted: obs, Deadline: deadline, DispatchDeadline: dispatchDeadline}
+		r.Attempts[attemptID] = &Attempt{Session: handoff, ID: attemptID, StepID: a.StepID, ActivationID: a.ID, Status: "pending", AdmissionID: admissionID, ReservationID: reservationID, AdmittedVersion: s.Version + 1, ControlEpoch: r.ControlEpoch, Envelope: envelopeBytes, EnvelopeDigest: rawDigest(envelopeBytes), Workspace: workspace, Context: manifest, Admitted: obs, Deadline: deadline, DispatchDeadline: dispatchDeadline, TestPlacement: placement}
 		if timedSession(r.Attempts[attemptID]) {
 			if err := recordTimedDelivery(r.Attempts[attemptID], obs); err != nil {
 				return local.Change{}, err
@@ -786,7 +794,11 @@ func (e *Engine) admit(ctx context.Context, r Run, v local.ReadView, p *flow.Pla
 		if err := r.setInvocationStatus(a.InvocationID, "running", nil); err != nil {
 			return local.Change{}, err
 		}
-		change := local.Change{AcquireSlot: attemptID, AcquireResources: r.resourcesFor(a.ID)}
+		claims := r.resourcesFor(a.ID)
+		if placement != nil && placement.Provider != "" {
+			claims = slices.DeleteFunc(claims, func(claim local.ResourceClaim) bool { return claim.Name == testLocalResource })
+		}
+		change := local.Change{AcquireSlot: attemptID, AcquireResources: claims}
 		if isInvocationState(r.SchemaVersion) {
 			data, err := canonical(map[string]any{"attempt_id": attemptID, "step_instance_id": a.StepID, "stage_activation_id": a.ID, "workflow_invocation_id": a.InvocationID, "envelope_digest": r.Attempts[attemptID].EnvelopeDigest, "observation": obs})
 			if err != nil {
@@ -1112,6 +1124,10 @@ func (e *Engine) executePending(ctx context.Context, r Run, v local.ReadView, a 
 	if err := verifyWorkspace(a, executor); err != nil {
 		return failBeforeStart(driverFailureCode(err, "workspace_validation_failed"))
 	}
+	placementEnv, err := testProviderEnvironment(r, a)
+	if err != nil {
+		return errors.Join(err, failBeforeStart(driverFailureCode(err, "test_offload_profile_unavailable")))
+	}
 	// The declared sources are read here, at the moment of dispatch, and never
 	// when the binding was sealed: a value read at launch would sit in the
 	// Run's saved state and in every document made from it. A refusal here
@@ -1241,6 +1257,9 @@ func (e *Engine) executePending(ctx context.Context, r Run, v local.ReadView, a 
 		env[name] = value
 	}
 	for name, value := range fromSources {
+		env[name] = value
+	}
+	for name, value := range placementEnv {
 		env[name] = value
 	}
 	// A program is handed the Run's claimed repository workspace the way a host
@@ -1569,7 +1588,7 @@ func (e *Engine) observeResult(ctx context.Context, runID, attemptID string, o l
 }
 
 func (e *Engine) acceptedOutputs(r Run, a *Attempt, step flow.StepDefinition, p *flow.Plan, result Result) error {
-	_, err := e.resultOutputs(r, a, step, p, result, false)
+	_, _, err := e.resultOutputs(r, a, step, p, result, false)
 	return err
 }
 
@@ -1647,14 +1666,20 @@ func (e *Engine) readResultOutputs(r Run, a *Attempt, step flow.StepDefinition, 
 	return contents, nil
 }
 
-func (e *Engine) resultOutputs(r Run, a *Attempt, step flow.StepDefinition, p *flow.Plan, result Result, deferred bool) (map[string]Artifact, error) {
+func (e *Engine) resultOutputs(r Run, a *Attempt, step flow.StepDefinition, p *flow.Plan, result Result, deferred bool) (map[string]Artifact, string, error) {
 	contents, err := e.readResultOutputs(r, a, step, p, result)
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	// Check the exact digest-verified report before publishing outputs or
+	// releasing the attempt for deferred acceptance.
+	refusal, err := validateTestSettlement(contents["report"], a, &result)
+	if err != nil {
+		return nil, "", err
 	}
 	activation := r.Activations[a.ActivationID]
 	if activation == nil {
-		return nil, local.ErrIntegrity
+		return nil, "", local.ErrIntegrity
 	}
 	outputs := map[string]Artifact{}
 	for port, ref := range result.Outputs {
@@ -1666,14 +1691,14 @@ func (e *Engine) resultOutputs(r Run, a *Attempt, step flow.StepDefinition, p *f
 		data := contents[port]
 		if workspaceTreeBinding(step, port) != nil {
 			if deferred {
-				return nil, fault("workspace_tree_deferred_acceptance_unsupported", "")
+				return nil, "", fault("workspace_tree_deferred_acceptance_unsupported", "")
 			}
 			artifact, err := e.sealWorkspaceTreeOutput(r, a, step, definition, port, ref, data)
 			if err != nil {
-				return nil, err
+				return nil, "", err
 			}
 			if err := e.validatePortArtifact(p, definition.Port, artifact, data); err != nil {
-				return nil, err
+				return nil, "", err
 			}
 			outputs[port] = artifact
 			continue
@@ -1686,17 +1711,17 @@ func (e *Engine) resultOutputs(r Run, a *Attempt, step flow.StepDefinition, p *f
 			artifact, err = e.putArtifact(data, definition.Format, definition.SchemaRef, slot.ArtifactID, producer, nil, r.registry(), portMedia(definition.Port))
 		}
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if artifact.Ref() != ref {
-			return nil, outputProblem("output_seal_mismatch", port, "the sealed artifact identity differs from the reported one")
+			return nil, "", outputProblem("output_seal_mismatch", port, "the sealed artifact identity differs from the reported one")
 		}
 		if err := e.validatePortArtifact(p, definition.Port, artifact, data); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		outputs[port] = artifact
 	}
-	return outputs, nil
+	return outputs, refusal, nil
 }
 
 // settlementEvidence names what a settlement rests on. A managed attempt rests
@@ -1737,6 +1762,7 @@ func (e *Engine) settleWith(ctx context.Context, runID, attemptID string, eviden
 	}
 	p, planErr := r.planFor(activation.InvocationID)
 	var accepted *Result
+	var refusal string
 	var pending *PendingAcceptance
 	var outputWrites []local.AuthorityMutation
 	failure := evidence.Failure
@@ -1784,7 +1810,8 @@ func (e *Engine) settleWith(ctx context.Context, runID, attemptID string, eviden
 			failure, detail = "result_schema_invalid", err.Error()
 		} else {
 			deferred := isContextState(r.SchemaVersion) && hasStepAcceptanceChecks(step)
-			outputs, err := e.resultOutputs(r, a, step, p, value, deferred)
+			var outputs map[string]Artifact
+			outputs, refusal, err = e.resultOutputs(r, a, step, p, value, deferred)
 			if err != nil {
 				failure, detail = sealingClass(err, "invalid_output"), err.Error()
 			} else if deferred {
@@ -1926,6 +1953,9 @@ func (e *Engine) settleWith(ctx context.Context, runID, attemptID string, eviden
 			} else {
 				r.Status, r.Settled = "cancelled", &obs
 			}
+		} else if refusal != "" && accepted != nil {
+			current.Status, current.Accepted = "completed", accepted
+			return change, recordTestDecline(r, current, commandID, refusal, obs)
 		} else if accepted != nil {
 			current.Accepted = accepted
 			current.Status = "completed"
@@ -1975,6 +2005,10 @@ func (e *Engine) settleWith(ctx context.Context, runID, attemptID string, eviden
 		}
 		return change, nil
 	}, outputWrites...)
+	if err == nil && refusal != "" && accepted != nil && !r.cancelRequestedFor(activation.InvocationID) {
+		// End this drive after the durable release. Do not spin on the same activation.
+		return fault("test_execution_unavailable", testRefusalMessage(refusal))
+	}
 	return err
 }
 

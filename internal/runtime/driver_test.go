@@ -37,6 +37,10 @@ type driverShape struct {
 	Workflow           func(*flow.WorkflowRevision)
 }
 
+func driverModeHasReport(mode string) bool {
+	return slices.Contains([]string{"offload-pass", "commit-pass", "commit-wait", "commit-consumer", "bad-digest", "bad-json", "mixed-pass", "mixed-check-fail"}, mode)
+}
+
 func driverProject(t testing.TB, mode string, timeoutMS int64, shapes ...driverShape) (*Engine, string) {
 	t.Helper()
 	var budget int64
@@ -95,7 +99,7 @@ func driverProject(t testing.TB, mode string, timeoutMS int64, shapes ...driverS
 			e.Config.ConfigurationSchemaRef = builtinVersionRef(defs, "core:schema/core-configuration", "2.0.0")
 		}
 	}
-	withReport := slices.Contains([]string{"commit-pass", "commit-wait", "commit-consumer", "bad-digest", "bad-json", "mixed-pass", "mixed-check-fail"}, mode)
+	withReport := driverModeHasReport(mode)
 	if mode == "bad-json" {
 		schema := []byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["value"],"properties":{"value":{"type":"integer"}},"additionalProperties":false}`)
 		digest, err := flow.Digest(schema)
@@ -1792,7 +1796,7 @@ func TestDriverWorkerHelper(t *testing.T) {
 	if json.Unmarshal(envelopeBytes, &envelope) != nil {
 		os.Exit(91)
 	}
-	withReport := slices.Contains([]string{"commit-pass", "commit-wait", "commit-consumer", "bad-digest", "bad-json", "mixed-pass", "mixed-check-fail", "blocked-report"}, mode)
+	withReport := driverModeHasReport(mode) || mode == "blocked-report"
 	if mode == "crash-short" || withReport {
 		starts, err := os.OpenFile("worker-starts", os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
 		if err != nil {
@@ -1981,6 +1985,9 @@ func TestDriverWorkerHelper(t *testing.T) {
 		}
 		slot := manifest.Outputs["report"]
 		data := []byte("accepted output\n")
+		if mode == "offload-pass" {
+			data = offloadPassReport(t, envelope.RunID)
+		}
 		if mode == "bad-json" {
 			data = []byte(`{"value":`)
 		}
