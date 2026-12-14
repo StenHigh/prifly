@@ -78,6 +78,7 @@ Capability без public handler описывается как contract boundary
 | `epic_parallelism_control` | [Процедура](epics.md) | [Начальный лимит](../authoring/epic-plan-guide.md#начальный-лимит) |
 | `light_task_board` | [Процедура](observability.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `project_task_queue` | [Процедура](operations.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
+| `test_offload_admission` | [Процедура](operations.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `program_live_output` | [Процедура](observability.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `program_progress` | [Процедура](observability.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |
 | `declared_technical_retries` | [Процедура](authoring.md) | [Author index](../README.md#что-умеет-движок-и-где-это-показано) |

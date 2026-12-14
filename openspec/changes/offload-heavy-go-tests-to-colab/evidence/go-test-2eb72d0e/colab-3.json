@@ -1,0 +1,792 @@
+{
+  "job": "379c70b5dec8ce88977e3ea1d68849c050075c77f84203c4a0bff7ca0f928e50",
+  "profile": "cpu",
+  "snapshot": {
+    "revision": "2eb72d0e72000597f59c7bf7974c9fc3640d0bcb",
+    "sha256": "f0a36148edd27c10d2542981d042ca53772d82d1c470150632bd8c3afd51464b",
+    "suite": "go-test"
+  },
+  "total_seconds": 1081.422,
+  "outcome": "tests_failed",
+  "measured_milliunits": 20,
+  "report": {
+    "job": "379c70b5dec8ce88977e3ea1d68849c050075c77f84203c4a0bff7ca0f928e50",
+    "snapshot": {
+      "revision": "2eb72d0e72000597f59c7bf7974c9fc3640d0bcb",
+      "sha256": "f0a36148edd27c10d2542981d042ca53772d82d1c470150632bd8c3afd51464b",
+      "suite": "go-test"
+    },
+    "outcome": "tests",
+    "exit_code": 2,
+    "cpu_count": 2,
+    "setup_seconds": 10.971,
+    "test_seconds": 970.299,
+    "test_uid": 65534,
+    "test_gid": 65534,
+    "stdout": "python3 -B test/e2e/go_test_environment.py /tmp/tmpmu7rvzav/go/bin/go test -timeout 20m ./...\n?   \tgithub.com/stenhigh/prifly/assets\t[no test files]\n--- FAIL: TestProjectOwnedNamingRepeatIgnoresFlagOrder (0.82s)\n    project_owned_naming_test.go:631: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingRepeatIgnoresFlagOrder3350019229/001/repository --launch inspect --host codex-cli --workspace worktree --naming-input identity=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingRepeatIgnoresFlagOrder3350019229/001/repository/naming.json --naming-input origin=origin.json]: 2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:9a6e0d224d643ba160533da49d365302\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n--- FAIL: TestProjectOwnedNamingSnapshotOverflowBeforeStartEffects (1.02s)\n    project_owned_naming_test.go:611: 2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:2b94209374d74327ab84637c57f09598\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n        \n--- FAIL: TestProjectOwnedNamingRecoveryFromTechnicalFailure (1.68s)\n    project_owned_naming_test.go:530: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingRecoveryFromTechnicalFailure1485499604/001/repository --launch source --host codex-cli --workspace worktree --input task=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingRecoveryFromTechnicalFailure1485499604/001/repository/task.json --naming-input identity=naming.json]: exit=2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:61bfbbe2ace97b2ea5a8715380ed5e6f\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n--- FAIL: TestProjectOwnedNamingUnifiedCompositionAndQueue (0.44s)\n    project_owned_naming_test.go:476: project_worktree_input_invalid: openat tmpmu7rvzav: permission denied\n--- FAIL: TestProjectOwnedNamingNamespaceAndFlagRefusals (2.02s)\n    project_owned_naming_test.go:451: namespaces overlap  {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:2088236628ceb703e2d001af3e08caed\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n        \n--- FAIL: TestProjectOwnedNamingReviewFreshnessAndPersistedStart (1.30s)\n    project_owned_naming_test.go:100: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingReviewFreshnessAndPersistedStart4124617823/001/repository --launch inspect --host codex-cli --workspace worktree --naming-input identity=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingReviewFreshnessAndPersistedStart4124617823/001/repository/naming.json]: 2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:ee62615db2cc7db072c4cb6f95ecfef6\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n--- FAIL: TestProjectOwnedNamingClosedWorkflowBeforeEffects (1.10s)\n    project_owned_naming_test.go:44: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingClosedWorkflowBeforeEffects586077319/001/repository --launch inspect --host codex-cli --workspace worktree --naming-input identity=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingClosedWorkflowBeforeEffects586077319/003/identity.json]: 2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:639e6effeed70831c5194d8321ff62bf\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n--- FAIL: TestProjectOwnedNamingSourceSnapshotAfterHandover (0.00s)\n    --- FAIL: TestProjectOwnedNamingSourceSnapshotAfterHandover/released-false (1.82s)\n        project_owned_naming_test.go:649: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterHandoverreleased-false1790896524/001/repository --launch source --host codex-cli --workspace worktree --input task=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterHandoverreleased-false1790896524/001/repository/task.json --naming-input identity=naming.json]: exit=2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:fdb67d5f560b05dbe35e74a4c0d54861\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n    --- FAIL: TestProjectOwnedNamingSourceSnapshotAfterHandover/released-true (0.95s)\n        project_owned_naming_test.go:649: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterHandoverreleased-true2053856757/001/repository --launch source --host codex-cli --workspace worktree --input task=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterHandoverreleased-true2053856757/001/repository/task.json --naming-input identity=naming.json]: exit=2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:0756c7729f2f0fa77824a7cf1135ba91\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n--- FAIL: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval (0.00s)\n    --- FAIL: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/resume (0.93s)\n        project_owned_naming_test.go:279: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterPolicyRemovalresume1674114352/001/repository --launch source --host codex-cli --workspace worktree --input task=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterPolicyRemovalresume1674114352/001/repository/task.json --naming-input identity=naming.json]: exit=2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:a6fefd6cb502b4a559ff32d8d4070a06\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n    --- FAIL: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/continue-new-commit (1.60s)\n        project_owned_naming_test.go:279: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterPolicyRemovalcontinue-1179628013/001/repository --launch source --host codex-cli --workspace worktree --input task=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterPolicyRemovalcontinue-1179628013/001/repository/task.json --naming-input identity=naming.json]: exit=2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:2cbaab8c74245521120d820683c900ed\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n    --- FAIL: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/continue-handover (1.72s)\n        project_owned_naming_test.go:279: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterPolicyRemovalcontinue-4004352106/001/repository --launch source --host codex-cli --workspace worktree --input task=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterPolicyRemovalcontinue-4004352106/001/repository/task.json --naming-input identity=naming.json]: exit=2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:73bce471f214a3d9337d4d622d1b3bb5\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n    --- FAIL: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval/queued-resume (3.19s)\n        project_owned_naming_test.go:279: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterPolicyRemovalqueued-re2440622696/001/repository --launch source --host codex-cli --workspace worktree --input task=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingSourceSnapshotAfterPolicyRemovalqueued-re2440622696/001/repository/task.json --naming-input identity=naming.json --task-id queue-task:bba3a2f65245d0f5c09b4bfbdee3b68a16f921e9f70d5937117d1af96fca7261 --task-owner host:source --task-revision 1 --task-claim-generation 1 --command-id command:queue-source-start]: exit=2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:e16f6f3014fc2115880202aa220284f6\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n--- FAIL: TestProjectOwnedNamingChangedAfterSummaryBeforePreflight (0.00s)\n    --- FAIL: TestProjectOwnedNamingChangedAfterSummaryBeforePreflight/false (1.17s)\n        project_owned_naming_test.go:213: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingChangedAfterSummaryBeforePreflightfalse55586057/001/repository --launch inspect --host codex-cli --workspace worktree --naming-input identity=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingChangedAfterSummaryBeforePreflightfalse55586057/001/repository/naming.json]: 2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:bec8879d9751df12c84f71204916ad73\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n    --- FAIL: TestProjectOwnedNamingChangedAfterSummaryBeforePreflight/true (1.91s)\n        project_owned_naming_test.go:213: [project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingChangedAfterSummaryBeforePreflighttrue3848147792/001/repository --launch inspect --host codex-cli --workspace worktree --naming-input identity=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestProjectOwnedNamingChangedAfterSummaryBeforePreflighttrue3848147792/001/repository/naming.json --task-id queue-task:b92463219cbb1e4219c474dd47c161e99a80ccd4954939677c3a1af87dc7a164 --task-owner host:naming --task-revision 1 --task-claim-generation 1 --command-id command:naming-start]: 2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:75ce7cd6f4b5ff5cdd712397a9b3bbfc\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n--- FAIL: TestProjectOwnedNamingRefusalsAndPathGuards (0.00s)\n    --- FAIL: TestProjectOwnedNamingRefusalsAndPathGuards/fragment (1.97s)\n        project_owned_naming_test.go:195: 2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:107173c6bfebce5acd3e27ed7ac7c950\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n    --- FAIL: TestProjectOwnedNamingRefusalsAndPathGuards/invalid-name (1.05s)\n        project_owned_naming_test.go:195: 2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:f95ff0c92fffb573a0c9556bc59d7eef\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\n--- FAIL: TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen (0.00s)\n    --- FAIL: TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen/owned-naming=true (7.86s)\n        schema_migration_test.go:247: [--project /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTe479833846/002/authority project questionnaire --prepare --repository /tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTe479833846/001/repository --launch inspect --host codex-cli --workspace worktree --naming-input identity=/tmp/tmpmu7rvzav/home/prifly-tests-65534/session-go-tests/TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTe479833846/001/repository/naming.json --schema-migration schema-migration:1cd8c30efd9769b8f8f75814059c4419f276e03435e7e97118d83d8344c5106a]: 2 {\"schema_version\":\"1\",\"code\":\"project_worktree_input_invalid\",\"message\":\"openat tmpmu7rvzav: permission denied\",\"retryable\":false,\"correlation_id\":\"correlation:88b03b53229090f7d4eabaf8ff512814\",\"violations\":[],\"safe_next_actions\":[\"help\"]}\nFAIL\nFAIL\tgithub.com/stenhigh/prifly/cmd/prifly\t490.324s\n?   \tgithub.com/stenhigh/prifly/cmd/release-build\t[no test files]\n?   \tgithub.com/stenhigh/prifly/cmd/schema-gen\t[no test files]\n?   \tgithub.com/stenhigh/prifly/examples\t[no test files]\nok  \tgithub.com/stenhigh/prifly/internal/flow\t13.350s\nok  \tgithub.com/stenhigh/prifly/internal/local\t40.809s\n?   \tgithub.com/stenhigh/prifly/internal/projectwire\t[no test files]\n?   \tgithub.com/stenhigh/prifly/internal/purity\t[no test files]\nok  \tgithub.com/stenhigh/prifly/internal/release\t0.618s\nok  \tgithub.com/stenhigh/prifly/internal/runtime\t700.108s\nok  \tgithub.com/stenhigh/prifly/internal/testguard\t3.345s\n?   \tgithub.com/stenhigh/prifly/test/fixtures/storage9-writer\t[no test files]\nFAIL\n",
+    "stderr": "go: downloading github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467\ngo: downloading github.com/santhosh-tekuri/jsonschema/v6 v6.0.3\ngo: downloading go.yaml.in/yaml/v3 v3.0.5\ngo: downloading github.com/mattn/go-sqlite3 v1.14.50\ngo: downloading github.com/SherClockHolmes/webpush-go v1.4.0\ngo: downloading golang.org/x/text v0.44.0\ngo: downloading github.com/golang-jwt/jwt/v5 v5.3.1\ngo: downloading golang.org/x/crypto v0.59.0\nmake: *** [Makefile:19: test] Error 1\n"
+  },
+  "command": "GOFLAGS=-count=1 make test",
+  "go_version": "1.27.5",
+  "cli_version": "0.1.dev1+gc8e05b653",
+  "shape": "Standard",
+  "variant": "DEFAULT",
+  "endpoint_sha256": "c4e6d984503dbfa697723f682aaf7f94ca284b0feb95f92dcb765a3c663e9721",
+  "no_paid_overage": true,
+  "max_rate_milliunits_per_hour": 100,
+  "timeout_seconds": 2160,
+  "reservation_milliunits": 60,
+  "balance_resolution_milliunits": 10,
+  "started_at": "2026-12-12T10:56:13Z",
+  "finished_at": "2026-12-12T11:14:21Z",
+  "samples_milliunits": [
+    {
+      "balance": 799890,
+      "rate": 0,
+      "assignments": 0
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799870,
+      "rate": 0,
+      "assignments": 0
+    }
+  ],
+  "observations_milliunits": [
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T10:56:32+00:00",
+      "phase": "allocated"
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T10:57:07+00:00",
+      "phase": "allocated"
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T10:57:49+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799890,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:01:03+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:04:14+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:07:21+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799880,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:10:30+00:00",
+      "phase": "executing"
+    },
+    {
+      "balance": 799870,
+      "rate": 80,
+      "assignments": 1,
+      "checked_at": "2026-12-12T11:12:48+00:00",
+      "phase": "executing"
+    }
+  ]
+}

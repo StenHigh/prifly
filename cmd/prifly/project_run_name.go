@@ -82,8 +82,11 @@ func (c *cli) projectEpicChatName(ctx context.Context, engine *prifly.Engine, pr
 }
 
 // Keep the existing summary schema and digest for launches without a name.
-func (name projectRunName) review(summary projectLaunchSummary, enabled bool, stages map[string][]string, limits map[string]int64, title string) (string, error) {
+func (name projectRunName) review(summary projectLaunchSummary, enabled bool, stages map[string][]string, limits map[string]int64, title string, offload *prifly.TestOffload) (string, error) {
 	digest, err := projectCallExtensionReview(summary, enabled, stages, limits)
+	if err == nil && offload != nil {
+		digest, err = projectReviewDigest(map[string]any{"launch_digest": digest, "test_offload": offload})
+	}
 	if err != nil || title == "" {
 		return digest, err
 	}

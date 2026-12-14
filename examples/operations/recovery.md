@@ -100,6 +100,8 @@ External-write программа без принятого результата
   --outcome applied --reason 'Владелец проверил внешнее состояние' --json
 ```
 
+Для облачных тестов с `test_offload_admission` приложите [подтверждённый отчёт](operations.md#test-offload) через `--test-report FILE` при `--outcome applied`.
+
 `applied|not_applied` выбирает владелец после inspection. Не угадывайте значение по отсутствию stdout.
 Resolution удостоверяет effect, а не успешное выполнение задачи. Затем drive выполняет settlement.
 Поддержанный same-launch continue/recover повторит writer и нужные following quality stages.

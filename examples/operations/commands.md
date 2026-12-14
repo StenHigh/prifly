@@ -149,7 +149,7 @@ Global: --project DIR  --json  --format text|json|csv
   run resume RUN_ID --expected-version N --reason TEXT
   run reopen RUN_ID --expected-version N --reason TEXT
                                    Run again the stage a technically failed Run broke on; completed stages keep their sealed outputs and are not re-run. Refused for a Run that reached an outcome: an accepted fail is an answer, not a breakage
-  run resolve RUN_ID (--attempt ID | --check ID) --outcome not_applied|applied --reason TEXT [--expected-version N]
+  run resolve RUN_ID (--attempt ID | --check ID) --outcome not_applied|applied --reason TEXT [--expected-version N] [--test-report FILE]
                                    Close one obligation whose outcome the authority never observed, by owner attestation; it frees the slot and never re-runs anything. A program declaring external_write lands here when it ends without an accepted result unless its retry_class is idempotent (failure code external_write_unreconciled); after it, project continue runs the step again
   run waive RUN_ID --step STEP --check-id ID --check-version X.Y.Z --check-digest DIGEST --reason TEXT
   run waivers RUN_ID                A waiver is not a pass: the outcome stays completed_with_waivers
@@ -766,6 +766,7 @@ JSON выводит `local-installation-reset/1`. Порядок действи�
 | `--attempt` | строка | `""` | uncertain attempt to resolve |
 | `--check` | строка | `""` | uncertain check to resolve |
 | `--outcome` | строка | `""` | not_applied or applied |
+| `--test-report` | строка | `""` | При `run resolve --attempt ID --outcome applied` приложить JSON из [сверки облачного теста](operations.md#test-offload). Требует `test_offload_admission`. |
 | `--expected-version` | целое int64 | `-1` | Текущий Run version из status/task. CAS обязателен для показанных reopen/resume/resolve форм; -1 не является версией Run. |
 
 <!-- cli-flags:runList -->

@@ -647,6 +647,21 @@ host взял выданное задание; хранится один раз 
 драйвера. Имя непрозрачно для движка; лимит машины задаёт `local.yaml`. Это не
 ёмкость допуска (`capacity`) и не `max_parallelism` внутри одного Run.
 
+<a id="test-placement"></a>
+
+### Test placement — Место исполнения тестов
+
+Место исполнения тестов — закреплённый выбор локальной машины или облачного
+профиля для Attempt. Run включает этот выбор только для корневых программных
+стадий из `test_offload`. Локальная попытка занимает `heavy`. Облачная попытка
+сохраняет общий допуск и остальные исключительные ресурсы. Core state/read 47
+хранит выбор в `test_placement`. Поле `test_placement.snapshot` закрепляет
+публичную ревизию, SHA-256 архива и набор Go-тестов при допуске. Приёмку
+удалённого результата и остановку сеанса подтверждают отдельные факты.
+Поле `Attempt.recovered_test_report` в версии 47 хранит ссылку на артефакт,
+который владелец приложил при разрешении неопределённого исхода облачной попытки.
+Этот артефакт не заменяет принятый результат программы.
+
 <a id="program-progress"></a>
 ### Program progress — Прогресс программы
 
@@ -1957,6 +1972,10 @@ P2-04 вводит state/read/next/preview v3 для нового Run, если 
 | [DecisionCatalog](#decision-catalog) | `internal/runtime/model.go` | `runtime.Run.DecisionCatalog` | `decision_catalog` |
 | [Exclusive resource](#exclusive-resource) | `internal/runtime/model.go` | `runtime.Run.StageResources` | `stage_resources` |
 | [Exclusive resource](#exclusive-resource) | `internal/runtime/model.go` | `runtime.Run.ResourceLimits` | `resource_limits` |
+| [Test placement](#test-placement) | `internal/runtime/model.go` | `runtime.Run.TestOffload` | `test_offload` |
+| [Test placement](#test-placement) | `internal/runtime/model.go` | `runtime.Attempt.TestPlacement` | `test_placement` |
+| [Test placement](#test-placement) | `internal/runtime/model.go` | `runtime.Attempt.RecoveredTestReport` | `recovered_test_report` |
+| [Test placement](#test-placement) | `internal/runtime/test_offload.go` | `runtime.TestPlacement.Snapshot` | `snapshot` |
 | [Exclusive resource](#exclusive-resource) | `internal/local/store.go` | `local.ResourceClaim` | — |
 | [Live output](#live-output) | `internal/runtime/model.go` | `runtime.ExecutorConfig.LiveOutput` | `live_output` |
 | [Live output](#live-output) | `internal/runtime/model.go` | `runtime.ExecutorConfig.OutputLimitBytes` | `output_limit_bytes` |

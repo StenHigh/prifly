@@ -103,6 +103,9 @@ func decodeState(data []byte, value any) error {
 		if err := json.Unmarshal(data, &fields); err != nil {
 			return err
 		}
+		if _, present := fields["test_offload"]; present && (!atLeast(r.SchemaVersion, CoreTestOffloadStateVersion) || r.TestOffload == nil) {
+			return local.ErrIntegrity
+		}
 		if _, present := fields["schema_migration"]; present && !atLeast(r.SchemaVersion, CoreSchemaMigrationStateVersion) {
 			return errors.New("older state cannot contain schema migration")
 		}
@@ -230,6 +233,11 @@ func timingWireFields(fields map[string]json.RawMessage, r Run) error {
 		return err
 	}
 	for id, attempt := range attempts {
+		for _, field := range []string{"test_placement", "recovered_test_report"} {
+			if raw, present := attempt[field]; present && (!atLeast(r.SchemaVersion, CoreTestOffloadStateVersion) || bytes.Equal(bytes.TrimSpace(raw), []byte("null"))) {
+				return local.ErrIntegrity
+			}
+		}
 		var session map[string]json.RawMessage
 		if raw := attempt["session"]; len(raw) != 0 {
 			if err := json.Unmarshal(raw, &session); err != nil {

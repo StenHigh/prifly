@@ -1226,6 +1226,7 @@ func (c *cli) runCommand(ctx context.Context, e *prifly.Engine, args []string) e
 		attempt := f.String("attempt", "", "uncertain attempt to resolve")
 		check := f.String("check", "", "uncertain check to resolve")
 		outcome := f.String("outcome", "", "not_applied or applied")
+		testReport := f.String("test-report", "", "confirmed recovery JSON for an applied cloud test attempt")
 		version := f.Int64("expected-version", -1, "")
 		if err := parse(f, args[2:]); err != nil {
 			return err
@@ -1243,7 +1244,18 @@ func (c *cli) runCommand(ctx context.Context, e *prifly.Engine, args []string) e
 			}
 			*version = view.RunVersion
 		}
-		result, err := e.ResolveObligation(ctx, id, *command, *attempt, *check, *outcome, *reason, *version)
+		var report []byte
+		if *testReport != "" {
+			data, err := readFile(*testReport, prifly.MaxArtifactBytes)
+			if err != nil {
+				return err
+			}
+			if len(data) == 0 {
+				return usageError("run resolve requires a nonempty test report")
+			}
+			report = data
+		}
+		result, err := e.ResolveObligationWithTestReport(ctx, id, *command, *attempt, *check, *outcome, *reason, *version, report)
 		if err != nil {
 			return err
 		}
@@ -2873,7 +2885,7 @@ Global: --project DIR  --json  --format text|json|csv
   run resume RUN_ID --expected-version N --reason TEXT
   run reopen RUN_ID --expected-version N --reason TEXT
                                    Run again the stage a technically failed Run broke on; completed stages keep their sealed outputs and are not re-run. Refused for a Run that reached an outcome: an accepted fail is an answer, not a breakage
-  run resolve RUN_ID (--attempt ID | --check ID) --outcome not_applied|applied --reason TEXT [--expected-version N]
+  run resolve RUN_ID (--attempt ID | --check ID) --outcome not_applied|applied --reason TEXT [--expected-version N] [--test-report FILE]
                                    Close one obligation whose outcome the authority never observed, by owner attestation; it frees the slot and never re-runs anything. A program declaring external_write lands here when it ends without an accepted result unless its retry_class is idempotent (failure code external_write_unreconciled); after it, project continue runs the step again
   run waive RUN_ID --step STEP --check-id ID --check-version X.Y.Z --check-digest DIGEST --reason TEXT
   run waivers RUN_ID                A waiver is not a pass: the outcome stays completed_with_waivers

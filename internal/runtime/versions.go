@@ -79,6 +79,7 @@ var versionContracts = []versionContract{
 	{CoreQueueStateVersion, CoreQueueReadVersion, "", CoreAwaitingHostNextVersion},
 	{CoreSchemaMigrationStateVersion, CoreSchemaMigrationReadVersion, "", CoreAwaitingHostNextVersion},
 	{CoreOwnerStateVersion, CoreOwnerReadVersion, "", CoreAwaitingHostNextVersion},
+	{CoreTestOffloadStateVersion, CoreTestOffloadReadVersion, "", CoreAwaitingHostNextVersion},
 	// 36 minted no state row of its own: it is a next-action answer, so every
 	// state that could describe a finished Run and was still being created
 	// took it up, the way 31 and 32 took up 33. 41 is the same kind of answer

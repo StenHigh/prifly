@@ -79,6 +79,7 @@ type StartOptions struct {
 	// many attempts of the authority may hold each at once.
 	StageResources map[string][]string
 	ResourceLimits map[string]int64
+	TestOffload    *TestOffload
 	// Continuation records a checked source cut for a Project quality-tail Run.
 	// Only the declared source artifacts become inputs; the current
 	// implementation is sealed separately from the selected Git workspace.
@@ -711,6 +712,9 @@ func (e *Engine) Start(ctx context.Context, options StartOptions) (local.ApplyRe
 func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyResult, error) {
 	if e.ReadOnly {
 		return local.ApplyResult{}, local.ErrReadOnly
+	}
+	if options.TestOffload != nil && options.QueueTask != nil {
+		return local.ApplyResult{}, fault("unsupported_test_offload", "queue launch receipts cannot represent test offload")
 	}
 	var runNameData json.RawMessage
 	if options.RunName != "" {
@@ -1433,6 +1437,9 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 		truncated = truncated || more
 	}
 	admissionWrites = append(admissionWrites, attachmentWrite(Run{ID: runID}, links, truncated, false))
+	if options.TestOffload != nil {
+		startPayload = map[string]any{"start": startPayload, "test_offload": options.TestOffload, "stage_resources": options.StageResources, "resource_limits": options.ResourceLimits}
+	}
 	return e.applyWithReadCut(ctx, ownershipCut, pin, pins, sourcePin, controlMutation, queueGuards, e.owner, options.CommandID, runID, "run.created", startPayload, &zero, local.CommandCAS, func(r *Run, s local.Snapshot, obs Observation) (local.Change, error) {
 		if blocked != nil {
 			return local.Change{}, blocked
@@ -1623,8 +1630,17 @@ func (e *Engine) start(ctx context.Context, options StartOptions) (local.ApplyRe
 		if hasOwnerStage(plan) {
 			stateVersion = CoreOwnerStateVersion
 		}
+		if options.TestOffload != nil {
+			if configurations == nil {
+				return local.Change{}, local.Reject("unsupported_test_offload", "test offload requires the scoped core state")
+			}
+			if err := options.TestOffload.Validate(plan, options.StageResources); err != nil {
+				return local.Change{}, err
+			}
+			stateVersion = CoreTestOffloadStateVersion
+		}
 		ledger := decisionInitialLedger(options.DecisionSheet, obs)
-		*r = Run{SchemaMigration: migrationBinding, QueueTask: options.QueueTask, QueueRequestBytes: queueRequestBytes, SchemaVersion: stateVersion, ID: runID, AuthorityID: e.Installation.ID, ProjectID: e.Config.ID, ProjectTitle: options.ProjectTitle, Profile: plan.Profile, TrustProfile: "core-local/cooperative", InteractionMode: "with_human", ExecutionMode: "managed", CapacityProfile: "foundation:one-slot", Status: "ready", RootInvocationID: rootID, WorkflowRef: workflowRef, Workflow: plan.Canonical, Definitions: defs, Executors: executors, EffectiveConfiguration: effective, Fork: fork, Recovery: provenance, Brief: briefRef, LockRef: lockRef, Inputs: inputs, Outputs: map[string]ArtifactRef{}, DecisionCatalog: options.DecisionCatalog, DecisionSheet: options.DecisionSheet, DecisionLedger: ledger, Ready: []string{startStage}, Active: []string{}, Activations: map[string]*Activation{}, Steps: map[string]*Step{}, Attempts: map[string]*Attempt{}, Stops: []Stop{}, Publications: []Publication{}, Diagnostics: []Diagnostic{}, Created: obs, CoreBuild: Version, Gaps: []TimingGap{}, Transitions: []StateChange{}, ModelProfileTranslations: options.ModelProfiles, StageResources: options.StageResources, ResourceLimits: options.ResourceLimits}
+		*r = Run{SchemaMigration: migrationBinding, QueueTask: options.QueueTask, QueueRequestBytes: queueRequestBytes, SchemaVersion: stateVersion, ID: runID, AuthorityID: e.Installation.ID, ProjectID: e.Config.ID, ProjectTitle: options.ProjectTitle, Profile: plan.Profile, TrustProfile: "core-local/cooperative", InteractionMode: "with_human", ExecutionMode: "managed", CapacityProfile: "foundation:one-slot", Status: "ready", RootInvocationID: rootID, WorkflowRef: workflowRef, Workflow: plan.Canonical, Definitions: defs, Executors: executors, EffectiveConfiguration: effective, Fork: fork, Recovery: provenance, Brief: briefRef, LockRef: lockRef, Inputs: inputs, Outputs: map[string]ArtifactRef{}, DecisionCatalog: options.DecisionCatalog, DecisionSheet: options.DecisionSheet, DecisionLedger: ledger, Ready: []string{startStage}, Active: []string{}, Activations: map[string]*Activation{}, Steps: map[string]*Step{}, Attempts: map[string]*Attempt{}, Stops: []Stop{}, Publications: []Publication{}, Diagnostics: []Diagnostic{}, Created: obs, CoreBuild: Version, Gaps: []TimingGap{}, Transitions: []StateChange{}, ModelProfileTranslations: options.ModelProfiles, StageResources: options.StageResources, ResourceLimits: options.ResourceLimits, TestOffload: options.TestOffload}
 		if configurations != nil {
 			r.Ready = nil
 			r.WorkflowConfigurations = configurations

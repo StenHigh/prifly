@@ -586,7 +586,8 @@ func (e *Engine) acceptCheckedResult(ctx context.Context, loaded Run, view local
 	}
 	// Validate all siblings before publishing any. Recovery uses these sealed
 	// bytes and original metadata; it never reads the producer's working files.
-	for _, output := range outputs {
+	var testReport []byte
+	for port, output := range outputs {
 		data, err := e.Blobs.Read(local.BlobRef{Digest: output.Digest, Size: output.SizeBytes})
 		if err == nil {
 			_, _, err = e.validatePreparedArtifact(data, output, loaded.registry())
@@ -594,6 +595,13 @@ func (e *Engine) acceptCheckedResult(ctx context.Context, loaded Run, view local
 		if err != nil {
 			return e.rejectAcceptance(ctx, loaded, view, "checked_output_unavailable", "")
 		}
+		if port == "report" {
+			testReport = data
+		}
+	}
+	refusal, err := validateTestSettlement(testReport, producer, &result)
+	if err != nil {
+		return e.rejectAcceptance(ctx, loaded, view, "result_evidence_invalid", "")
 	}
 	// Publication is storage work, not a decision, so it happens here and the
 	// transform only records what was published. Bytes that a refused
@@ -615,10 +623,13 @@ func (e *Engine) acceptCheckedResult(ctx context.Context, loaded Run, view local
 			return local.Change{}, local.Reject("result_candidate_changed", "checked result candidate changed")
 		}
 		attempt.Accepted = &result
+		r.PendingAcceptance = nil
+		if refusal != "" {
+			return local.Change{RequireStorageBudget: true}, recordTestDecline(r, attempt, commandID, refusal, obs)
+		}
 		step, activation := r.Steps[attempt.StepID], r.Activations[attempt.ActivationID]
 		step.Status, step.Settled, step.Verdict, step.Outputs = "completed", &obs, result.Verdict, result.Outputs
 		activation.Status, activation.Settled = "completed", &obs
-		r.PendingAcceptance = nil
 		next, routeErr := plan.Next(activation.StageID, result.Verdict)
 		if routeErr != nil {
 			if err := r.failInvocation(current.InvocationID, obs); err != nil {
@@ -633,6 +644,9 @@ func (e *Engine) acceptCheckedResult(ctx context.Context, loaded Run, view local
 		fact, err := canonical(map[string]any{"attempt_id": attempt.ID, "stage_activation_id": activation.ID, "workflow_invocation_id": current.InvocationID, "pending_acceptance_id": current.ID, "candidate_ref": current.CandidateRef, "evidence_refs": evidenceRefs, "observation": obs})
 		return local.Change{RequireStorageBudget: true, Events: []local.EventInput{{Type: "attempt.accepted", Version: 1, Data: fact}}}, err
 	})
+	if err == nil && refusal != "" {
+		return fault("test_execution_unavailable", testRefusalMessage(refusal))
+	}
 	return err
 }
 

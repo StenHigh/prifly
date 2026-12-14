@@ -191,7 +191,7 @@ func (e *Engine) driveEpicTaskIfReady(ctx context.Context, run Run) error {
 		return err
 	}
 	err = e.Drive(ctx, run.ID)
-	if epicControlRefused(err, "epic_admission_closed", "driver_already_active", "admission_refused", "resource_busy", "runs_changed") {
+	if epicControlRefused(err, "epic_admission_closed", "driver_already_active", "admission_refused", "resource_busy", "test_execution_unavailable", "runs_changed") {
 		return nil
 	}
 	return err

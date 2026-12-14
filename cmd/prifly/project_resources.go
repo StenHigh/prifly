@@ -15,8 +15,9 @@ import (
 // projectResource is one exclusive resource as extend.yaml declares it, or as
 // local.yaml overrides its limit.
 type projectResource struct {
-	Limit  int64
-	Stages []string
+	Limit         int64
+	Stages        []string
+	OffloadStages []string `json:",omitempty"`
 }
 
 var projectResourceName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
@@ -53,17 +54,23 @@ func projectReadResources(raw any, local bool) (map[string]projectResource, erro
 					return nil, refusal(code, fmt.Sprintf("%s resource %s: limit is a whole number from 1 to %d", file, name, prifly.MaxResourceLimit))
 				}
 				resource.Limit = limit
-			case key == "stages" && !local:
+			case !local && (key == "stages" || name == "heavy" && key == "offload_stages"):
 				items, ok := value.([]any)
 				if !ok || len(items) == 0 {
-					return nil, refusal(code, file+" resource "+name+": stages is a non-empty list of stage ids")
+					return nil, refusal(code, fmt.Sprintf("%s resource %s: %s is a non-empty list of stage ids", file, name, key))
 				}
+				var stages []string
 				for _, item := range items {
 					stage, ok := item.(string)
-					if !ok || stage == "" || slices.Contains(resource.Stages, stage) {
-						return nil, refusal(code, file+" resource "+name+": stages lists each stage id once")
+					if !ok || stage == "" || slices.Contains(stages, stage) {
+						return nil, refusal(code, fmt.Sprintf("%s resource %s: %s lists each stage id once", file, name, key))
 					}
-					resource.Stages = append(resource.Stages, stage)
+					stages = append(stages, stage)
+				}
+				if key == "stages" {
+					resource.Stages = stages
+				} else {
+					resource.OffloadStages = stages
 				}
 			default:
 				return nil, refusal(code, fmt.Sprintf("%s resource %s has unknown field %s", file, name, key))
@@ -71,6 +78,11 @@ func projectReadResources(raw any, local bool) (map[string]projectResource, erro
 		}
 		if !local && len(resource.Stages) == 0 {
 			return nil, refusal(code, file+" resource "+name+" names no stages that hold it")
+		}
+		for _, stage := range resource.OffloadStages {
+			if !slices.Contains(resource.Stages, stage) {
+				return nil, refusal(code, "heavy offload_stages must also be named in heavy stages")
+			}
 		}
 		result[name] = resource
 	}
@@ -81,13 +93,13 @@ func projectReadResources(raw any, local bool) (map[string]projectResource, erro
 // root stage, the resources it holds, and each resource's limit, with this
 // machine's local.yaml limit in place of the shared one. A stage the workflow
 // does not have is refused before anything is created.
-func projectLaunchResources(root string, declared map[string]projectResource, plan *flow.Plan) (map[string][]string, map[string]int64, error) {
+func projectLaunchResources(root string, declared map[string]projectResource, plan *flow.Plan) (map[string][]string, map[string]int64, *prifly.TestOffload, error) {
 	if len(declared) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	_, local, err := readProjectLocalExecutionAll(root)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	stages, limits := map[string][]string{}, map[string]int64{}
 	for name, resource := range declared {
@@ -97,7 +109,7 @@ func projectLaunchResources(root string, declared map[string]projectResource, pl
 		}
 		for _, stage := range resource.Stages {
 			if _, exists := plan.Workflow.Definition.Stages[stage]; !exists {
-				return nil, nil, refusal("project_resource_stage_unknown", fmt.Sprintf("extend.yaml resource %s names stage %s, which workflow %s does not have", name, stage, plan.Workflow.ID))
+				return nil, nil, nil, refusal("project_resource_stage_unknown", fmt.Sprintf("extend.yaml resource %s names stage %s, which workflow %s does not have", name, stage, plan.Workflow.ID))
 			}
 			stages[stage] = append(stages[stage], name)
 		}
@@ -105,7 +117,15 @@ func projectLaunchResources(root string, declared map[string]projectResource, pl
 	for stage := range stages {
 		slices.Sort(stages[stage])
 	}
-	return stages, limits, nil
+	heavy := declared["heavy"]
+	if len(heavy.OffloadStages) == 0 {
+		return stages, limits, nil, nil
+	}
+	offload := &prifly.TestOffload{Stages: heavy.OffloadStages, MachineProfile: local.TestOffloadProfile}
+	if err := offload.Validate(plan, stages); err != nil {
+		return nil, nil, nil, err
+	}
+	return stages, limits, offload, nil
 }
 
 // wholeNumber reads an integer whichever numeric type the YAML reader chose.

@@ -1,0 +1,653 @@
+{
+  "base": {
+    "job": "fixture",
+    "snapshot": {
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "suite": "go-test"
+    },
+    "outcome": "tests",
+    "exit_code": 0,
+    "cpu_count": 2,
+    "test_uid": 1000,
+    "test_gid": 1000,
+    "temporary_directory_mode": "0750",
+    "setup_seconds": 1,
+    "test_seconds": 0.1,
+    "stdout": "ok  example.org/pkg  0.1s",
+    "stderr": ""
+  },
+  "cases": [
+    {
+      "name": "clean",
+      "expected": "passed",
+      "changes": {}
+    },
+    {
+      "name": "module-progress",
+      "expected": "passed",
+      "changes": {
+        "stderr": "go: downloading example.org/module v1.0.0\ngo: finding module for package example.org/pkg\ngo: found example.org/pkg in example.org/module v1.0.0"
+      }
+    },
+    {
+      "name": "go-checksum-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nverifying rsc.io/sampler@v1.3.0/go.mod: checksum mismatch\n\nSECURITY ERROR"
+      }
+    },
+    {
+      "name": "go-checksum-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "verifying rsc.io/sampler@v1.3.0/go.mod: checksum mismatch\n\nSECURITY ERROR"
+      }
+    },
+    {
+      "name": "go-checksum-alone-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nverifying rsc.io/sampler@v1.3.0/go.mod: checksum mismatch"
+      }
+    },
+    {
+      "name": "go-checksum-alone-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "verifying rsc.io/sampler@v1.3.0/go.mod: checksum mismatch"
+      }
+    },
+    {
+      "name": "go-security-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nSECURITY ERROR"
+      }
+    },
+    {
+      "name": "go-security-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "SECURITY ERROR"
+      }
+    },
+    {
+      "name": "go-found-packages-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\ngo: found packages a (a.go) and b (b.go) in /tmp/p"
+      }
+    },
+    {
+      "name": "go-found-packages-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "go: found packages a (a.go) and b (b.go) in /tmp/p"
+      }
+    },
+    {
+      "name": "go-download-error-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\ngo: downloading example.org/pkg v1.0.0: checksum mismatch"
+      }
+    },
+    {
+      "name": "go-download-error-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "go: downloading example.org/pkg v1.0.0: checksum mismatch"
+      }
+    },
+    {
+      "name": "go-extract-error-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\ngo: extracting example.org/pkg v1.0.0: failed"
+      }
+    },
+    {
+      "name": "go-extract-error-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "go: extracting example.org/pkg v1.0.0: failed"
+      }
+    },
+    {
+      "name": "go-finding-error-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\ngo: finding module for package example.org/pkg: error"
+      }
+    },
+    {
+      "name": "go-finding-error-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "go: finding module for package example.org/pkg: error"
+      }
+    },
+    {
+      "name": "go-found-error-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\ngo: found example.org/pkg in example.org/module v1.0.0: error"
+      }
+    },
+    {
+      "name": "go-found-error-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "go: found example.org/pkg in example.org/module v1.0.0: error"
+      }
+    },
+    {
+      "name": "vertical-tab-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nprogress\u000bFAIL"
+      }
+    },
+    {
+      "name": "vertical-tab-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "progress\u000bFAIL"
+      }
+    },
+    {
+      "name": "form-feed-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nprogress\fFAIL"
+      }
+    },
+    {
+      "name": "form-feed-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "progress\fFAIL"
+      }
+    },
+    {
+      "name": "line-separator-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nprogress\u2028FAIL"
+      }
+    },
+    {
+      "name": "line-separator-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "progress\u2028FAIL"
+      }
+    },
+    {
+      "name": "next-line-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nprogress\u0085FAIL"
+      }
+    },
+    {
+      "name": "next-line-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "progress\u0085FAIL"
+      }
+    },
+    {
+      "name": "module-versions",
+      "expected": "passed",
+      "changes": {
+        "stderr": "go: extracting gopkg.in/yaml.v3 v3.0.1\ngo: downloading example.org/ABC/m v0.0.0-20261201000000-0123456789ab\ngo: downloading example.org/m v2.3.4+incompatible"
+      }
+    },
+    {
+      "name": "tests-failed",
+      "expected": "tests_failed",
+      "changes": {
+        "stdout": "FAIL",
+        "exit_code": 1
+      }
+    },
+    {
+      "name": "only-command",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "go test ./..."
+      }
+    },
+    {
+      "name": "missing-timing",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok example.org/pkg"
+      }
+    },
+    {
+      "name": "failed-package",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nFAIL\tanother/pkg"
+      }
+    },
+    {
+      "name": "panic",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "panic: test timed out after 10m0s"
+      }
+    },
+    {
+      "name": "fatal",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nfatal error: deadlock"
+      }
+    },
+    {
+      "name": "go-mod",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "go: errors parsing go.mod:"
+      }
+    },
+    {
+      "name": "make",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "make[2]: *** [test] Error 2"
+      }
+    },
+    {
+      "name": "wrapper",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "Traceback (most recent call last):"
+      }
+    },
+    {
+      "name": "error-field",
+      "expected": "invalid",
+      "changes": {
+        "error": "TimeoutExpired"
+      }
+    },
+    {
+      "name": "toolchain-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "go: go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)"
+      }
+    },
+    {
+      "name": "toolchain-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\ngo: go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)"
+      }
+    },
+    {
+      "name": "vendoring-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "go: inconsistent vendoring in /tmp/src:"
+      }
+    },
+    {
+      "name": "vendoring-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\ngo: inconsistent vendoring in /tmp/src:"
+      }
+    },
+    {
+      "name": "unknown-diagnostic-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "go: unexpected toolchain failure"
+      }
+    },
+    {
+      "name": "unknown-diagnostic-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\ngo: unexpected toolchain failure"
+      }
+    },
+    {
+      "name": "go-smoke",
+      "expected": "passed",
+      "changes": {
+        "suite": "go-smoke",
+        "stdout": "--- PASS: TestConciseWorkflowYAMLCompilesToTheSameRevision (0.01s)\n"
+      }
+    },
+    {
+      "name": "go-smoke-incomplete",
+      "expected": "invalid",
+      "changes": {
+        "suite": "go-smoke",
+        "stdout": ""
+      }
+    },
+    {
+      "name": "go-smoke-error",
+      "expected": "invalid",
+      "changes": {
+        "suite": "go-smoke",
+        "stdout": "--- PASS: TestConciseWorkflowYAMLCompilesToTheSameRevision (0.01s)\n",
+        "stderr": "go: inconsistent vendoring in /tmp/src:"
+      }
+    },
+    {
+      "name": "go-permissions",
+      "expected": "passed",
+      "changes": {
+        "suite": "go-permissions",
+        "stdout": "--- PASS: TestWorktreeRemovalFailureNamesTheClaimAndGitsReason (0.01s)\n--- PASS: TestUnavailableBlobStoreAtSettlementIsAnAuthorityFailure (0.01s)\n--- PASS: TestCleanupRemovesOnlyOwnedWorkspace (0.01s)\n"
+      }
+    },
+    {
+      "name": "go-permissions-incomplete",
+      "expected": "invalid",
+      "changes": {
+        "suite": "go-permissions",
+        "stdout": "--- PASS: TestUnavailableBlobStoreAtSettlementIsAnAuthorityFailure (0.01s)\n--- PASS: TestCleanupRemovesOnlyOwnedWorkspace (0.01s)\n"
+      }
+    },
+    {
+      "name": "go-permissions-error",
+      "expected": "invalid",
+      "changes": {
+        "suite": "go-permissions",
+        "stdout": "--- PASS: TestWorktreeRemovalFailureNamesTheClaimAndGitsReason (0.01s)\n--- PASS: TestUnavailableBlobStoreAtSettlementIsAnAuthorityFailure (0.01s)\n--- PASS: TestCleanupRemovesOnlyOwnedWorkspace (0.01s)\n",
+        "stderr": "go: inconsistent vendoring in /tmp/src:"
+      }
+    },
+    {
+      "name": "go-cli-permissions",
+      "expected": "passed",
+      "changes": {
+        "suite": "go-cli-permissions",
+        "stdout": "--- PASS: TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen (0.01s)\n--- PASS: TestProjectOwnedNamingChangedAfterSummaryBeforePreflight (0.01s)\n--- PASS: TestProjectOwnedNamingClosedWorkflowBeforeEffects (0.01s)\n--- PASS: TestProjectOwnedNamingNamespaceAndFlagRefusals (0.01s)\n--- PASS: TestProjectOwnedNamingRecoveryFromTechnicalFailure (0.01s)\n--- PASS: TestProjectOwnedNamingRefusalsAndPathGuards (0.01s)\n--- PASS: TestProjectOwnedNamingRepeatIgnoresFlagOrder (0.01s)\n--- PASS: TestProjectOwnedNamingReviewFreshnessAndPersistedStart (0.01s)\n--- PASS: TestProjectOwnedNamingSnapshotOverflowBeforeStartEffects (0.01s)\n--- PASS: TestProjectOwnedNamingSourceSnapshotAfterHandover (0.01s)\n--- PASS: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval (0.01s)\n--- PASS: TestProjectOwnedNamingUnifiedCompositionAndQueue (0.01s)\n"
+      }
+    },
+    {
+      "name": "go-cli-permissions-incomplete",
+      "expected": "invalid",
+      "changes": {
+        "suite": "go-cli-permissions",
+        "stdout": "--- PASS: TestProjectOwnedNamingChangedAfterSummaryBeforePreflight (0.01s)\n--- PASS: TestProjectOwnedNamingClosedWorkflowBeforeEffects (0.01s)\n--- PASS: TestProjectOwnedNamingNamespaceAndFlagRefusals (0.01s)\n--- PASS: TestProjectOwnedNamingRecoveryFromTechnicalFailure (0.01s)\n--- PASS: TestProjectOwnedNamingRefusalsAndPathGuards (0.01s)\n--- PASS: TestProjectOwnedNamingRepeatIgnoresFlagOrder (0.01s)\n--- PASS: TestProjectOwnedNamingReviewFreshnessAndPersistedStart (0.01s)\n--- PASS: TestProjectOwnedNamingSnapshotOverflowBeforeStartEffects (0.01s)\n--- PASS: TestProjectOwnedNamingSourceSnapshotAfterHandover (0.01s)\n--- PASS: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval (0.01s)\n--- PASS: TestProjectOwnedNamingUnifiedCompositionAndQueue (0.01s)\n"
+      }
+    },
+    {
+      "name": "go-cli-permissions-error",
+      "expected": "invalid",
+      "changes": {
+        "suite": "go-cli-permissions",
+        "stdout": "--- PASS: TestCLIProjectSchemaMigrationIsExplicitReviewedAndSerializedAtTen (0.01s)\n--- PASS: TestProjectOwnedNamingChangedAfterSummaryBeforePreflight (0.01s)\n--- PASS: TestProjectOwnedNamingClosedWorkflowBeforeEffects (0.01s)\n--- PASS: TestProjectOwnedNamingNamespaceAndFlagRefusals (0.01s)\n--- PASS: TestProjectOwnedNamingRecoveryFromTechnicalFailure (0.01s)\n--- PASS: TestProjectOwnedNamingRefusalsAndPathGuards (0.01s)\n--- PASS: TestProjectOwnedNamingRepeatIgnoresFlagOrder (0.01s)\n--- PASS: TestProjectOwnedNamingReviewFreshnessAndPersistedStart (0.01s)\n--- PASS: TestProjectOwnedNamingSnapshotOverflowBeforeStartEffects (0.01s)\n--- PASS: TestProjectOwnedNamingSourceSnapshotAfterHandover (0.01s)\n--- PASS: TestProjectOwnedNamingSourceSnapshotAfterPolicyRemoval (0.01s)\n--- PASS: TestProjectOwnedNamingUnifiedCompositionAndQueue (0.01s)\n",
+        "stderr": "go: inconsistent vendoring in /tmp/src:"
+      }
+    },
+    {
+      "name": "truncated-stdout",
+      "expected": "invalid",
+      "changes": {
+        "truncated_streams": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "name": "truncated-stderr",
+      "expected": "invalid",
+      "changes": {
+        "truncated_streams": [
+          "stderr"
+        ]
+      }
+    },
+    {
+      "name": "stdout-at-limit",
+      "expected": "passed",
+      "changes": {
+        "stdout": "ok a 1s\n"
+      },
+      "append": {
+        "stream": "stdout",
+        "text": "x",
+        "count": 196600
+      }
+    },
+    {
+      "name": "stdout-over-limit",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok a 1s\nx"
+      },
+      "append": {
+        "stream": "stdout",
+        "text": "x",
+        "count": 196600
+      }
+    },
+    {
+      "name": "stderr-at-limit",
+      "expected": "passed",
+      "changes": {
+        "stderr": ""
+      },
+      "append": {
+        "stream": "stderr",
+        "text": "\u044f",
+        "count": 98304
+      }
+    },
+    {
+      "name": "stderr-over-limit",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "x"
+      },
+      "append": {
+        "stream": "stderr",
+        "text": "\u044f",
+        "count": 98304
+      }
+    },
+    {
+      "name": "failed-oversized",
+      "expected": "invalid",
+      "changes": {
+        "exit_code": 1
+      },
+      "append": {
+        "stream": "stderr",
+        "text": "x",
+        "count": 196609
+      }
+    },
+    {
+      "name": "package-around-vertical-tab",
+      "expected": "passed",
+      "changes": {
+        "stdout": "progress\u000bok  example.org/pkg  0.1s\u000bdone"
+      }
+    },
+    {
+      "name": "package-before-vertical-tab",
+      "expected": "passed",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\u000b"
+      }
+    },
+    {
+      "name": "package-split-vertical-tab",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok a\u000bb 0.1s"
+      }
+    },
+    {
+      "name": "focused-after-vertical-tab",
+      "expected": "passed",
+      "changes": {
+        "suite": "go-smoke",
+        "stdout": "progress\u000b--- PASS: TestConciseWorkflowYAMLCompilesToTheSameRevision (0.01s)"
+      }
+    },
+    {
+      "name": "focused-duplicate-vertical-tab",
+      "expected": "invalid",
+      "changes": {
+        "suite": "go-smoke",
+        "stdout": "--- PASS: TestConciseWorkflowYAMLCompilesToTheSameRevision (0.01s)\u000b--- PASS: TestConciseWorkflowYAMLCompilesToTheSameRevision (0.01s)"
+      }
+    },
+    {
+      "name": "package-around-line-separator",
+      "expected": "passed",
+      "changes": {
+        "stdout": "progress\u2028ok  example.org/pkg  0.1s\u2028done"
+      }
+    },
+    {
+      "name": "package-before-line-separator",
+      "expected": "passed",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\u2028"
+      }
+    },
+    {
+      "name": "package-split-line-separator",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok a\u2028b 0.1s"
+      }
+    },
+    {
+      "name": "focused-after-line-separator",
+      "expected": "passed",
+      "changes": {
+        "suite": "go-smoke",
+        "stdout": "progress\u2028--- PASS: TestConciseWorkflowYAMLCompilesToTheSameRevision (0.01s)"
+      }
+    },
+    {
+      "name": "focused-duplicate-line-separator",
+      "expected": "invalid",
+      "changes": {
+        "suite": "go-smoke",
+        "stdout": "--- PASS: TestConciseWorkflowYAMLCompilesToTheSameRevision (0.01s)\u2028--- PASS: TestConciseWorkflowYAMLCompilesToTheSameRevision (0.01s)"
+      }
+    },
+    {
+      "name": "package-crlf",
+      "expected": "passed",
+      "changes": {
+        "stdout": "progress\r\nok  example.org/pkg  0.1s\r\n"
+      }
+    },
+    {
+      "name": "package-before-error",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\u2029FAIL"
+      }
+    },
+    {
+      "name": "focused-split-name",
+      "expected": "invalid",
+      "changes": {
+        "suite": "go-smoke",
+        "stdout": "--- PASS: TestConciseWork\u2028flowYAMLCompilesToTheSameRevision (0.01s)"
+      }
+    },
+    {
+      "name": "embedded-security-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nverifying module: SECURITY ERROR"
+      }
+    },
+    {
+      "name": "embedded-security-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "verifying module: SECURITY ERROR (checksum)"
+      }
+    },
+    {
+      "name": "security-after-progress-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nprogressSECURITY ERROR"
+      }
+    },
+    {
+      "name": "security-before-output-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nSECURITY ERRORnext"
+      }
+    },
+    {
+      "name": "security-after-progress-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "progressSECURITY ERROR"
+      }
+    },
+    {
+      "name": "security-before-output-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "SECURITY ERRORnext"
+      }
+    },
+    {
+      "name": "checksum-after-progress-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nprogresschecksum mismatch"
+      }
+    },
+    {
+      "name": "checksum-before-output-stdout",
+      "expected": "invalid",
+      "changes": {
+        "stdout": "ok  example.org/pkg  0.1s\nchecksum mismatchnext"
+      }
+    },
+    {
+      "name": "checksum-after-progress-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "progresschecksum mismatch"
+      }
+    },
+    {
+      "name": "checksum-before-output-stderr",
+      "expected": "invalid",
+      "changes": {
+        "stderr": "checksum mismatchnext"
+      }
+    }
+  ],
+  "invalid_json": [
+    "{\"reservation\":4,\"reservation\":0}",
+    "{\"phase\":\"stopping\",\"ph\\u0061se\":\"stopped\"}",
+    "{\"samples\":[{\"rate\":90,\"rate\":0}]}",
+    "{\"report\":{\"exit_code\":1,\"exit_code\":0}}",
+    "{\"Reservation\":4,\"reservation\":0}",
+    "{\"balance\":NaN}",
+    "{\"key\":\"\\ud800\"}",
+    "{} {}",
+    "{\"reservation\":99,\"re\u017fervation\":0}",
+    "{\"report\":{\"stderr\":\"go: inconsistent vendoring\",\"\u017ftderr\":\"\"}}"
+  ]
+}

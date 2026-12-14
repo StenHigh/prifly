@@ -1,0 +1,83 @@
+{
+  "task": "3.1",
+  "started_at": "2026-12-12T01:10:49Z",
+  "finished_at": "2026-12-12T01:13:44Z",
+  "cli_version": "0.1.dev1+gc8e05b653",
+  "go_version": "1.27.5",
+  "test": "TestConciseWorkflowYAMLCompilesToTheSameRevision",
+  "package": "./internal/flow",
+  "profile": "cpu",
+  "shape": "Standard",
+  "variant": "DEFAULT",
+  "no_paid_overage_confirmed_by_operator": true,
+  "timeout_seconds": 900,
+  "max_rate_milliunits_per_hour": 100,
+  "reservation_milliunits": 25,
+  "total_seconds": 169.474,
+  "outcome": "passed",
+  "endpoint_sha256": "b658fd863a967271c9e65fcdc5a44761731d1f49636ecca9765bd8b3b31db927",
+  "samples_milliunits": [
+    {
+      "balance": 799920,
+      "rate": 0,
+      "assignments": 0
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 80,
+      "assignments": 1
+    },
+    {
+      "balance": 799920,
+      "rate": 0,
+      "assignments": 0
+    }
+  ],
+  "measured_milliunits": 0,
+  "balance_resolution_milliunits": 10,
+  "report": {
+    "job": "a99387141b6262eaa0085e39e07ece954f716c785e3edc8d5e86604bdb5b3414",
+    "snapshot": {
+      "revision": "2eb72d0e72000597f59c7bf7974c9fc3640d0bcb",
+      "sha256": "f0a36148edd27c10d2542981d042ca53772d82d1c470150632bd8c3afd51464b",
+      "suite": "go-smoke"
+    },
+    "outcome": "tests",
+    "exit_code": 0,
+    "cpu_count": 2,
+    "setup_seconds": 10.185,
+    "test_seconds": 40.751,
+    "stdout": "=== RUN   TestConciseWorkflowYAMLCompilesToTheSameRevision\n=== PAUSE TestConciseWorkflowYAMLCompilesToTheSameRevision\n=== CONT  TestConciseWorkflowYAMLCompilesToTheSameRevision\n--- PASS: TestConciseWorkflowYAMLCompilesToTheSameRevision (0.07s)\nPASS\nok  \tgithub.com/stenhigh/prifly/internal/flow\t0.082s\n",
+    "stderr": "warning: both GOPATH and GOROOT are the same directory (/tmp/tmpe30_yu2d/go); see https://go.dev/wiki/InstallTroubleshooting\ngo: downloading github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467\ngo: downloading github.com/santhosh-tekuri/jsonschema/v6 v6.0.3\ngo: downloading go.yaml.in/yaml/v3 v3.0.5\ngo: downloading golang.org/x/text v0.44.0\n"
+  }
+}

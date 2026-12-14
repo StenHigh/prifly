@@ -346,6 +346,9 @@ type Change struct {
 type Rejection struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Resource names the claim rejected in this transaction. It is transient;
+	// persisted receipts and the public Problem keep their existing contract.
+	Resource string `json:"-"`
 }
 
 func (r *Rejection) Error() string      { return r.Code + ": " + r.Message }
@@ -881,7 +884,7 @@ func resourceRefusal(ctx context.Context, conn *sql.Conn, claims []ResourceClaim
 			return nil, err
 		}
 		if held >= claim.Limit {
-			return &Rejection{Code: "resource_busy", Message: fmt.Sprintf("resource %s allows %d attempt(s) at once and %d hold it, among them %s; this Run's attempt was not admitted and nothing ran -- drive it again once that attempt settles (run status names where the holder is)", claim.Name, claim.Limit, held, holder.String)}, nil
+			return &Rejection{Code: "resource_busy", Resource: claim.Name, Message: fmt.Sprintf("resource %s allows %d attempt(s) at once and %d hold it, among them %s; this Run's attempt was not admitted and nothing ran -- drive it again once that attempt settles (run status names where the holder is)", claim.Name, claim.Limit, held, holder.String)}, nil
 		}
 	}
 	return nil, nil

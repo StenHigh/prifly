@@ -198,7 +198,15 @@ func (n *projectCompositionNode) unifiedSelectPoint(raw any) (projectUnifiedPoin
 func (r *projectCompositionReader) unifiedOptionsDocument(n *projectCompositionNode, object map[string]any, source string, depth int) (projectWorkflowOptions, error) {
 	marker, _ := object["authoring"].(string)
 	if marker == projectUnifiedExtensionVersion {
-		if err := projectValidatePointShape("extension-v5", object); err != nil {
+		// Keep the published /5 schema closed. Only an explicit heavy opt-in
+		// selects the pilot schema, whose authoring marker fixes the edition.
+		schema := "extension-v5"
+		resources, _ := object["resources"].(map[string]any)
+		heavy, _ := resources["heavy"].(map[string]any)
+		if _, present := heavy["offload_stages"]; present {
+			schema = "extension-test-offload-v1"
+		}
+		if err := projectValidatePointShape(schema, object); err != nil {
 			return projectWorkflowOptions{}, err
 		}
 	}

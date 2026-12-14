@@ -95,6 +95,7 @@ def check(args, generator):
         ("epic-names", ["--epic-names"], ("internal/runtime/epic-names.schema.json", "schemas/core/epic-names.schema.json")),
         ("project-schema-migration", ["--project-schema-migration"], ("internal/runtime/project-schema-migration.schema.json", "schemas/core/project-schema-migration.schema.json")),
         ("owner-attempt", ["--owner-attempt"], ("internal/runtime/owner-attempt.schema.json", "schemas/core/owner-attempt.schema.json")),
+        ("test-offload", ["--test-offload"], ("internal/runtime/test-offload.schema.json", "schemas/core/test-offload.schema.json")),
         ("schema-migration", ["--schema-migration"], ("internal/runtime/schema-migration.schema.json", "schemas/core/schema-migration.schema.json")),
         ("task-queue", ["--task-queue"], ("internal/runtime/task-queue.schema.json", "schemas/core/task-queue.schema.json")),
         ("project-task-queue", ["--project-task-queue"], ("schemas/core/project-task-queue.schema.json",)),

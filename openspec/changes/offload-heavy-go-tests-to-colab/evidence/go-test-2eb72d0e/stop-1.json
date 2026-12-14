@@ -1,0 +1,17 @@
+{
+  "checked_at": "2026-12-12T01:23:20+00:00",
+  "job": "db06c8713e8c0ceceda3482789fc4ca502b7b5d85540e172cf5b21f916576c07",
+  "endpoint_sha256": "f4a573311e6fedc3c136b411d7b96c2d9071f2ec472b483434c03d8fa2fdd8ef",
+  "phase": "stopped",
+  "endpoint_present": false,
+  "active_sessions": 0,
+  "usage": {
+    "balance": 799920,
+    "rate": 0,
+    "assignments": 0
+  },
+  "verification": [
+    "colab sessions",
+    "colab usage"
+  ]
+}

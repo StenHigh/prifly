@@ -4,6 +4,7 @@ import prifly "github.com/stenhigh/prifly/internal/runtime"
 
 type projectStartReceiptMode struct {
 	recovery    bool
+	testOffload bool
 	epic        bool
 	migrationID string
 }
@@ -53,6 +54,12 @@ func assembleProjectStartResult(result projectStartResult, compiled projectCompi
 	if mode.epic {
 		result.SchemaVersion = "project-start/11"
 		result.LaunchSummary = &summary
+	}
+	if mode.testOffload {
+		switch result.SchemaVersion {
+		case "project-start/5", "project-start/6", "project-start/7", "project-start/8", "project-start/10", "project-start/11":
+			result.SchemaVersion = "project-start/12"
+		}
 	}
 	return result
 }

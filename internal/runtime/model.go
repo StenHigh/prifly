@@ -646,7 +646,9 @@ type Attempt struct {
 	// QuestionReport is what the host said about the questions its step
 	// answered during this attempt. Present on every accepted report in a Run
 	// sealed at 41; an empty list is the host saying there were none.
-	QuestionReport *QuestionReport `json:"question_report,omitempty"`
+	QuestionReport      *QuestionReport `json:"question_report,omitempty"`
+	RecoveredTestReport *ArtifactRef    `json:"recovered_test_report,omitempty"`
+	TestPlacement       *TestPlacement  `json:"test_placement,omitempty"`
 }
 
 // ModelProfileReport records one of three answers a host gives about a
@@ -912,6 +914,7 @@ type Run struct {
 	// engine reads no meaning into the names.
 	StageResources map[string][]string `json:"stage_resources,omitempty"`
 	ResourceLimits map[string]int64    `json:"resource_limits,omitempty"`
+	TestOffload    *TestOffload        `json:"test_offload,omitempty"`
 	// TransitionsPartial reports that a read stopped at maxRecordedTransitions
 	// with history still unread. It never leaves this process: it describes one
 	// read, not the Run, and a reader that treated the two as the same said a
