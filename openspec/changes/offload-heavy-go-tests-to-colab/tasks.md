@@ -243,4 +243,14 @@ Python принял сохранённый отчёт `colab-4.json` без из
 
 ## 4. Передача контракта
 
-- [ ] 4.1 Передать ссылку на версию Core, контракт, пример и результаты в [prifly-aif-workflows #36](https://github.com/StenHigh/prifly-aif-workflows/issues/36). Пакет подтвердит свой Run отдельно. Ворота выпуска Core сохраняют собственное evidence.
+- [x] 4.1 Передать ссылку на версию Core, контракт, пример и результаты в [prifly-aif-workflows #36](https://github.com/StenHigh/prifly-aif-workflows/issues/36).
+
+[В комментарии к #36](https://github.com/StenHigh/prifly-aif-workflows/issues/36#issuecomment-7679365488) передали Core `86e54bfa`, контракт, пример и результаты.
+В [релиз workflows v1.63.0](https://github.com/StenHigh/prifly-aif-workflows/releases/tag/v1.63.0) вошёл отдельный запуск `classic-go-tests`.
+[Приёмка пакета](https://github.com/StenHigh/prifly-aif-workflows/blob/v1.63.0/examples/classic-go-tests/acceptance.md) подтвердила Run с расширением `/3` и поддельным провайдером.
+Повторный `drive` и продолжение с `verify` не создали второй отправки. Реальный Colab в приёмке пакета не запускали.
+Ворота выпуска Core сохраняют собственные результаты.
+
+На Core `86e54bfa` валидатор `prifly-extension/5` отклонял `resources.heavy.offload_stages` при подготовке запуска.
+Теперь при наличии этого поля Core проверяет документ по опубликованной схеме пилота.
+[Регрессионные тесты](../../../cmd/prifly/project_test_offload_test.go) проверяют запуск с `/5`, отказы и неизменность исходной схемы `/5`.

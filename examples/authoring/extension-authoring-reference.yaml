@@ -45,6 +45,7 @@ resources:
 
 # Optional pilot, capability test_offload_admission, Core state/read 47.
 # Editor schema: ../../schemas/authoring/extension-test-offload-v1.schema.json
+# With authoring: prifly-extension/5, use this pilot schema for the opt-in.
 # Declare offload_stages under heavy and also list each stage in stages.
 # Use a root program step with external_write and retry_class reconcile_required.
 # For example, when tests declares that effect:

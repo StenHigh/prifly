@@ -13,7 +13,7 @@ import (
 
 func TestProjectOffloadLaunchRecordsPlacement(t *testing.T) {
 	t.Parallel()
-	checkProjectOffloadLaunch(t, "prifly-project-workflow/1")
+	checkProjectOffloadLaunch(t, "prifly-project-workflow/1", "")
 }
 
 func TestProjectOffloadComposedLaunch(t *testing.T) {
@@ -21,12 +21,17 @@ func TestProjectOffloadComposedLaunch(t *testing.T) {
 	for _, marker := range []string{"prifly-project-workflow/2", "prifly-project-workflow/3"} {
 		t.Run(marker, func(t *testing.T) {
 			t.Parallel()
-			checkProjectOffloadLaunch(t, marker)
+			checkProjectOffloadLaunch(t, marker, "")
 		})
 	}
 }
 
-func checkProjectOffloadLaunch(t *testing.T, marker string) {
+func TestProjectOffloadUnifiedLaunch(t *testing.T) {
+	t.Parallel()
+	checkProjectOffloadLaunch(t, "prifly-project-workflow/3", "authoring: prifly-extension/5\n")
+}
+
+func checkProjectOffloadLaunch(t *testing.T, marker, header string) {
 	t.Helper()
 	python, err := exec.LookPath("python3")
 	if err != nil {
@@ -61,7 +66,7 @@ effects: {class: external_write, retry_class: reconcile_required}
 external_write: {system: colab, operations: [session.allocate, session.stop], target: cpu-test}
 result_schema_ref: "{{step_result_schema}}"
 `)
-	writeFixtureFile(t, root, folder+"extend.yaml", "resources: {heavy: {stages: [work], offload_stages: [work]}}\n")
+	writeFixtureFile(t, root, folder+"extend.yaml", header+"resources: {heavy: {stages: [work], offload_stages: [work]}}\n")
 	writeFixtureFile(t, root, folder+"project/pilot.py", `import json, os, sys
 envelope = json.load(sys.stdin)
 assert os.environ["PRIFLY_TEST_SITE"] == "local"
@@ -412,12 +417,41 @@ func TestOffloadAuthoringKeepsTheExistingExtensionSchema(t *testing.T) {
 	if err := validateAuthoringForTest(t, "extension", []byte("{"+declaration+"}")); err == nil {
 		t.Fatal("the historical editor schema accepted the opt-in")
 	}
-	for _, document := range []string{"{" + declaration + "}", `{"authoring":"prifly-extension/5",` + declaration + "}"} {
+	const unified = `{"authoring":"prifly-extension/5",` + declaration + "}"
+	if err := validateAuthoringForTest(t, "extension-v5", []byte(unified)); err == nil {
+		t.Fatal("the historical /5 schema accepted the opt-in")
+	}
+	for _, document := range []string{"{" + declaration + "}", unified} {
 		if err := validateAuthoringForTest(t, "extension-test-offload-v1", []byte(document)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := validateAuthoringForTest(t, "extension-test-offload-v1", []byte(strings.Replace("{"+declaration+"}", "heavy", "other", 1))); err == nil {
 		t.Fatal("the pilot opted in a resource other than heavy")
+	}
+}
+
+func TestProjectOffloadUnifiedRejectsInvalidResources(t *testing.T) {
+	t.Parallel()
+	const invalidShape = "project_extension_point_invalid"
+	for _, tc := range []struct{ name, resources, code string }{
+		{"wrong resource", `{"other":{"stages":["work"],"offload_stages":["work"]}}`, invalidShape},
+		{"empty", `{"heavy":{"stages":["work"],"offload_stages":[]}}`, invalidShape},
+		{"duplicate", `{"heavy":{"stages":["work"],"offload_stages":["work","work"]}}`, invalidShape},
+		{"unknown field", `{"heavy":{"stages":["work"],"offload_stages":["work"],"unexpected":true}}`, invalidShape},
+		{"not held", `{"heavy":{"stages":["work"],"offload_stages":["other"]}}`, "project_composition_invalid_layer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var doc map[string]any
+			if err := json.Unmarshal([]byte(`{"authoring":"prifly-extension/5","resources":`+tc.resources+`}`), &doc); err != nil {
+				t.Fatal(err)
+			}
+			reader := projectCompositionReader{unified: true}
+			_, err := reader.optionsDocument(&projectCompositionNode{}, doc, "extend.yaml", 0)
+			if code := compositionFaultCode(err); code != tc.code {
+				t.Fatalf("got %q (%v), want %q", code, err, tc.code)
+			}
+		})
 	}
 }
